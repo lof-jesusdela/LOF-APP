@@ -6865,11 +6865,11 @@ function formServicio() {
   /* Tarifa → programa + plan de pagos */
   const pg = { forma: s.forma_pago || 'unico' };
   const tarifa = () => Tarifas.de($('#sv-tar').value);
-  const opPago = () => { const t = tarifa(); if (!t) return null; return { forma: pg.forma, inicio: $('#sv-p0').value || $('#sv-ini').value, extra: t.extraAli && $('#sv-xali').checked ? t.extraAli : 0, desc: numero($('#sv-desc').value) ? { tipo: $('#sv-desct').value, v: numero($('#sv-desc').value) } : null, concepto: $('#sv-prod').value.trim() || t.nombre }; };
+  const opPago = () => { const t = tarifa(); if (!t) return null; return { forma: pg.forma, inicio: $('#sv-p0').value || $('#sv-ini').value, extra: t.extraAli && $('#sv-xali').checked ? t.extraAli : 0, desc: numero($('#sv-desc').value) ? { tipo: $('#sv-desct').value, v: numero($('#sv-desc').value) } : null, concepto: $('#sv-prod').value.trim() || t.nombre, n: pg.forma === 'fracc' ? pg.n || null : null }; };
   const pintaPago = () => {
     const t = tarifa(); $('#sv-pago').hidden = !t || !t.estandar; $('#sv-tar-txt').textContent = t && !t.estandar ? 'No es cliente: usa la app entera, pero no cuenta en reporting, avisos ni economía.' : 'Al elegirla se rellena el programa y se prepara su plan de pagos.'; if (!t || !t.estandar) return;
     if (!t.fracc) pg.forma = 'unico';
-    $('#sv-forma').innerHTML = `<button type="button" class="pill ${pg.forma === 'unico' ? 'blue' : ''}" data-v="unico">Pago único · ${Tarifas.eur(t.unico)}${t.unico < t.estandar ? ` <s class="muted">${Tarifas.eur(t.estandar)}</s>` : ''}</button>${t.fracc ? `<button type="button" class="pill ${pg.forma === 'fracc' ? 'blue' : ''}" data-v="fracc">Fraccionado · ${Tarifas.resumenFracc(t.fracc)}</button>` : ''}`;
+    $('#sv-forma').innerHTML = `<button type="button" class="pill ${pg.forma === 'unico' ? 'blue' : ''}" data-v="unico">Pago único · ${Tarifas.eur(t.unico)}${t.unico < t.estandar ? ` <s class="muted">${Tarifas.eur(t.estandar)}</s>` : ''}</button>${t.fracc ? `<button type="button" class="pill ${pg.forma === 'fracc' ? 'blue' : ''}" data-v="fracc">Fraccionado${pg.n && pg.n !== t.fracc.length ? ` · ${pg.n} pagos` : ' · ' + Tarifas.resumenFracc(t.fracc)}</button>` : ''}${t.fracc && pg.forma === 'fracc' ? `<label class="row small" style="gap:8px;width:100%;margin-top:4px"><span>Nº de pagos</span><select id="sv-npag" style="width:auto">${[...Array(11)].map((_, i) => i + 2).map(k => `<option value="${k}" ${(pg.n || t.fracc.length) === k ? 'selected' : ''}>${k}${k === t.fracc.length ? ' (el de la tarifa)' : ''}</option>`).join('')}</select></label>` : ''}`;
     $('#sv-b24-w').hidden = !(t.bonus24 || t.bonus24Val); $('#sv-xali-w').hidden = !t.extraAli;
     $('#sv-b24-t').innerHTML = t.bonus24Val ? 'Decidió en 24 h: <b>valoración inicial incluida</b>' : `Decidió en 24 h: <b>+${t.bonus24 || 0} entrenamientos</b> de regalo`;
     if (t.extraAli) $('#sv-xali-t').innerHTML = `Con alimentación y suplementación (<b>${t.extraAliTxt ? esc(t.extraAliTxt) + ' · ' : '+'}${Tarifas.eur(t.extraAli)}</b>)`;
@@ -6917,7 +6917,8 @@ function formServicio() {
   const sinPend = () => !((S.c.pagos || []).filter(x => x.alumno_id === S.ficha.id && !x.pagado_at).length);
   $('#sv-genp').checked = !s.id;
   $('#sv-tar').addEventListener('change', () => { if (s.id) $('#sv-genp').checked = ($('#sv-tar').value || '') !== (s.tarifa || '') && sinPend(); });
-  $('#sv-tar').addEventListener('change', aplicaTarifa); ['#sv-mn', '#sv-mp', '#sv-mc', '#sv-m0'].forEach(q => $(q).addEventListener('input', pintaMano));
+  $('#sv-tar').addEventListener('change', () => { pg.n = null; aplicaTarifa(); }); ['#sv-mn', '#sv-mp', '#sv-mc', '#sv-m0'].forEach(q => $(q).addEventListener('input', pintaMano));
+  $('#sv-forma').addEventListener('change', e => { if (e.target.id === 'sv-npag') { pg.n = +e.target.value; pintaPago(); } });
   $('#sv-forma').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; pg.forma = b.dataset.v; if (tarifa()?.bonusUnico) aplicaTarifa(); else pintaPago(); });
   ['#sv-b24', '#sv-xali'].forEach(q => $(q).addEventListener('change', aplicaTarifa));
   ['#sv-desc', '#sv-desct', '#sv-p0', '#sv-prod'].forEach(q => $(q).addEventListener('input', pintaPago)); $('#sv-desct').addEventListener('change', pintaPago);
@@ -10182,7 +10183,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v564';
+const APP_VER = 'v565';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}

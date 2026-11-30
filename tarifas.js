@@ -85,13 +85,15 @@ const Tarifas = (() => {
   const opciones = (lista, sel) => { lista = lista.filter(t => !t.oculta || t.id === sel); return [...new Set(lista.map(t => t.grupo))].map(g => `<optgroup label="${g}">${lista.filter(t => t.grupo === g).map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${t.nombre} · ${eur(t.estandar)}</option>`).join('')}</optgroup>`).join(''); };
 
   /* Plan de pagos: forma 'unico' | 'fracc'; extra = importe añadido (p. ej. +300 € de alimentación); desc = { tipo: '%'|'€'|'=', v } descuento adicional o precio final manual */
-  function plan(t, { forma = 'unico', inicio, extra = 0, desc = null, concepto } = {}) {
+  function plan(t, { forma = 'unico', inicio, extra = 0, desc = null, concepto, n: nC = null } = {}) {
     if (!t) return [];
     let cuotas;
     if (forma === 'fracc' && t.fracc) {
       cuotas = t.fracc.slice();
       if (extra) { const base = cuotas.reduce((a, b) => a + b, 0), k = (base + extra) / base; cuotas = cuotas.map(v => Math.round(v * k * 100) / 100); const dif = Math.round((base + extra - cuotas.reduce((a, b) => a + b, 0)) * 100) / 100; cuotas[0] = Math.round((cuotas[0] + dif) * 100) / 100; }
     } else cuotas = [Math.round(((t.unico ?? t.estandar) + extra) * 100) / 100];  // el +300 de alimentación va a precio completo
+    /* Nº de pagos elegido a mano: mismo total del fraccionado, repartido en n cuotas iguales (la primera ajusta céntimos) */
+    if (forma === 'fracc' && nC > 1 && nC !== cuotas.length) { const tt = cuotas.reduce((a, b) => a + b, 0), c = Math.floor(tt / nC * 100) / 100; cuotas = Array(nC).fill(c); cuotas[0] = Math.round((tt - c * (nC - 1)) * 100) / 100; }
     const total = cuotas.reduce((a, b) => a + b, 0);
     if (desc?.v > 0) {
       /* '%' o '€' = descuento; '=' = precio final que pones tú (más alto o más bajo), repartido entre las cuotas */
