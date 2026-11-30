@@ -457,6 +457,7 @@ async function cargarAlumno(uid) {
   { const pg = await sb.from('pagos').select('id,concepto,importe,vence,pagado_at').eq('alumno_id', uid).is('pagado_at', null).order('vence'); S.d.pagosPend = pg.error ? [] : (pg.data || []); }
   { const [r, tq] = await Promise.all([sb.from('revisiones').select('*').eq('alumno_id', uid).order('fecha', { ascending: false }), sb.from('temperamentos').select('*').eq('alumno_id', uid).order('fecha', { ascending: false }).order('id', { ascending: false })]);
     S.d.revisiones = (r.data || []).filter(x => S.modo === 'coach' && !S.vista ? true : x.estado !== 'borrador'); S.d.revisionesErr = !!r.error; S.d.temperamentos = tq.data || []; S.d.tempErr = !!tq.error; }
+  await CTmp.cargarAl(uid, S.d);
   await Habitos.cargar(uid, S.d);
   await Nutricion.cargar(uid, S.d);
   await Cuest.cargar(uid, S.d);
@@ -896,7 +897,7 @@ function vRegistroDia(s) {
     <h2 class="md-t">Marca tu día</h2>
     ${dias.length > 1 ? `<div class="reg-dias" role="group" aria-label="Día a registrar" style="--n:${Math.max(7, dias.length)}">${dias.map(f => { const x = S.d.diario.find(y => y.fecha === f); return `<button type="button" data-act="regDia" data-f="${f}" aria-pressed="${f === sel}" class="${x || S.d.sesiones.some(z => z.fecha === f) ? 'hecho' : ''}">${DIA3[fecha(f).getDay()]}<small>${fecha(f).getDate()}</small></button>`; }).join('')}</div>` : ''}
     ${h}
-    ${(s.avisos_alumno || {}).dia_nota === false ? '' : `<textarea id="r-obs" class="chk-txt" rows="2" placeholder="¿Algo importante de ${esHoy ? 'hoy' : 'ese día'}? (opcional)">${esc(r.observacion || '')}</textarea>`}
+    ${CTmp.bloque(sel, r)}${(s.avisos_alumno || {}).dia_nota === false ? '' : `<textarea id="r-obs" class="chk-txt" rows="2" placeholder="¿Algo importante de ${esHoy ? 'hoy' : 'ese día'}? (opcional)">${esc(r.observacion || '')}</textarea>`}
     ${r.fecha ? '<button id="md-guardar" class="btn full md-guardado" data-act="guardarDiario">✓ ¡DATOS ACTUALIZADOS!</button>' : '<button id="md-guardar" class="btn full" data-act="guardarDiario">Guardar mi día</button>'}
   </div></section>`;
 }
@@ -1327,16 +1328,121 @@ function vHoy() {
   `;
 }
 
+/* ===== Check-in temporal: preguntas propias durante unas semanas (sueño, estrés, hambre emocional…). Plantillas reutilizables (Bloque 122) ===== */
+var CTmp = {
+  TIPOS: { num: 'Número', escala: 'Escala', sino: 'Sí / No', opcion: 'Una opción' },
+  activo(f, l) { return (l || S.d?.ct || []).find(c => c.activo && c.desde <= f && f <= c.hasta) || null; },
+  async cargarAl(uid, D) { const r = await sb.from('checkin_temporal').select('*').eq('alumno_id', uid).order('desde', { ascending: false }).limit(6); D.ct = r.error ? [] : (r.data || []); },
+  /* Alumno · bloque dentro de «Marca tu día» */
+  bloque(f, r) {
+    const c = this.activo(f); if (!c) return '';
+    const v = (r.temporal || {})[c.id] || {}, dur = Math.round((new Date(c.hasta) - new Date(c.desde)) / 864e5) + 1, n = Math.round((new Date(f) - new Date(c.desde)) / 864e5) + 1;
+    const ops = q => q.tipo === 'sino' ? [['si', 'Sí'], ['no', 'No']] : q.tipo === 'opcion' ? (q.ops || []).map(o => [o, o]) : [...Array((+q.max || 10) - (+q.min || 1) + 1)].map((_, i) => { const k = String((+q.min || 1) + i); return [k, k]; });
+    return `<div class="ct-blk" id="ct-blk" data-ct="${c.id}"><div class="row" style="align-items:baseline;gap:8px"><b class="grow">🧭 ${esc(c.nombre)}</b><span class="small" style="color:#8A6D12;font-weight:700">Día ${Math.min(n, dur)} de ${dur}</span></div>
+      <div class="ct-pro"><i style="width:${Math.min(100, Math.round(100 * n / dur))}%"></i></div>
+      ${(c.preguntas || []).map(q => `<div class="ct-q" data-qw="${esc(q.id)}"${q.si ? ` data-si="${esc(q.si)}"${v[q.si] === 'si' ? '' : ' hidden'}` : ''}><b>${esc(q.t)}</b><div class="ct-ops">${ops(q).map(([k, t]) => `<button type="button" class="${String(v[q.id] ?? '') === k ? 'on' : ''}" data-act="ctOp" data-q="${esc(q.id)}" data-v="${esc(k)}" aria-pressed="${String(v[q.id] ?? '') === k}">${esc(t)}</button>`).join('')}</div></div>`).join('')}
+      <div class="small muted" style="margin-top:4px">Se guarda con «Guardar mi día»</div></div>`;
+  },
+  op(b) {
+    const blk = b.closest('#ct-blk'); if (!blk) return; const q = b.dataset.q, ya = b.classList.contains('on');
+    blk.querySelectorAll(`[data-act="ctOp"][data-q="${CSS.escape(q)}"]`).forEach(x => { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false'); });
+    if (!ya) { b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); }
+    blk.querySelectorAll(`[data-si="${CSS.escape(q)}"]`).forEach(w => { w.hidden = !(b.dataset.v === 'si' && !ya); });
+    b.dispatchEvent(new Event('change', { bubbles: true }));
+  },
+  leer() {
+    const blk = $('#ct-blk'); if (!blk) return null; const o = {};
+    blk.querySelectorAll('.ct-q:not([hidden]) [data-act="ctOp"].on').forEach(b => { const n = Number(b.dataset.v); o[b.dataset.q] = b.dataset.v !== '' && !isNaN(n) && !['si', 'no'].includes(b.dataset.v) ? n : b.dataset.v; });
+    return { id: blk.dataset.ct, v: o };
+  },
+  /* Coach · tarjeta en la ficha (resumen + acciones) */
+  ficha(aid) {
+    const f = S.ficha; if (!f || f.id !== aid) return '';
+    if (!f._ctLoad) { f._ctLoad = 1; (async () => { const r = await sb.from('checkin_temporal').select('*').eq('alumno_id', aid).order('desde', { ascending: false }).limit(4); f.ct = r.error ? null : (r.data || []); f.ctErr = !!r.error;
+      const c0 = (f.ct || [])[0]; if (c0) { const d = await sb.from('registro_diario').select('fecha,temporal').eq('alumno_id', aid).gte('fecha', c0.desde).lte('fecha', c0.hasta); f.ctReg = d.error ? [] : (d.data || []); } render(); })(); return ''; }
+    const c = (f.ct || [])[0]; if (!c || c.hasta < sumaDias(hoyISO(), -21)) return '';
+    const hoy = hoyISO(), vivo = c.activo && c.hasta >= hoy, dur = Math.round((new Date(c.hasta) - new Date(c.desde)) / 864e5) + 1;
+    const R = (f.ctReg || []).filter(x => x.temporal?.[c.id] && Object.keys(x.temporal[c.id]).length).sort((a, b) => a.fecha.localeCompare(b.fecha)), val = (q) => R.map(x => ({ f: x.fecha, v: x.temporal[c.id][q.id] })).filter(x => x.v != null && x.v !== '');
+    const media = a => a.length ? Math.round(a.reduce((t, x) => t + +x.v, 0) / a.length * 10) / 10 : null;
+    const mini = (a, q) => { const mx = +q.max || 10; return `<div class="ct-sp">${a.slice(-14).map(x => `<i title="${esc(fCorta(x.f))}: ${x.v}" style="height:${Math.max(8, Math.round(100 * +x.v / mx))}%"></i>`).join('')}</div>`; };
+    const nums = (c.preguntas || []).filter(q => ['num', 'escala'].includes(q.tipo)), sinos = (c.preguntas || []).filter(q => q.tipo === 'sino'), opcs = (c.preguntas || []).filter(q => q.tipo === 'opcion');
+    const kp = nums.map(q => { const a = val(q), m = media(a); return `<div class="ct-k"><span class="small muted">${esc(q.t)}</span><b>${m != null ? fmtNum(m, 1) : '—'}</b>${a.length > 1 ? mini(a, q) : ''}</div>`; }).join('');
+    const al = sinos.map(q => { const a = val(q), si = a.filter(x => x.v === 'si'), dep = opcs.find(o => o.si === q.id); let top = ''; if (dep) { const cnt = {}; val(dep).forEach(x => cnt[x.v] = (cnt[x.v] || 0) + 1); const k = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0]; if (k) top = ` · lo más repetido: <b>${esc(k)}</b> (${cnt[k]})`; }
+      const rojo = q.alerta === 'si' && si.length >= 3; return `<div class="ct-al ${rojo ? 'rojo' : ''}">${rojo ? '⚠ ' : ''}${esc(q.t)}: <b>${si.length} día${si.length === 1 ? '' : 's'} «sí»</b> de ${a.length}${top}${rojo ? '<br><span class="small">Si se repite, valóralo con un psicólogo o nutricionista además de tu acompañamiento.</span>' : ''}</div>`; }).join('');
+    return `<div class="card fx-c ct-card"><div class="fx-ct">🧭 Check-in temporal · ${esc(c.nombre)} <span class="muted">· ${esc(fCorta(c.desde))}–${esc(fCorta(c.hasta))} · ${R.length} de ${dur} días${vivo ? '' : ' · terminado'}</span></div>
+      ${R.length ? `<div class="ct-ks">${kp}</div>${al}` : '<p class="small muted">Aún no hay respuestas.</p>'}
+      <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">${vivo ? `<button class="btn sm" data-act="ctAcc" data-k="mas" data-id="${c.id}">Alargar 2 semanas</button><button class="btn sm ghost" data-act="ctAcc" data-k="fin" data-id="${c.id}">Terminar</button>` : `<button class="btn sm ghost" data-act="ctAsignar">＋ Otro check-in temporal</button>`}</div></div>`;
+  },
+  async acc(k, id) {
+    const c = (S.ficha.ct || []).find(x => x.id === +id); if (!c) return;
+    const upd = k === 'mas' ? { hasta: sumaDias(c.hasta, 14) } : { activo: false, hasta: c.hasta > hoyISO() ? hoyISO() : c.hasta };
+    if (k === 'fin' && !confirm('¿Terminar el check-in temporal? El alumno deja de verlo desde mañana.')) return;
+    const r = await sb.from('checkin_temporal').update(upd).eq('id', c.id); if (r.error) return fallo(r.error);
+    Object.assign(c, upd); toast(k === 'mas' ? 'Alargado 2 semanas' : 'Check-in temporal terminado'); render();
+  },
+  async plantillas() { const r = await sb.from('checkin_plantillas').select('*').order('nombre'); if (r.error) { toast('Falta ejecutar el Bloque 122 en Supabase'); return null; } return S.c.ctPl = r.data || []; },
+  async asignar() {
+    const pl = await this.plantillas(); if (!pl) return; const a = S.ficha; if ((a.ct || []).some(c => c.activo && c.hasta >= hoyISO())) return toast('Ya tiene uno activo: termínalo antes de poner otro');
+    abrirSheet(`<div class="stack"><h2>Check-in temporal</h2><p class="small muted">Preguntas que ${esc((a.nombre || '').split(' ')[0])} responderá en «Marca tu día» solo durante estas fechas.</p>
+      <label class="f">Plantilla<select id="ct-pl">${pl.map(p => `<option value="${p.id}">${esc(p.nombre)} · ${(p.preguntas || []).length} preguntas</option>`).join('')}</select></label>
+      <div class="row" style="gap:8px"><label class="f grow">Empieza<input type="date" id="ct-d" value="${hoyISO()}"></label><label class="f" style="width:110px">Días<input type="number" id="ct-n" inputmode="numeric" min="3" max="60" value="${pl[0]?.dias || 14}"></label></div>
+      <div id="ct-prev" class="small muted"></div>
+      <button class="btn full" data-act="ctAsignarOk">Activar</button><button class="btn ghost full" data-act="ctPlEditar" data-id="">＋ Nueva plantilla</button><button class="btn ghost full" data-act="ctPlEditar" data-id="sel">✎ Editar la plantilla elegida</button></div>`);
+    const prev = () => { const p = pl.find(x => x.id === +$('#ct-pl').value); $('#ct-prev').innerHTML = p ? (p.preguntas || []).map(q => `· ${esc(q.t)} <span class="muted">(${this.TIPOS[q.tipo] || q.tipo}${q.si ? ', si contesta «sí»' : ''})</span>`).join('<br>') : ''; if (p) $('#ct-n').value = p.dias || 14; };
+    $('#ct-pl').addEventListener('change', prev); prev();
+  },
+  async asignarOk() {
+    const p = (S.c.ctPl || []).find(x => x.id === +$('#ct-pl').value); if (!p) return; const d = $('#ct-d').value || hoyISO(), n = Math.max(3, Math.min(60, +$('#ct-n').value || 14));
+    const row = { alumno_id: S.ficha.id, plantilla_id: p.id, nombre: p.nombre, preguntas: p.preguntas || [], desde: d, hasta: sumaDias(d, n - 1), activo: true };
+    const r = await sb.from('checkin_temporal').insert(row).select().single(); if (r.error) return fallo(r.error, 'Falta ejecutar el Bloque 122 en Supabase.');
+    S.ficha.ct = [r.data, ...(S.ficha.ct || [])]; S.ficha.ctReg = []; cerrarSheet(); toast(`Activado hasta el ${fCorta(row.hasta)}`); render();
+  },
+  /* Editor de plantillas (máx. 6 preguntas) */
+  editar(id) {
+    const pl = S.c.ctPl || []; const p = id === 'sel' ? pl.find(x => x.id === +$('#ct-pl')?.value) : pl.find(x => x.id === +id);
+    const Q = JSON.parse(JSON.stringify(p?.preguntas || [{ id: 'q1', t: '', tipo: 'escala', min: 1, max: 10 }])); S.ctEd = { id: p?.id || null, Q };
+    const fila = (q, i) => `<div class="card stack ct-ed" data-i="${i}" style="gap:6px;padding:10px"><input type="text" class="ct-et" placeholder="Pregunta" value="${esc(q.t || '')}">
+      <div class="row" style="gap:6px;flex-wrap:wrap"><select class="ct-ety" style="width:auto">${Object.entries(this.TIPOS).map(([k, t]) => `<option value="${k}" ${q.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <input type="number" class="ct-emin" placeholder="mín" value="${q.min ?? 1}" style="width:64px"${['num', 'escala'].includes(q.tipo) ? '' : ' hidden'}><input type="number" class="ct-emax" placeholder="máx" value="${q.max ?? 10}" style="width:64px"${['num', 'escala'].includes(q.tipo) ? '' : ' hidden'}>
+      <button type="button" class="btn sm ghost" data-act="ctEdQuita" data-i="${i}">Quitar</button></div>
+      <input type="text" class="ct-eops" placeholder="Opciones separadas por comas" value="${esc((q.ops || []).join(', '))}"${q.tipo === 'opcion' ? '' : ' hidden'}>
+      <label class="row small" style="gap:6px"${q.tipo === 'sino' ? '' : ' hidden'}><input type="checkbox" class="ct-eal" ${q.alerta === 'si' ? 'checked' : ''} style="width:18px;height:18px"> Avisarme en rojo si dice «sí» 3 o más días</label>
+      <label class="row small" style="gap:6px"${i > 0 && Q[i - 1].tipo === 'sino' ? '' : ' hidden'}><input type="checkbox" class="ct-esi" ${q.si ? 'checked' : ''} style="width:18px;height:18px"> Solo si contesta «sí» a la anterior</label></div>`;
+    abrirSheet(`<div class="stack"><h2>${p ? 'Editar plantilla' : 'Nueva plantilla'}</h2><p class="small muted">Máximo 6 preguntas: que se responda en menos de 1 minuto. Los cambios no afectan a los check-ins ya activos.</p>
+      <div class="row" style="gap:8px"><label class="f grow">Nombre<input type="text" id="ct-enom" value="${esc(p?.nombre || '')}" placeholder="Ej.: Sueño y digestión"></label><label class="f" style="width:100px">Días<input type="number" id="ct-edias" value="${p?.dias || 14}"></label></div>
+      <div id="ct-eq" class="stack" style="gap:8px">${Q.map(fila).join('')}</div>
+      <button type="button" class="btn sm ghost" data-act="ctEdMas">＋ Añadir pregunta</button><button class="btn full" data-act="ctEdOk">Guardar plantilla</button></div>`);
+    this._fila = fila; const sync = () => this.syncEd(); $('#ct-eq').addEventListener('change', e => { sync(); if (e.target.classList.contains('ct-ety')) $('#ct-eq').innerHTML = S.ctEd.Q.map(fila).join(''); }); $('#ct-eq').addEventListener('input', sync);
+  },
+  syncEd() {
+    const Q = S.ctEd.Q; document.querySelectorAll('#ct-eq .ct-ed').forEach(w => { const q = Q[+w.dataset.i]; if (!q) return; q.t = w.querySelector('.ct-et').value.trim(); q.tipo = w.querySelector('.ct-ety').value;
+      if (['num', 'escala'].includes(q.tipo)) { q.min = +w.querySelector('.ct-emin').value || 1; q.max = +w.querySelector('.ct-emax').value || 10; } else { delete q.min; delete q.max; }
+      q.ops = q.tipo === 'opcion' ? w.querySelector('.ct-eops').value.split(',').map(x => x.trim()).filter(Boolean) : undefined; q.alerta = q.tipo === 'sino' && w.querySelector('.ct-eal').checked ? 'si' : undefined;
+      const i = +w.dataset.i; q.si = i > 0 && Q[i - 1].tipo === 'sino' && w.querySelector('.ct-esi').checked ? Q[i - 1].id : undefined; });
+  },
+  edMas() { this.syncEd(); if (S.ctEd.Q.length >= 6) return toast('Máximo 6 preguntas'); S.ctEd.Q.push({ id: 'q' + Date.now().toString(36), t: '', tipo: 'escala', min: 1, max: 10 }); $('#ct-eq').innerHTML = S.ctEd.Q.map(this._fila).join(''); },
+  edQuita(i) { this.syncEd(); S.ctEd.Q.splice(+i, 1); $('#ct-eq').innerHTML = S.ctEd.Q.map(this._fila).join(''); },
+  async edOk() {
+    this.syncEd(); const nombre = $('#ct-enom').value.trim(), Q = S.ctEd.Q.filter(q => q.t).map(q => JSON.parse(JSON.stringify(q)));
+    if (!nombre) return toast('Ponle un nombre'); if (!Q.length) return toast('Añade al menos una pregunta');
+    if (Q.some(q => q.tipo === 'opcion' && !(q.ops || []).length)) return toast('Pon las opciones separadas por comas');
+    const row = { nombre, dias: Math.max(3, Math.min(60, +$('#ct-edias').value || 14)), preguntas: Q };
+    const r = S.ctEd.id ? await sb.from('checkin_plantillas').update(row).eq('id', S.ctEd.id) : await sb.from('checkin_plantillas').insert(row); if (r.error) return fallo(r.error);
+    toast('Plantilla guardada'); if (S.ficha) this.asignar(); else cerrarSheet();
+  },
+};
 async function guardarDiario(extra = {}) {
   const f = ventanaRegistro().includes(S.regDia) ? S.regDia : hoyISO();
   const prev = S.d.diario.find(x => x.fecha === f) || {};
   const row = { alumno_id: S.user.id, fecha: f, pasos: numero($('#r-pasos')?.value), observacion: $('#r-obs')?.value.trim() || null, ...(prev.ingestas != null ? { ingestas: prev.ingestas } : {}), ...(prev.comidas_hechas != null ? { comidas_hechas: prev.comidas_hechas } : {}), ...(prev.contexto ? { contexto: prev.contexto } : {}), ...extra };
   if (row.comidas_hechas != null && row.ingestas != null && row.ingestas > row.comidas_hechas) row.ingestas = row.comidas_hechas;
+  { const ct = CTmp.leer(); if (ct) row.temporal = { ...(prev.temporal || {}), [ct.id]: ct.v }; else if (prev.temporal) row.temporal = prev.temporal; }
   let { data, error } = await sb.from('registro_diario').upsert(row, { onConflict: 'alumno_id,fecha' }).select().single();
   if (error && /contexto/.test(error.message || '')) { delete row.contexto; ({ data, error } = await sb.from('registro_diario').upsert(row, { onConflict: 'alumno_id,fecha' }).select().single()); if (!error) toast('Falta ejecutar el Bloque 76 en Supabase para guardar el tipo de día'); }
   if (error && /comidas_hechas/.test(error.message || '')) { delete row.comidas_hechas; ({ data, error } = await sb.from('registro_diario').upsert(row, { onConflict: 'alumno_id,fecha' }).select().single()); if (!error) toast('Falta ejecutar el Bloque 71 en Supabase para guardar cuántas comidas has hecho'); }
   if (error && /ingestas/.test(error.message || '')) return fallo(error, 'Falta ejecutar el Bloque 11 en Supabase.');
   if (error && /fotos/.test(error.message || '')) return fallo(error, 'Falta ejecutar el Bloque 26 en Supabase.');
+  if (error && /temporal/.test(error.message || '')) { delete row.temporal; ({ data, error } = await sb.from('registro_diario').upsert(row, { onConflict: 'alumno_id,fecha' }).select().single()); if (!error) toast('Falta ejecutar el Bloque 122 en Supabase para guardar el check-in temporal'); }
   if (error && /observacion/.test(error.message || '')) { delete row.observacion; ({ data, error } = await sb.from('registro_diario').upsert(row, { onConflict: 'alumno_id,fecha' }).select().single()); }
   if (error) return fallo(error);
   S.d.diario = S.d.diario.filter(x => x.fecha !== row.fecha).concat(data);
@@ -6112,7 +6218,7 @@ function vFichaBase() {
       <div class="fx-acc fx-acc-mov"><button class="btn sm" data-act="entrenarAhora" data-id="${a.id}">▶ Entrenar</button><button class="btn sm ghost" data-act="verComoAlumno" data-id="${a.id}">👁 Ver como</button><button class="btn sm ghost" data-act="abrirReporte" data-id="${a.id}">📋 Reporting</button></div>
       <div class="fx-datos">${filaP('Plan', esc(srv?.producto || 'Sin plan'))}${waNum(a.id) ? filaP('WhatsApp', `<a href="https://wa.me/${waNum(a.id)}" target="_blank" rel="noopener">+${waNum(a.id)}</a>`) : ''}${srv ? filaP('Tipo', esc(modalidadDe(a.id)) + (conSeguimiento(srv) ? '' : ' · sin seguimiento')) : ''}${filaP('Bloque', P && !P.antes && !P.fuera ? esc(nomCiclo(P.cc)) : '')}${filaP('Semana', P && !P.antes && !P.fuera ? `${P.semana}${P.sinFin ? '' : ' de ' + P.total}` : P?.antes ? 'Empieza ' + esc(fCorta(srv.inicio)) : '')}${filaP('Programa', f.prog ? esc(f.prog.nombre) : '')}${filaP('Alta', esc(fF(a.fecha_alta || srv?.inicio || hoy)))}${filaP('Email', esc(a.email || ''))}<button class="fx-dato fx-pago" data-act="fTab" data-t="pagos"><span>Pagos</span><b style="${pagV.length ? 'color:var(--bad)' : ''}">${pagaPor(a.id) ? `Con ${esc((S.c.perfiles.find(x => x.id === pagaPor(a.id))?.nombre || '').split(' ')[0])}` : pagV.length ? `${pagV.length} vencida${pagV.length === 1 ? '' : 's'}` : pagP.length ? `Próxima ${esc(fCorta(pagP.slice().sort((x, y) => x.vence.localeCompare(y.vence))[0].vence))}` : pagos.length ? 'Al día' : 'Sin cuotas'} ›</b></button></div>
       <div class="fx-acc"><button class="btn sm" data-act="entrenarAhora" data-id="${a.id}">▶ Entrenar con ${esc(nom)}</button><button class="btn sm ghost" data-act="verComoAlumno" data-id="${a.id}">👁 Ver como ${esc(nom)}</button><button class="btn sm ghost" data-act="abrirReporte" data-id="${a.id}">📋 Reporting</button></div>
-      <details class="fx-mas"><summary>Más acciones</summary><div class="stack" style="gap:6px;margin-top:8px">${botonFoto(a.id, !!a.foto_url)}<button class="btn sm ghost" data-act="datosAlumno" data-id="${a.id}">✎ Datos del alumno</button><button class="btn sm ghost" data-act="accesoAl" data-id="${a.id}">🔑 Acceso y contraseña</button>${(S.c.servicios || []).find(x => x.alumno_id === a.id)?.modulo_futbol ? `<button class="btn sm ghost" data-act="clubAl" data-id="${a.id}">🛡️ Su club y escudo</button>` : ''}${a.activo === false ? `<button class="btn sm gold" data-act="reactivarAlumno" data-id="${a.id}">Reactivar</button>` : `<button class="btn sm ghost" data-act="archivarAlumno" data-id="${a.id}">Pasar a antiguos alumnos</button>`}<button class="btn sm ghost" data-act="pausarAcceso" data-id="${a.id}" data-on="${a.acceso_pausado ? 0 : 1}">${a.acceso_pausado ? '🔓 Devolver el acceso' : '🔒 Quitar el acceso'}</button></div></details>
+      <details class="fx-mas"><summary>Más acciones</summary><div class="stack" style="gap:6px;margin-top:8px"><button class="btn sm ghost" data-act="ctAsignar">🧭 Check-in temporal</button>${botonFoto(a.id, !!a.foto_url)}<button class="btn sm ghost" data-act="datosAlumno" data-id="${a.id}">✎ Datos del alumno</button><button class="btn sm ghost" data-act="accesoAl" data-id="${a.id}">🔑 Acceso y contraseña</button>${(S.c.servicios || []).find(x => x.alumno_id === a.id)?.modulo_futbol ? `<button class="btn sm ghost" data-act="clubAl" data-id="${a.id}">🛡️ Su club y escudo</button>` : ''}${a.activo === false ? `<button class="btn sm gold" data-act="reactivarAlumno" data-id="${a.id}">Reactivar</button>` : `<button class="btn sm ghost" data-act="archivarAlumno" data-id="${a.id}">Pasar a antiguos alumnos</button>`}<button class="btn sm ghost" data-act="pausarAcceso" data-id="${a.id}" data-on="${a.acceso_pausado ? 0 : 1}">${a.acceso_pausado ? '🔓 Devolver el acceso' : '🔒 Quitar el acceso'}</button></div></details>
       ${a.activo === false ? '<p class="small muted" style="margin:0">Antiguo alumno: no genera avisos.</p>' : ''}</aside>`;
     /* Todas las secciones en la barra horizontal (se desliza en el móvil), en orden de uso: resumen y seguimiento primero */
     const ORD = ['resumen', 'checkins', 'oposicion', 'entreno', 'nutri', 'habitos', 'progreso', 'medidas'];
@@ -6192,7 +6298,7 @@ function vFichaBase() {
           kEnt, kpi('Prueba más floja', O.peor ? esc(O.peor.t.split(' ')[0]) : '—', O.peor ? esc(O.peor.siguiente) : 'Sin simulacros', null, 'oposicion')].join('');
         const cPr = `<div class="card fx-c"><div class="fx-ct">Pruebas físicas <span class="muted">· ${O.simulacros} simulacro${O.simulacros === 1 ? '' : 's'}</span></div><div class="fx-lista">${O.pruebas.map(x => `<div class="fx-prox"><span class="fx-ic">${x.ic}</span><span class="grow"><b>${esc(x.t)}</b><br><span class="small muted">${x.marca ? esc(x.marca) + ' · ' + esc(fCorta(x.fecha)) + ' · ' : ''}${esc(x.siguiente)}${x.objetivo ? ' · 🎯 ' + esc(x.objetivo) : ''}</span></span><span class="op-nota ${x.color}">${x.nota ?? '–'}</span></div>`).join('')}</div><div class="row" style="gap:8px"><button class="btn sm ghost" data-act="opSim" data-c="1">＋ Simulacro</button><button class="linkbtn small" data-act="fTab" data-t="oposicion">Ver evolución ›</button></div></div>`;
         cuerpo = `${cAcuerdo}<div class="fx-kpis">${kO}</div><div class="fx-fila">${cPr}${cCumpl}</div>`;
-      } else cuerpo = `${cAcuerdo}<div class="fx-kpis">${kpis}</div><div class="fx-fila">${cChk}${cCumpl}</div>`;
+      } else cuerpo = `${cAcuerdo}${CTmp.ficha(a.id)}<div class="fx-kpis">${kpis}</div><div class="fx-fila">${cChk}${cCumpl}</div>`;
       /* Plan contratado, pagos y su histórico: banners plegados dentro de esta pestaña (se abren al tocarlos) */
       const iH = fb9.indexOf('<section class="section"><div class="section-head"><h2>Histórico de pagos</h2>'), pagosB = iH >= 0 ? fb9.slice(0, iH) : fb9, histB = iH >= 0 ? fb9.slice(iH) : '';
       const ab = S.fBan; S.fBan = null;
@@ -10183,7 +10289,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v565';
+const APP_VER = 'v566';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10568,6 +10674,14 @@ document.addEventListener('click', async e => {
     case 'pausarEnt': pausarEnt(); break;
     case 'capNinos': cambiarSemanaNinos(); break;
     case 'ecoR': EcoR.hacer(b.dataset.k); break;
+    case 'ctOp': CTmp.op(b); break;
+    case 'ctAsignar': CTmp.asignar(); break;
+    case 'ctAsignarOk': CTmp.asignarOk(); break;
+    case 'ctAcc': CTmp.acc(b.dataset.k, b.dataset.id); break;
+    case 'ctPlEditar': CTmp.editar(b.dataset.id); break;
+    case 'ctEdMas': CTmp.edMas(); break;
+    case 'ctEdQuita': CTmp.edQuita(b.dataset.i); break;
+    case 'ctEdOk': CTmp.edOk(); break;
     case 'ecoOk': EcoR.ok(b.dataset.k); break;
     case 'reanudarEnt': reanudarEnt(); break;
     case 'volverEnt': { cerrarSheet(); if (S.sesion) S.sesion._volver = true; S.entVer = false; if (S.modo !== 'coach') S.tab = 'entreno'; reanudarEnt(); render(); break; }
