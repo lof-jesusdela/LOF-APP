@@ -2920,7 +2920,7 @@ const conSuf = (base, rev, val) => { const b = sinSuf(base) || (rev || val ? 'En
 const citaHoyRev = aid => { const h = hoyISO(), m = sumaDias(h, 1), hecha = (S.c?.revisiones || []).some(r => r.alumno_id === aid && r.fecha >= h && r.estado !== 'borrador'); if (hecha) return null; const p = (S.c?.presenciales || []).filter(x => x.alumno_id === aid && x.estado === 'programada' && (x.fecha === h || x.fecha === m) && /revisi|valora/i.test(x.tipo || '')).sort((x, y) => (x.fecha + (x.hora || '')).localeCompare(y.fecha + (y.hora || '')))[0];
   if (!p) return null; const q = [/revisi/i.test(p.tipo) ? 'revisión mensual' : '', /valora/i.test(p.tipo) ? 'valoración' : ''].filter(Boolean).join(' y ');
   return { p, txt: `📋 ${p.fecha === h ? 'Hoy' : 'Mañana'} toca ${q}${p.hora ? ' en su cita de las ' + hhmm(p.hora) : ''}` }; };
-const citaRev = aid => (S.c?.presenciales || []).find(p => p.alumno_id === aid && p.estado === 'programada' && p.fecha >= hoyISO() && p.fecha <= sumaDias(hoyISO(), 45) && /revisi/i.test(p.tipo || ''))
+const citaRev = (aid, desde) => (S.c?.presenciales || []).find(p => p.alumno_id === aid && (desde ? !['cancelada', 'falta'].includes(p.estado) : p.estado === 'programada') && p.fecha >= (desde || hoyISO()) && p.fecha <= sumaDias(hoyISO(), 45) && /revisi/i.test(p.tipo || ''))
   || (S.c?.agenda || []).find(p => p.fecha >= hoyISO() && p.fecha <= sumaDias(hoyISO(), 45) && !['descartada', 'hecha'].includes(p.estado) && String(p.origen || '').startsWith('rev:' + aid + ':'));
 const TIPOS_CITA = [['Entrenamiento', 'al'], ['Valoración inicial', 'al'], ['Valoración final', 'al'], ['Revisión presencial', 'al'], ['Revisión (videollamada)', 'al'], ['PTI / primera sesión', 'ext'], ['Entrevista online', 'ext'], ['Entrevista presencial', 'ext'], ['Reunión de negocio', 'ext'], ['Tarea', 'ext']];
 /* Cuando una cita se repite, se pregunta como en Google Calendar: solo esta, esta y las siguientes, o todas */
@@ -3660,7 +3660,7 @@ function estadoAlumno(a) {
   const seg = conSeguimiento(srv);
   const control = !seg ? null : revisionPendiente(srv, (c.revisiones || []).filter(r => r.alumno_id === a.id), c.revisionesErr) || (c.revisionesErr ? controlEnSemana(srv, lunes) : null);
   { const bn = bonoDe(a.id, srv); if (bn && bn.total) { const usadas = bn.hechas.length; if (usadas >= bn.total && !bn.prox.length) { sube('warn'); const ci = cierreBono(srv, S.c.presenciales.filter(p => p.alumno_id === a.id)); motivos.push(`Bono agotado: ha usado las ${bn.total} sesiones${ci ? ` · tiene su resumen y la oferta en la app; se archiva el ${fCorta(ci.limite)}` : ''}`); } else if (bn.quedan <= 2 && usadas > 0) { sube('warn'); motivos.push(`Le ${bn.quedan === 1 ? 'queda 1 sesión' : `quedan ${bn.quedan} sesiones`} del bono (de ${bn.total})`); } } }
-  if (control?.atrasada && !pausa && !citaRev(a.id)) { sube('warn'); motivos.push(`Revisión mensual ${control.n} pendiente desde el ${fCorta(control.fecha)}`); }
+  if (control?.atrasada && !pausa && !citaRev(a.id, sumaDias(control.fecha, -10))) {   /* calendarizada (aunque sea esta semana y ya pasada) → no avisa */ sube('warn'); motivos.push(`Revisión mensual ${control.n} pendiente desde el ${fCorta(control.fecha)}`); }
   const st = Alertas.de(a.id), items = esFamilia(a.id) ? [] : motivos.map((m, i) => ({ m, n: niveles[i], k: Alertas.clave(m), t: tipoAlerta(m) })).map(x => ({ ...x, comp: T_COMPROMISO.includes(x.t) })).filter(x => (seg || ['pago', 'bono', 'salud', 'foco'].includes(x.t)) && (x.comp ? !(Alertas.cfg(a.id).off || []).includes(x.t) : Alertas.activa(a.id, x.m))).map(x => ({ ...x, ok: !x.comp && st.resueltas.includes(x.k), nueva: !st.vistas.includes(x.k) }));
   const pend = items.filter(x => !x.ok);
   pend.forEach(x => { const n = est.k === 'regreso' && x.n === 'bad' ? 'warn' : x.n; if (n === 'bad' || nivel === 'ok') nivel = n; });
@@ -4853,6 +4853,15 @@ function avisoCapEnForm(fecha) {
   const f = document.getElementById('f-prog'); if (!f || f.querySelector('.cap-aviso')) return;
   f.insertAdjacentHTML('afterbegin', `<div class="cap-aviso" style="background:#FCEBEB;border:2px solid #E24B4A;color:#791F1F;border-radius:12px;padding:10px 12px;margin-bottom:10px;font-weight:700">${new Date(fecha + 'T12:00').getDay() === 1 ? '🛑 Los lunes no entrenas: es tu día para escalar y organizar.' : c.total >= c.max ? `🛑 Esa semana ya tienes ${c.total} y tu máximo es ${c.max} (${c.ninos ? 'con niños' : 'sin niños'}). No cabe: ofrece la semana siguiente o empezar con la app.` : `⚠️ Esa semana ya tienes ${c.total}/${c.tope} (${c.ninos ? 'con niños' : 'sin niños'}, máx. ${c.max}). Cada una de más sale de tus horas de online. ¿De verdad cabe?`}</div>`);
 }
+/* Tu día: los entrenos de hoy con alumnos, como aviso directo a su ficha (los ya pasados hace más de 1 h desaparecen) */
+function tdTocaHoy() {
+  const hoy = hoyISO(), n = new Date(), ahora = n.getHours() * 60 + n.getMinutes(), min = h => { const m = /^(\d{1,2}):(\d{2})/.exec(h || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  const L = agruparCitas((S.c?.presenciales || []).filter(p => p.fecha === hoy && p.alumno_id && p.estado === 'programada').sort(ordPres)).filter(x => { const m = min(x.hora); return m == null || m + durSesion() + 60 > ahora; });
+  if (!L.length) return '';
+  const nomDe = id => S.c.perfiles.find(p => p.id === id)?.nombre || 'Alumno';
+  return `<section class="section"><div class="td-toca">${L.map(x => { const g = x._g?.length > 1 ? x._g : [x], m = min(x.hora), ya = m != null && m <= ahora, rev = /revisi/i.test(x.tipo || ''), val = /valora/i.test(x.tipo || '');
+    return `<div class="td-toca-it${ya ? ' ahora' : ''}"><span class="td-toca-h">${x.hora ? esc(String(x.hora).slice(0, 5)) : 'Hoy'}</span><div class="grow" style="min-width:0"><div class="small" style="color:#C9A227;font-weight:700">${ya ? 'AHORA' : 'TE TOCA'}${rev ? ' · + revisión mensual' : ''}${val ? ' · + valoración' : ''}</div><b>${g.length > 1 ? 'Grupo: ' : 'Entrenar con '}${g.map(y => esc(nomDe(y.alumno_id).split(' ')[0])).join(' + ')}</b></div>${g.map(y => `<button class="btn sm" data-act="ficha" data-id="${y.alumno_id}">${g.length > 1 ? esc(nomDe(y.alumno_id).split(' ')[0]) : 'Abrir ficha'} ›</button>`).join('')}</div>`; }).join('')}</div></section>`;
+}
 function tdCalendario() {
   const hoy = hoyISO(), ini = S.tdIni || lunesDe(hoy), dias = [...Array(7)].map((_, i) => sumaDias(ini, i));
   const l = agruparCitas((S.c.presenciales || []).filter(p => p.fecha && p.fecha >= ini && p.fecha <= sumaDias(ini, 6) && p.estado !== 'cancelada').sort(ordPres));
@@ -4904,7 +4913,7 @@ function tdAlertasNegocio() {
 }
 function vTuDia() {
   const f = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
-  return `<section class="stack"><span class="eyebrow">${esc(f)}</span><h1>Tu día</h1></section>${EcoR.card()}${vCapacidad()}${vPartidosHoy()}${tdCalendario()}${Consultas.vCoach()}${tdTareas()}${tdAlertasAlumnos()}${tdAlertasNegocio()}`;
+  return `<section class="stack"><span class="eyebrow">${esc(f)}</span><h1>Tu día</h1></section>${tdTocaHoy()}${EcoR.card()}${vCapacidad()}${vPartidosHoy()}${tdCalendario()}${Consultas.vCoach()}${tdTareas()}${tdAlertasAlumnos()}${tdAlertasNegocio()}`;
 }
 /* Día de partido: aviso arriba con los jugadores que juegan hoy; al desplegar, datos del partido y su check-in */
 /* Al tocar el aviso del check-in (partido o lunes) se abre directamente el formulario */
@@ -10116,7 +10125,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v562';
+const APP_VER = 'v563';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
