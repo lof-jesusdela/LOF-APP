@@ -9558,7 +9558,7 @@ function formEjSesion(id, bloqueId) {
   abrirSheet(`<form class="stack" id="f-ejs"><h2>${e ? 'Editar ejercicio' : 'Añadir ejercicio'}</h2>
     <div class="stack" style="gap:6px"><span class="small muted">Ejercicio</span><input type="search" id="es-bus" placeholder="Buscar por nombre o músculo (glúteo, espalda, pierna…)" autocomplete="off">
       <div class="chips es-gr" id="es-grm" style="gap:4px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px">${[['', 'Todos'], ...GRUPOS_EJ.filter(([k]) => k !== 'cardio').map(([k, t]) => [k, t])].map(([k, t]) => `<button type="button" class="pill" data-g="${k}" aria-pressed="${k === '' }" style="white-space:nowrap">${esc(t)}</button>`).join('')}</div>
-      <select id="es-ej" aria-label="Ejercicio"><option value="">— Elige de tu biblioteca —</option><option value="nuevo">＋ Crear un ejercicio nuevo…</option>${opts('')}</select></div>
+      <select id="es-ej" aria-label="Ejercicio" hidden><option value="">— Elige de tu biblioteca —</option><option value="nuevo">＋ Crear un ejercicio nuevo…</option>${opts('')}</select><div id="es-lista" class="es-lista" role="listbox" aria-label="Ejercicios"></div></div>
     <div id="es-prev"></div>
     <div class="stack" id="es-datos" style="gap:10px" hidden>
       <label class="f">Nombre del ejercicio<input type="text" id="es-dn"></label>
@@ -9637,6 +9637,18 @@ function formEjSesion(id, bloqueId) {
   $('#es-mimg').addEventListener('click', ev => { const q = ev.target.closest('[data-mq]'); if (q) { st.mlista = mLista().filter((_, k) => k !== +q.dataset.mq); pintarMat(); } });
   $('#es-mat').addEventListener('input', alcance); sel.addEventListener('change', () => { st.mlista = null; pintarMat(); });
   if (e?.ejercicio_id) { if (![...sel.options].some(o => +o.value === e.ejercicio_id)) sel.insertAdjacentHTML('beforeend', `<option value="${e.ejercicio_id}">${esc(e.ejercicios?.nombre || 'Ejercicio')}</option>`); sel.value = String(e.ejercicio_id); }
+  /* Lista con foto en lugar del desplegable: refleja las opciones del <select> oculto (que sigue mandando) */
+  const miniEj = x => x?.imagen_url || x?.musculo_img_url || (() => { try { const k = laminaSugerida(x?.nombre || '', x?.musculo || ''); return k ? laminaUrl(k) : ''; } catch (er) { return ''; } })();
+  const pintaLista = () => {
+    const ops = [...sel.options].filter(o => o.value && o.value !== 'nuevo'), q = $('#es-bus').value.trim(), gtxt = grupoSel ? (GRUPOS_EJ.find(z => z[0] === grupoSel)?.[1] || '') : '';
+    const fila = o => { const x = todosEj.find(z => z.id === +o.value), u = miniEj(x), on = sel.value === o.value;
+      return `<button type="button" class="es-it${on ? ' on' : ''}" data-v="${o.value}" role="option" aria-selected="${on}">${u ? `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'es-ph',textContent:'🏋️'}))">` : '<span class="es-ph">🏋️</span>'}<span class="grow" style="min-width:0"><b>${esc(o.textContent)}</b>${x?.musculo ? `<small>${esc(x.musculo)}</small>` : ''}</span>${on ? '<span class="es-ok">✓</span>' : ''}</button>`; };
+    $('#es-lista').innerHTML = `<div class="small muted">${ops.length} ejercicio${ops.length === 1 ? '' : 's'}${gtxt ? ' · ' + esc(gtxt) : ''}${q ? ` · «${esc(q)}»` : ''}</div><div class="es-scroll">${ops.map(fila).join('') || '<div class="small muted" style="padding:10px">Nada con ese filtro.</div>'}</div><button type="button" class="es-it es-nuevo${sel.value === 'nuevo' ? ' on' : ''}" data-v="nuevo">＋ Crear ${q ? `«${esc(q)}»` : 'un ejercicio nuevo'}</button>`;
+    const on = $('#es-lista .es-it.on:not(.es-nuevo)'); if (on) on.scrollIntoView({ block: 'nearest' });
+  };
+  $('#es-lista').addEventListener('click', ev => { const b = ev.target.closest('[data-v]'); if (!b) return; sel.value = b.dataset.v; sel.dispatchEvent(new Event('change')); });
+  sel.addEventListener('change', pintaLista);
+  pintaLista();
   pintarPrev(); pintarMat(); pintarDatos();
   $('#es-dn').addEventListener('input', alcanceDatos); $('#es-dv').addEventListener('input', alcanceDatos);
   $('#es-dmw').addEventListener('change', ev => { if (ev.target.id === 'es-dm' && ev.target.files[0]) { st.mus = ev.target.files[0]; pintarMus(); alcanceDatos(); } });
@@ -9644,7 +9656,7 @@ function formEjSesion(id, bloqueId) {
   $('#es-bus').addEventListener('input', ev => {
     const v = sel.value, q = ev.target.value; sel.innerHTML = `<option value="">— ${q ? 'Elige entre los resultados' : 'Elige de tu biblioteca'} —</option><option value="nuevo">＋ Crear ${q ? `«${esc(q)}»` : 'un ejercicio nuevo'}…</option>${opts(q)}`;
     if (v && v !== 'nuevo' && [...sel.options].some(o => o.value === v)) sel.value = v; else if (sel.options.length === 3) sel.value = sel.options[2].value; else if (v === 'nuevo') sel.value = 'nuevo';
-    pintarPrev();
+    pintarPrev(); pintaLista();
   });
   $('#es-grm').addEventListener('click', ev => { const b = ev.target.closest('[data-g]'); if (!b) return; grupoSel = b.dataset.g; document.querySelectorAll('#es-grm [data-g]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#es-bus').dispatchEvent(new Event('input')); });
   $('#es-prev').addEventListener('change', ev => { if (ev.target.id === 'es-foto' && ev.target.files[0]) { st.foto = ev.target.files[0]; pintarPrev(); } });
@@ -10104,7 +10116,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v561';
+const APP_VER = 'v562';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
