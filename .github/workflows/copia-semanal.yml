@@ -20,6 +20,8 @@ jobs:
           CLAVE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
+          if [ -z "${DB_URL:-}" ]; then echo "::error::Falta el secreto SUPABASE_DB_URL (GitHub → Settings → Secrets and variables → Actions)"; exit 1; fi
+          if [ -z "${CLAVE:-}" ]; then echo "::error::Falta el secreto BACKUP_PASSPHRASE (GitHub → Settings → Secrets and variables → Actions)"; exit 1; fi
           F=lof-$(date -u +%Y-%m-%d)
           docker run --rm -e DB_URL postgres:17 sh -c 'pg_dump "$DB_URL" --schema=public --no-owner --no-privileges -Fc' > "$F-public.dump"
           docker run --rm -e DB_URL postgres:17 sh -c 'pg_dump "$DB_URL" --data-only --table=auth.users --table=auth.identities -Fc' > "$F-usuarios.dump" || echo "Sin copia de auth (no imprescindible)"
