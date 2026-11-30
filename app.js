@@ -7159,10 +7159,9 @@ const GRUPOS_EJ = [
   ['inf', 'Tren inferior', /cuadricep|isquio|femoral|gluteo|pierna|sentadilla|prensa|leg press|zancada|desplante|peso muerto|hip thrust|puente|gemelo|soleo|pantorrilla|aductor|abductor|extension de cuadriceps|curl femoral|step|bulgara|cadera/],
   ['pecho', 'Pecho', /pecho|pectoral|press (de )?banca|aperturas|fondos|cruces|flexion(es)? de brazos|push ?up/],
   ['espalda', 'Espalda', /espalda|dorsal|remo|jalon|dominada|pull ?over|trapecio|romboid|face pull|lumbar|hiperextension/],
-  ['dorsal', 'Dorsal', /dorsal|jalon|dominada|pull ?over|remo|pulldown|pullup|chin ?up/],
+  ['dorsal', 'Dorsal', /dorsal|jalon|dominada|pull ?over|remo|polea al pecho|pulldown|pullup|chin ?up/],
   ['escapular', 'Escapular', /escapul|romboid|trapecio|face pull|retraccion|protraccion|serrato|manguito|rotador|pajaros|y-?raise|wall slide|encogimiento/],
-  ['cintura', 'Cintura', /cintura|oblicuo|lateral|rotacion|woodchop|lenadores|pallof|anti ?rotacion|flexion lateral|plancha lateral|core|abdomin/],
-  ['dorsal', 'Dorsal', /dorsal|jalon|dominada|pull ?over|remo|polea al pecho|pulldown|lat\\b/],
+  ['cintura', 'Cintura', /cintura(?! escap)|oblicuo|\brotacion(?! (externa|interna))|woodchop|lenadores|pallof|anti ?rotacion|flexion lateral|inclinacion lateral|plancha lateral|cuadrado lumbar|giro ruso|russian twist/],
   ['escap', 'Cintura escapular', /escapul|trapecio|romboid|serrato|manguito|rotador|face pull|pajaros|retraccion|encogimiento|y-?t-?w|ytw|proteccion|protraccion/],
   ['hombro', 'Hombro', /hombro|deltoid|elevacion(es)? (lateral|frontal)|face pull|press militar|pajaros|posterior/],
   ['biceps', 'Bíceps', /biceps|curl (de )?(biceps|martillo|predicador|barra|mancuerna|inclinado)|martillo|predicador/],
@@ -10105,7 +10104,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v560';
+const APP_VER = 'v561';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
