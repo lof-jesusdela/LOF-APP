@@ -239,13 +239,13 @@ const Nutricion = (() => {
     let h = '';
     if (tot) {
       const obj = tot * (1 - def / 100), seg = [['Basal', +m.bmr || 0, '#3B7BD8'], ['NEAT', +m.neat || 0, '#3F8A3F'], ['Ejercicio', +m.ejer || 0, '#C98A2E']].filter(z => z[1] > 0);
-      h += `<div class="card stack nu-obj"><span class="eyebrow">Tu objetivo</span><div class="nu-gasto"><b class="num">${r(obj)}</b><small>kcal/día de media</small></div><span class="small muted">${def ? 'Déficit ' + fmtNum(def, 1) + ' % · ' : ''}${fmtNum(exc, 0)} % de comidas flexibles</span>
+      h += `<div class="card stack nu-obj"><span class="eyebrow">Tu objetivo</span><div class="nu-gasto"><b class="num">${r(obj)}</b><small>kcal/día de media</small></div><span class="small muted">${def > 0 ? 'Déficit ' + fmtNum(def, 1) + ' % · ' : def < 0 ? 'Superávit ' + fmtNum(-def, 1) + ' % · ' : 'Mantenimiento · '}${fmtNum(exc, 0)} % de comidas flexibles</span>
         <details class="nu-calc"><summary class="small">Ver cómo lo calculo</summary><div class="stack" style="gap:10px;margin-top:10px">`;
       h += `<div class="stack nu-met" style="gap:10px">
         <div class="nu-gasto"><b class="num">${r(tot)}</b><small>kcal/día de gasto medio · ${r(tot * 7)} a la semana</small></div>
         <div class="nu-bar" role="img" aria-label="Gasto: ${seg.map(z => z[0] + ' ' + r(z[1])).join(', ')}">${seg.map(z => `<i style="flex:${z[1]};background:${z[2]}"></i>`).join('')}</div>
         <div class="nu-leg">${seg.map(z => `<span><i style="background:${z[2]}"></i>${z[0]} <b class="num">${r(z[1])}</b></span>`).join('')}</div>
-        <div class="nu-tiles"><div><b class="num">${def ? '−' + fmtNum(def, 1) + ' %' : '0 %'}</b><small>déficit aplicado</small></div><div><b class="num">${r(obj)}</b><small>kcal/día objetivo</small></div><div><b class="num">${fmtNum(exc, 0)} %</b><small>comidas flexibles</small></div></div>
+        <div class="nu-tiles"><div><b class="num">${def > 0 ? '−' + fmtNum(def, 1) + ' %' : def < 0 ? '+' + fmtNum(-def, 1) + ' %' : '0 %'}</b><small>${def > 0 ? 'déficit aplicado' : def < 0 ? 'superávit aplicado' : 'mantenimiento'}</small></div><div><b class="num">${r(obj)}</b><small>kcal/día objetivo</small></div><div><b class="num">${fmtNum(exc, 0)} %</b><small>comidas flexibles</small></div></div>
         <div class="nu-vs"><div><span>Gasto</span><div class="nu-vb"><i style="width:100%;background:#C98A2E"></i></div><b class="num">${r(tot)}</b></div><div><span>Objetivo</span><div class="nu-vb"><i style="width:${Math.max(4, Math.min(100, obj / tot * 100))}%;background:var(--blue)"></i></div><b class="num">${r(obj)}</b></div></div></div></div></details></div>`;
     }
     if (cx.length) {
