@@ -869,8 +869,10 @@ function vRegistroDia(s) {
   if (fo?.tipo) {
     const tit = esc(fo.tipo === 'libre' ? (fo.texto || 'Tu foco') : (fo.texto || Foco.titulo(fo)));
     if (fo.tipo === 'alimentacion') { const n = comidasDia(s), c = r.ingestas == null ? null : r.ingestas >= n; fs.push(`<div class="md-fo"><span class="md-ib" style="background:#C9A227">🎯</span><b class="grow">${tit}</b>${yn('cumplePlan', '', 'Hecho', 'No', c)}</div>`); }
-    else if (['pasos', 'entrenos', 'sueno'].includes(fo.tipo)) fs.push(`<div class="md-fo"><span class="md-ib" style="background:#C9A227">🎯</span><b class="grow">${tit}</b><small class="muted">se cuenta solo</small></div>`);
-    else fs.push(`<div class="md-fo"><span class="md-ib" style="background:#C9A227">🎯</span><b class="grow">${tit}</b>${yn('mdFoco', `data-f="${sel}"`, 'Hecho', 'No', r.foco_ok == null ? null : !!r.foco_ok)}</div>`);
+    /* Los focos que se cuentan solos y el de «Hecho hoy» de hoy ya están en la tarjeta «Tu foco» de arriba: aquí no se repiten (mismo dato) */
+    else if (['pasos', 'entrenos', 'sueno'].includes(fo.tipo)) { /* se cuenta solo: nada que marcar */ }
+    else if (false) fs.push(`<div class="md-fo"><span class="md-ib" style="background:#C9A227">🎯</span><b class="grow">${tit}</b><small class="muted">se cuenta solo</small></div>`);
+    else if (sel !== hoy || fo.tipo === 'foto_comida') fs.push(`<div class="md-fo"><span class="md-ib" style="background:#C9A227">🎯</span><b class="grow">${tit}</b>${yn('mdFoco', `data-f="${sel}"`, 'Hecho', 'No', r.foco_ok == null ? null : !!r.foco_ok)}</div>`);
   }
   const hbP = hb && Habitos.pasosHab?.(hb);
   if (hbP) { const v = (S.d.habReg || []).find(x => x.habito_id === hb.id && x.fecha === sel)?.valor;
@@ -10293,7 +10295,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v570';
+const APP_VER = 'v571';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
