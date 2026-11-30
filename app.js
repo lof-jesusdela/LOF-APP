@@ -1413,7 +1413,8 @@ function vAlternativos(hechoSemana) {
   const l = S.d.alternativos || []; if (!l.length) return '';
   return l.map(c => `<section class="section"><div class="section-head"><h2>Contexto alternativo</h2><span class="pill gold">${esc(c.contexto_nombre || c.nombre)}</span></div>
     <p class="small muted">¿Hoy no puedes hacer el de tu bloque? Haz uno de estos: cuenta igual como entreno de tu semana.</p>
-    <div class="card">${c.dias.map(d => `<div class="wk"><span class="d">${esc(/^d[ií]a (\d+)/i.test(d.nombre || '') ? 'D' + d.nombre.match(/\d+/)[0] : (d.nombre || '').slice(0, 3))}</span><div class="grow"><h3>${esc(d.titulo || d.foco || d.nombre)}</h3><div class="small muted">${d.bloques_sesion.reduce((t, b) => t + b.ejercicios_sesion.length, 0)} ejercicios</div></div>${pillSesion(hechoSemana(d.id))}<button class="btn sm ghost" data-act="abrirDiaAlt" data-p="${c.id}" data-id="${d.id}">Abrir</button></div>`).join('')}</div></section>`).join('');
+    <div class="te-lista">${c.dias.map(d => { const ic = iconoDia(d), E = estimaDia(d), x = hechoSemana(d.id), ok = x && x.estado !== 'parcial' && x.estado !== 'omitida', n = d.bloques_sesion.reduce((t, b) => t + b.ejercicios_sesion.length, 0), num = /^d[ií]a (\d+)/i.test(d.nombre || '') ? 'D' + d.nombre.match(/\d+/)[0] : (d.nombre || '').slice(0, 3);
+      return `<div class="te-it${ok ? ' hecho' : ''}" data-act="abrirDiaAlt" data-p="${c.id}" data-id="${d.id}" role="button" tabindex="0"><span class="te-ic"><img src="${esc(ic.url)}" alt="" loading="lazy">${ok ? '<span class="te-ok">✓</span>' : ''}</span><div class="grow" style="min-width:0"><b class="te-t">${esc(num)} · ${esc(d.titulo || d.foco || d.nombre)}</b><div class="te-m"><span class="te-mus">${esc(ic.n)}</span>${E.min ? ` · ${E.min} min` : ''}${n ? ` · ${n} ejercicio${n === 1 ? '' : 's'}` : ''}</div></div>${x && !ok ? pillSesion(x) : ok ? '' : '<span class="wk-ir">›</span>'}</div>`; }).join('')}</div></section>`).join('');
 }
 function gruposDe(pauta) {
   const g = [];
@@ -7187,13 +7188,69 @@ const GRUPOS_EJ = [
   ['cardio', 'Cardio', /^cardio ·|cardio|carrera|bicicleta|remo ergo|eliptica|cinta/],
 ];
 const grupoEjOk = (x, g) => { const d = GRUPOS_EJ.find(z => z[0] === g); return !d || d[2].test(norm((x.nombre || '') + ' ' + (x.musculo || '')).replace(/[^a-z0-9·\s-]/g, ' ')); };
+/* ===== Clasificación de ejercicios para filtrar (zonas → grupos). Dentro de una zona cada ejercicio va a UN grupo (el primero por prioridad);
+   entre zonas puede repetirse (p. ej. press francés en Empuje·Tríceps y en Brazo·Tríceps). GRUPOS_EJ sigue para los cálculos internos ===== */
+const RX = {
+  hpost: /(hombro|deltoides?) posterior|posterior de hombro|pajaros|face pull|apertura (de )?hombro|apertura posterior|apertura invertida|reverse fly|vuelos? (invertid|posterior)/,
+  hmed: /(hombro|deltoides?) (lateral|medio)|elevacion(es)? lateral|remo al menton|hombro-lateral|y-?raise/,
+  hant: /(hombro|deltoides?) anterior|elevacion(es)? frontal|press militar|press (de )?hombro|press arnold|arnold|landmine press|pike/,
+  tri: /triceps|press frances|extension(es)? (de )?(triceps|codo)|fondos en banco|patada de triceps|jalon de triceps|press (de banca )?cerrado|rompecraneos/,
+  bic: /biceps|curl(?! (femoral|de pierna|nordico|de isquio))|martillo|predicador/,
+  ante: /antebrazo|muneca|farmer|agarre de|grip/,
+  pecho: /(?<!al )pecho|pectoral|press (de )?banca|press (inclinado|declinado|plano)|aperturas?(?! (de )?(hombro|espalda|invertida|posterior))|cruces|fondos(?! en banco)|flexion(es)? de brazos|push ?up|contractora|pec ?deck/,
+  ealta: /trapecio|romboid|escapul|encogimiento|retraccion|protraccion|serrato|y-?t-?w|ytw|wall slide|apertura (de )?espalda|remo alto/,
+  emed: /dorsal|remo|jalon(?! de triceps)|pulldown|dominada|pull ?up|chin ?up|pull ?over|polea al pecho|lumbar|hiperextension|espalda/,
+  aduct: /aductor|aduccion|adduccion|copenhagen/,
+  gem: /gemelo|soleo|pantorrilla|elevacion(es)? de talon|talones/,
+  isq: /isquio|femoral|curl (de pierna|nordico)|nordic|nordico/,
+  glu: /gluteo|hip thrust|puente|patada de gluteo|kickback|abduccion|abductor|pull through|peso muerto|buenos dias|good morning|swing|cadera/,
+  cuad: /cuadricep|sentadilla|prensa|leg press|extension(es)? de (pierna|cuadriceps|rodilla)|zancada|desplante|hack|bulgara|goblet|step|sissy|pistol/,
+  clat: /oblicuo|pallof|lenador|woodchop|anti ?rotacion|\brotacion(?! (externa|interna))|giro|plancha lateral|flexion lateral|inclinacion lateral|crunch lateral|maleta|suitcase|cintura(?! escap)|copenhagen/,
+  catr: /lumbar|hiperextension|superman|bird dog|extension(es)? (de )?espalda|cuadrado lumbar/,
+  cdel: /crunch|abdomin|plancha|rueda|ab wheel|rollout|dead bug|elevacion(es)? de piernas|v-?up|tijeras|hollow|recto abdominal|flexor de cadera|psoas|core/,
+};
+const ZONAS_EJ = [
+  { k: 'empuje', t: 'Empuje', g: [['pecho', 'Pecho', 3], ['hombro', 'Hombro', 2, RX.hant, RX.hmed], ['tri', 'Tríceps', 1]] },
+  { k: 'tiron', t: 'Tirones', g: [['ealta', 'Espalda alta', 3], ['emed', 'Espalda media/baja', 4], ['bic', 'Bíceps', 2], ['hpost', 'Hombro posterior', 1]] },
+  { k: 'hombro', t: 'Hombro', g: [['hant', 'Anterior', 3], ['hmed', 'Medio', 2], ['hpost', 'Posterior', 1]] },
+  { k: 'brazo', t: 'Brazo', g: [['bic', 'Bíceps', 3], ['tri', 'Tríceps', 2], ['ante', 'Antebrazo', 1]] },
+  { k: 'pierna', t: 'Pierna', g: [['cadera', 'Cadera', 0, 'glu', 'aduct'], ['glu', 'Glúteo', 4], ['aduct', 'Aductores', 1], ['rodilla', 'Rodilla', 0, 'cuad', 'isq', 'gem'], ['cuad', 'Cuádriceps', 5], ['isq', 'Isquios', 3], ['gem', 'Gemelo y sóleo', 2]] },
+  { k: 'core', t: 'Core', g: [['cdel', 'Delante', 3], ['clat', 'Lateral', 1], ['catr', 'Atrás', 2]] },
+  { k: 'canterior', t: 'Cadena anterior', re: /cadena anterior|sentadilla frontal|zancada|plancha(?! lateral)|rueda|ab wheel|crunch(?! lateral)|sissy|extension de (cuadriceps|pierna)|flexor de cadera|psoas|elevacion(es)? de piernas/ },
+  { k: 'cposterior', t: 'Cadena posterior', re: /cadena posterior|peso muerto|hip thrust|buenos dias|good morning|swing|hiperextension|puente|nordico|nordic|pull through|curl femoral|superman/ },
+  { k: 'clateral', t: 'Cadena lateral', re: /cadena lateral|abduccion|aduccion|aductor|abductor|copenhagen|plancha lateral|paso lateral|monster walk|desplazamiento lateral|maleta|suitcase|oblicuo|flexion lateral/ },
+  { k: 'completo', t: 'Cuerpo completo', re: /cuerpo completo|full ?body|burpee|thruster|cargada|clean|arrancada|snatch|turkish|levantamiento turco|man ?maker|tiron-giro-empuje|tiron giro empuje|wall ?ball|oso|bear crawl/ },
+  { k: 'cardio', t: 'Cardio', re: /^cardio ·|cardio|carrera|bicicleta|remo ergo|eliptica|cinta|comba|assault/ },
+];
+const txtEj = x => norm((x?.nombre || '') + ' ' + (x?.musculo || '')).replace(/[^a-z0-9·\s-]/g, ' ');
+/* Grupo de un ejercicio dentro de una zona (prioridad mayor = se decide antes) */
+function grupoEnZona(x, z) {
+  const t = txtEj(x), orden = z.g.filter(g => g[2]).slice().sort((a, b) => a[2] - b[2]);
+  for (const g of orden) { const res = Array.isArray(g[3]) || g[3] instanceof RegExp ? g.slice(3) : [RX[g[0]]]; if (res.some(r => r instanceof RegExp && r.test(t))) return g[0]; }
+  return null;
+}
+/* sel: '' | 'zona' | 'zona/grupo' */
+function zonaEjOk(x, sel) {
+  if (!sel) return true; const [zk, gk] = sel.split('/'), z = ZONAS_EJ.find(q => q.k === zk); if (!z) return true;
+  if (z.re) return z.re.test(txtEj(x));
+  const g = grupoEnZona(x, z); if (!g) return false; if (!gk) return true;
+  const def = z.g.find(q => q[0] === gk); if (def && !def[2]) return def.slice(3).includes(g);   /* Cadera / Rodilla agrupan */
+  return g === gk;
+}
+const nomZona = sel => { if (!sel) return ''; const [zk, gk] = sel.split('/'), z = ZONAS_EJ.find(q => q.k === zk); return z ? z.t + (gk ? ' · ' + (z.g?.find(q => q[0] === gk)?.[1] || '') : '') : ''; };
+/* Chips: fila de zonas y, si hay zona con grupos, fila de grupos */
+function chipsZonasEj(sel, attr, cuenta) {
+  const [zk] = (sel || '').split('/'), z = ZONAS_EJ.find(q => q.k === zk), c = k => cuenta ? ` <span class="small muted">${cuenta(k)}</span>` : '';
+  const b = (v, t, on, sub) => `<button type="button" class="pill${sub ? ' zsub' : ''}${on ? ' gold' : ''}" ${attr}="${v}" aria-pressed="${on}" style="white-space:nowrap">${esc(t)}${c(v)}</button>`;
+  return `<div class="zchips">${b('', 'Todos', !sel)}${ZONAS_EJ.map(q => b(q.k, q.t, zk === q.k)).join('')}</div>${z?.g ? `<div class="zchips">${b(z.k, 'Todo ' + z.t.toLowerCase(), sel === z.k, 1)}${z.g.map(g => b(z.k + '/' + g[0], g[1], sel === z.k + '/' + g[0], 1)).join('')}</div>` : ''}`;
+}
 function vEjercicios() {
   if (S.bibVista === 'met') return vMetodos();
   if (S.bibVista === 'tem') return vTemas();
   const l = S.c.ejercicios.filter(x => !x.privado), filtro = norm(S.filtroEj || '');
   const claveEj = x => norm(x.nombre || '').replace(/\([^)]*\)/g, ' ').replace(/\b(en maquina|en polea|maquina|polea)\b/g, ' ').replace(/\s+/g, ' ').trim(), cuenta = {}; l.forEach(x => { const k = claveEj(x); cuenta[k] = (cuenta[k] || 0) + 1; });
   const esCardio = x => /^cardio ·/i.test(x.nombre || ''), sel = S.ejSel || [], nDup = l.filter(x => cuenta[claveEj(x)] > 1).length;
-  let vis = l.filter(x => (S.ejDup ? cuenta[claveEj(x)] > 1 : true) && (!filtro || norm(x.nombre + ' ' + (x.musculo || '')).includes(filtro)) && (!S.ejGrupo || grupoEjOk(x, S.ejGrupo)) && (S.ejFalta === 'mus' ? !esCardio(x) && !x.musculo_img_url : S.ejFalta === 'foto' ? !esCardio(x) && !x.imagen_url : true));
+  let vis = l.filter(x => (S.ejDup ? cuenta[claveEj(x)] > 1 : true) && (!filtro || norm(x.nombre + ' ' + (x.musculo || '')).includes(filtro)) && zonaEjOk(x, S.ejGrupo) && (S.ejFalta === 'mus' ? !esCardio(x) && !x.musculo_img_url : S.ejFalta === 'foto' ? !esCardio(x) && !x.imagen_url : true));
   if (S.ejDup) vis = vis.slice().sort((a, b) => claveEj(a).localeCompare(claveEj(b)) || (a.nombre || '').localeCompare(b.nombre || ''));
   const fuerza = l.filter(x => !/^cardio ·/i.test(x.nombre || '')), sinV = l.filter(x => !x.video_url).length, sinF = fuerza.filter(x => !x.imagen_url).length, sinM = fuerza.filter(x => !x.musculo_img_url).length;
   return `${bibTabs()}<section class="stack"><span class="eyebrow">Tu biblioteca</span><div class="row"><h1 class="grow">Ejercicios</h1><button class="btn sm" data-act="nuevoEjercicio">＋ Nuevo</button></div><p class="small muted">Lo que cambies aquí se ve al instante en los entrenos de todos tus alumnos.</p></section>
@@ -7203,7 +7260,7 @@ function vEjercicios() {
   <button class="btn full" data-act="importarImagenes">Actualizar imágenes desde tus hojas</button><p class="note">Pone la imagen del ejercicio, la del músculo y las de cardio y movilidad que tenías en tus hojas, y repara las que no cargan.</p>
   <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm ${S.ejInt ? 'gold' : 'ghost'}" data-act="ejModoInt">${S.ejInt ? '✕ Salir de integrar' : '🔗 Integrar duplicados'}</button>${S.ejInt ? `<button class="btn sm ghost" data-act="ejDup" aria-pressed="${!!S.ejDup}">${S.ejDup ? 'Ver todos' : `Ver posibles duplicados (${nDup})`}</button>` : ''}</div>
   ${S.ejInt ? `<p class="note">Toca los ejercicios que son el mismo (marca 2 o más). Luego eliges con cuál te quedas: los demás desaparecen y todos los programas pasan a usar el que elijas.</p>` : ''}
-  <div class="row" style="gap:6px;flex-wrap:wrap"><button class="pill ${!S.ejGrupo ? 'gold' : ''}" data-act="ejGrupo" data-v="">Todos</button>${GRUPOS_EJ.map(([k, t]) => `<button class="pill ${S.ejGrupo === k ? 'gold' : ''}" data-act="ejGrupo" data-v="${k}">${t} <span class="small muted">${S.c.ejercicios.filter(z => !z.privado && grupoEjOk(z, k)).length}</span></button>`).join('')}</div>
+  ${chipsZonasEj(S.ejGrupo, 'data-act="ejGrupo" data-v', k => S.c.ejercicios.filter(z => !z.privado && zonaEjOk(z, k)).length)}
   <input type="text" id="ej-buscar" placeholder="Buscar por nombre o músculo" value="${esc(S.filtroEj || '')}">
   <div class="card">${vis.map(x => `<div class="line" data-act="${S.ejInt ? 'ejSel' : 'editarEjercicio'}" data-id="${x.id}" style="cursor:pointer${sel.includes(x.id) ? ';background:var(--gold-bg,#fff6dc)' : ''}">${S.ejInt ? `<input type="checkbox" ${sel.includes(x.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none;pointer-events:none" tabindex="-1" aria-label="Seleccionar">` : ''}${x.imagen_url ? `<img src="${esc(x.imagen_url)}" alt="" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex:none" onerror="this.outerHTML='<span class=&quot;pill bad&quot;>Foto rota</span>'">` : `<div class="ico">${svg('ejercicios')}</div>`}<div class="grow"><h3>${esc(x.nombre)}</h3><div class="small muted">${esc(x.musculo || 'Sin músculo')}</div></div><div class="stack" style="gap:4px;align-items:flex-end"><span class="pill ${x.video_url ? 'ok' : 'warn'}">${x.video_url ? 'Vídeo' : 'Sin vídeo'}</span><span class="pill ${x.imagen_url ? 'ok' : 'warn'}">${x.imagen_url ? 'Foto' : 'Sin foto'}</span>${x.musculo_img_url ? '' : '<span class="pill warn">Sin músculo</span>'}</div></div>`).join('') || '<div class="empty">No hay ejercicios con ese nombre.</div>'}</div>${S.ejInt && sel.length ? `<div style="position:sticky;bottom:76px;padding:10px 0;z-index:5"><button class="btn full gold" data-act="ejIntegrar" ${sel.length < 2 ? 'disabled' : ''}>${sel.length < 2 ? 'Marca al menos 2 ejercicios' : `Integrar ${sel.length} ejercicios en uno`}</button></div>` : ''}</section>`;
 }
@@ -9559,14 +9616,14 @@ function formEjSesion(id, bloqueId) {
   let grupoSel = '';
   const ALIAS_G = { pierna: 'inf', piernas: 'inf', 'tren inferior': 'inf', 'tren superior': 'sup', torso: 'sup', abs: 'abdomen', abdominales: 'abdomen', gemelos: 'gemelo', isquiotibiales: 'isquios', femoral: 'isquios', cuadriceps: 'cuadriceps', espalda: 'espalda', hombros: 'hombro', brazos: 'biceps' };
   const gruposDeQ = n => { if (!n || n.length < 3) return []; const g = GRUPOS_EJ.filter(([k, t]) => normaliza(t).includes(n) || n.includes(normaliza(t))).map(([k]) => k); if (ALIAS_G[n]) g.push(ALIAS_G[n]); if (n === 'brazos' || n === 'brazo') g.push('triceps'); return g; };
-  const casa = (x, n) => { if (grupoSel && !grupoEjOk(x, grupoSel)) return false; if (!n) return true; if (normaliza(x.nombre + ' ' + (x.musculo || '')).includes(n)) return true; return gruposDeQ(n).some(g => grupoEjOk(x, g)); };
+  const casa = (x, n) => { if (grupoSel && !zonaEjOk(x, grupoSel)) return false; if (!n) return true; if (normaliza(x.nombre + ' ' + (x.musculo || '')).includes(n)) return true; return gruposDeQ(n).some(g => grupoEjOk(x, g)); };
   const opts = q => { const n = normaliza(q || '').trim(); return lib.filter(x => casa(x, n)).map(x => `<option value="${x.id}">${esc(x.nombre)}</option>`).join(''); };
   const dia = p.dias.find(d => d.bloques_sesion.includes(blq)), hermanos = (dia?.bloques_sesion || []).filter(x => x.tipo === 'fuerza');
   const st = { foto: null, nfoto: null, mlista: null, mus: null };
   const libEj = e ? (S.c.ejercicios || []).find(x => x.id === e.ejercicio_id) : null;
   abrirSheet(`<form class="stack" id="f-ejs"><h2>${e ? 'Editar ejercicio' : 'Añadir ejercicio'}</h2>
     <div class="stack" style="gap:6px"><span class="small muted">Ejercicio</span><input type="search" id="es-bus" placeholder="Buscar por nombre o músculo (glúteo, espalda, pierna…)" autocomplete="off">
-      <div class="chips es-gr" id="es-grm" style="gap:4px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px">${[['', 'Todos'], ...GRUPOS_EJ.filter(([k]) => k !== 'cardio').map(([k, t]) => [k, t])].map(([k, t]) => `<button type="button" class="pill" data-g="${k}" aria-pressed="${k === '' }" style="white-space:nowrap">${esc(t)}</button>`).join('')}</div>
+      <div class="es-gr" id="es-grm">${chipsZonasEj('', 'data-g')}</div>
       <select id="es-ej" aria-label="Ejercicio" hidden><option value="">— Elige de tu biblioteca —</option><option value="nuevo">＋ Crear un ejercicio nuevo…</option>${opts('')}</select><div id="es-lista" class="es-lista" role="listbox" aria-label="Ejercicios"></div></div>
     <div id="es-prev"></div>
     <div class="stack" id="es-datos" style="gap:10px" hidden>
@@ -9649,7 +9706,7 @@ function formEjSesion(id, bloqueId) {
   /* Lista con foto en lugar del desplegable: refleja las opciones del <select> oculto (que sigue mandando) */
   const miniEj = x => x?.imagen_url || x?.musculo_img_url || (() => { try { const k = laminaSugerida(x?.nombre || '', x?.musculo || ''); return k ? laminaUrl(k) : ''; } catch (er) { return ''; } })();
   const pintaLista = () => {
-    const ops = [...sel.options].filter(o => o.value && o.value !== 'nuevo'), q = $('#es-bus').value.trim(), gtxt = grupoSel ? (GRUPOS_EJ.find(z => z[0] === grupoSel)?.[1] || '') : '';
+    const ops = [...sel.options].filter(o => o.value && o.value !== 'nuevo'), q = $('#es-bus').value.trim(), gtxt = nomZona(grupoSel);
     const fila = o => { const x = todosEj.find(z => z.id === +o.value), u = miniEj(x), on = sel.value === o.value;
       return `<button type="button" class="es-it${on ? ' on' : ''}" data-v="${o.value}" role="option" aria-selected="${on}">${u ? `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'es-ph',textContent:'🏋️'}))">` : '<span class="es-ph">🏋️</span>'}<span class="grow" style="min-width:0"><b>${esc(o.textContent)}</b>${x?.musculo ? `<small>${esc(x.musculo)}</small>` : ''}</span>${on ? '<span class="es-ok">✓</span>' : ''}</button>`; };
     $('#es-lista').innerHTML = `<div class="small muted">${ops.length} ejercicio${ops.length === 1 ? '' : 's'}${gtxt ? ' · ' + esc(gtxt) : ''}${q ? ` · «${esc(q)}»` : ''}</div><div class="es-scroll">${ops.map(fila).join('') || '<div class="small muted" style="padding:10px">Nada con ese filtro.</div>'}</div><button type="button" class="es-it es-nuevo${sel.value === 'nuevo' ? ' on' : ''}" data-v="nuevo">＋ Crear ${q ? `«${esc(q)}»` : 'un ejercicio nuevo'}</button>`;
@@ -9667,7 +9724,7 @@ function formEjSesion(id, bloqueId) {
     if (v && v !== 'nuevo' && [...sel.options].some(o => o.value === v)) sel.value = v; else if (sel.options.length === 3) sel.value = sel.options[2].value; else if (v === 'nuevo') sel.value = 'nuevo';
     pintarPrev(); pintaLista();
   });
-  $('#es-grm').addEventListener('click', ev => { const b = ev.target.closest('[data-g]'); if (!b) return; grupoSel = b.dataset.g; document.querySelectorAll('#es-grm [data-g]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#es-bus').dispatchEvent(new Event('input')); });
+  $('#es-grm').addEventListener('click', ev => { const b = ev.target.closest('[data-g]'); if (!b) return; grupoSel = b.dataset.g; const sx = $('#es-grm').scrollLeft; $('#es-grm').innerHTML = chipsZonasEj(grupoSel, 'data-g'); $('#es-bus').dispatchEvent(new Event('input')); });
   $('#es-prev').addEventListener('change', ev => { if (ev.target.id === 'es-foto' && ev.target.files[0]) { st.foto = ev.target.files[0]; pintarPrev(); } });
   $('#es-prev').addEventListener('click', ev => { if (ev.target.id === 'es-img') ev.target.classList.toggle('grande'); });
   $('#es-nfoto').addEventListener('change', ev => { st.nfoto = ev.target.files[0] || null; $('#es-nprev').innerHTML = st.nfoto ? `<img class="es-nimg" src="${esc(URL.createObjectURL(st.nfoto))}" alt="">` : ''; });
@@ -10125,7 +10182,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v563';
+const APP_VER = 'v564';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
