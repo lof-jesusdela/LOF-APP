@@ -1905,8 +1905,11 @@ async function cerrarEntrenoVencido(x) {   /* sin abrir el entreno (app cerrada 
   } catch (err) { console.error(err); } finally { _cerrando.delete(k); }
 }
 async function cerrarEntrenoSolo() {   /* con el entreno abierto en pantalla: guarda lo apuntado, sin el formulario final */
-  if (!S.dia || !S.sesion?.inicio || S.sesion.pausa || S.sesion.editar || S.sesion.finMin || S.obj) return;
-  if (Date.now() - S.sesion.inicio < LIM_ENTRENO_MIN * 60000 || S.sesion._cierra || document.querySelector('[data-act="guardarSesion"]')) return;
+  if (!S.dia || !S.sesion?.inicio || S.obj) return;
+  /* Si dejó abierto el formulario final o estaba editando, se le da media hora más; pasado eso se cierra igual (antes esto lo bloqueaba para siempre) */
+  const t = Date.now() - S.sesion.inicio, enFin = S.sesion.editar || S.sesion.finMin || document.querySelector('[data-act="guardarSesion"]');
+  if (t < LIM_ENTRENO_MIN * 60000 || (enFin && t < (LIM_ENTRENO_MIN + 30) * 60000) || S.sesion._cierra) return;
+  if (enFin) { try { cerrarSheet(); } catch (e) { } S.sesion.editar = null; S.sesion.finMin = null; }
   S.sesion._cierra = true;
   try {
     const hay = S.sesion.id || Object.keys(S.sesion.valores || {}).length;
@@ -1922,6 +1925,9 @@ async function cerrarEntrenoSolo() {   /* con el entreno abierto en pantalla: gu
   } catch (err) { if (S.sesion) S.sesion._cierra = false; console.error(err); }
 }
 setInterval(cerrarEntrenoSolo, 30000);
+/* Al volver a la app (móvil bloqueado o en segundo plano, donde el temporizador no corre) se comprueba al momento */
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cerrarEntrenoSolo(); });
+window.addEventListener('pageshow', () => cerrarEntrenoSolo());
 /* Entreno empezado por error (o que ya no se va a hacer): se descarta, se borra lo apuntado y NO cuenta como hecho */
 async function descartarEntreno() {
   const dentro = !!(S.dia && S.sesion), x = dentro ? { alumnoId: uidSes(), diaId: S.dia.id, fecha: S.sesion.fecha || hoyISO() } : S.reanudar; if (!x) return;
@@ -10295,7 +10301,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v571';
+const APP_VER = 'v572';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
