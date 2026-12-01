@@ -19,7 +19,7 @@ const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', '
 const TIPOS_DIA = [['entreno', 'Entreno', '🏋️'], ['partido', 'Partido', '🏟️'], ['entreno_partido', 'Entreno + partido', '🏟️'], ['descanso', 'Descanso', '😴']];
 const tipoDiaDe = d => TIPOS_DIA.find(t => t[0] === d?.tipo_dia) || null;
 const conPartido = d => /partido/.test(d?.tipo_dia || '');
-const INVISIBLES = ['Contrastes frío-calor', 'Electroestimulación', 'Presoterapia', 'Baño de hielo', 'Foam roller y automasaje', 'Respiración y relajación'];
+const INVISIBLES = ['Contrastes frío-calor', 'Frío', 'Calor', 'Electroestimulación', 'Presoterapia', 'Baño de hielo', 'Foam roller y automasaje', 'Respiración y relajación'];
 /* Días ordenados: si todos son días de la semana, de lunes a domingo; si no, por su número */
 function ordSemana(dias) {
   const ix = d => [1, 2, 3, 4, 5, 6, 0].findIndex(k => esDia(d, norm(DIAS[k])));
@@ -10389,7 +10389,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v580';
+const APP_VER = 'v581';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
