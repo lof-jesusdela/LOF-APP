@@ -8755,9 +8755,10 @@ async function moverDia(id, dir) {
 /* ---------- Copiar y pegar entrenamientos entre alumnos (y plantillas): días o programas completos ---------- */
 const Clip = {
   k: 'lof-portapapeles',
-  hay() { try { return JSON.parse(localStorage.getItem(this.k) || 'null'); } catch (e) { return null; } },
-  poner(c) { try { localStorage.setItem(this.k, JSON.stringify(c)); } catch (e) { return toast('No se ha podido copiar (memoria del navegador llena)'); } render(); },
-  quitar() { try { localStorage.removeItem(this.k); } catch (e) { } render(); },
+  /* Cada copia lleva su marca; al cerrar con ✕ se recuerda esa marca, así una copia descartada no vuelve aunque el navegador no borre bien */
+  hay() { try { if (S.clipOff === 'todo') return null; const c = JSON.parse(localStorage.getItem(this.k) || 'null'); if (!c) return null; const off = S.clipOff || localStorage.getItem(this.k + '-off'); return off && String(c.t || 'x') === off ? null : c; } catch (e) { return null; } },
+  poner(c) { S.clipOff = null; c.t = Date.now(); try { localStorage.removeItem(this.k + '-off'); localStorage.setItem(this.k, JSON.stringify(c)); } catch (e) { return toast('No se ha podido copiar (memoria del navegador llena)'); } render(); },
+  quitar() { let c = null; try { c = JSON.parse(localStorage.getItem(this.k) || 'null'); } catch (e) { } S.clipOff = c ? String(c.t || 'x') : 'todo'; try { localStorage.setItem(this.k + '-off', S.clipOff); localStorage.removeItem(this.k); } catch (e) { } document.getElementById('clip-barra')?.remove(); render(); },
   origen() { const E = S.editor, a = S.c.perfiles.find(x => x.id === (E.prog?.alumno_id || E.alumnoId)); return a ? a.nombre : E.plantilla ? 'plantilla «' + (E.prog?.nombre || '') + '»' : ''; },
   copiarDia(id) { const d = S.editor?.prog?.dias.find(x => x.id === id); if (!d) return; this.poner({ tipo: 'dia', nombre: nomDia(d), origen: this.origen(), dias_semana: null, dias: [JSON.parse(JSON.stringify(d))] }); toast(`Copiado: ${nomDia(d)}. Ve al programa de otro alumno y pulsa «Pegar»`); },
   copiarProg() { const p = S.editor?.prog; if (!p) return; this.poner({ tipo: 'programa', nombre: p.nombre, origen: this.origen(), dias_semana: p.dias_semana, dias: JSON.parse(JSON.stringify(p.dias)) }); toast(`Copiado el programa «${p.nombre}». Pégalo en otro alumno`); },
@@ -10381,7 +10382,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v578';
+const APP_VER = 'v579';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
