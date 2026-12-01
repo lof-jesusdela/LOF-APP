@@ -451,7 +451,7 @@ const Tandas = {
     /* Superserie normal: con la serie terminada se salta al ejercicio unido (o al primero, para la serie siguiente), con o sin pausa entre ellos */
     else if (this.estadoSerie(z, s, fila).est === 'on' && (S.nav?.cadena?.[es] || []).length > 1) { const sig = siguienteFila(es, n); if (sig && sig[0] !== es) return irAFila(sig[0], sig[1]); }
     foco = foco || document.getElementById(`rpt-${fila}-${k + 1}`) || document.getElementById(`rpt-${es}-${n + 1}-0`);
-    if (foco && z.abiertas[es] !== -1 && !callado) foco.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (foco && z.abiertas[es] !== -1 && !callado && !S.obj) foco.scrollIntoView({ behavior: 'smooth', block: 'center' });
   },
   serieHecha(e, n, sid) {
     const z = S.sesion, es = e.id, SER = this.estructura(e), s = SER[n - 1], fila = `${es}-${n}`;
