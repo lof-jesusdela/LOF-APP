@@ -2948,6 +2948,7 @@ async function cargarCoach() {
   try { await Nutricion.cargarCoach(S.c); } catch (err) { S.c.creacionesNuevas = []; }
   { const cx = await sb.from('programas').select('id,alumno_id,nombre,dias_semana,' + CTX_COLS.slice(0, -1)).gte('contexto_hasta', sumaDias(hoyISO(), -70)).order('contexto_desde');
     S.c.contextos = cx.error ? [] : (cx.data || []).filter(esContexto); }
+  { const pc = await sb.from('programas').select('id,alumno_id,ciclo,activo'); S.c.progCiclos = pc.error ? null : (pc.data || []); }
   { const mt = await sb.from('metodos').select('*').order('nombre'); S.c.metodos = mt.data || []; metInfo(S.c.metodos);
     /* Métodos de la app que aún no están en tu lista (p. ej. «Series mixtas»): se crean solos para poder elegirlos en el editor */
     let borr = []; try { borr = JSON.parse((ap.data || []).find(x => x.clave === 'metodos_borrados')?.valor || '[]'); } catch (e) { /* nada */ }
@@ -3765,6 +3766,7 @@ function estadoAlumno(a) {
   if (srv?.modulo_futbol) alertasFutbol(a.id).forEach(([n, m]) => { sube(n); motivos.push(m); });
   if (!srv?.modulo_futbol && !pausa) { const af = Casos.alertaFotos(a.id, srv); if (af) { sube('warn'); motivos.push(af); } }
   if (est.k === 'pausaVencida') { sube('warn'); motivos.push(`Su pausa terminó el ${fCorta(est.hasta)}: pásalo a Regreso o a Activo`); }
+  if (!pausa) { const ab = alertaBloque(a.id, srv); if (ab) { sube('bad'); motivos.push(ab); } }
   { const ad = Acomp.alertaDevolucion(a.id); if (ad) { sube('warn'); motivos.push(ad); } }
   { const ap = Acomp.alertaProxima(a.id); if (ap) { sube('warn'); motivos.push(ap); } }
   Casos.avisosCoach(a.id).forEach(m => { sube('warn'); motivos.push(m); });
@@ -4888,6 +4890,23 @@ var RevChk = {
   },
   async archivo(r) { const w = window.open('', '_blank'); const x = await sb.storage.from('gps').createSignedUrls([r], 3600); const u = x.data?.[0]?.signedUrl; if (u && w) w.location = u; else { w?.close(); toast('No se ha podido abrir el archivo'); } },
 };
+/* Bloque que se acaba: a 7 días del fin, si el siguiente bloque aún no tiene su entreno preparado → aviso urgente. Y si ya empezó sin él, también */
+function alertaBloque(aid, srv) {
+  const hoy = hoyISO(), dd = f => Math.round((fecha(f) - fecha(hoy)) / 864e5);
+  if (srv?._bloques?.length && S.c.progCiclos) {
+    const P = proceso(srv); if (!P || P.antes || P.fuera) return null;
+    const pr = S.c.progCiclos.filter(p => p.alumno_id === aid), tiene = n => pr.some(p => p.ciclo === n) || (n === P.ciclo && pr.some(p => p.ciclo == null && p.activo !== false));
+    const cur = P.ciclos.find(c => c.ini <= hoy && c.fin >= hoy); if (!cur) return null;
+    if (!tiene(cur.n)) return `🧱 Empezó el ${nomCiclo(cur)} y no tiene su entreno: sigue con el del anterior. Prepáralo ya`;
+    const sig = P.ciclos.find(c => c.n === cur.n + 1), q = dd(cur.fin);
+    if (sig && q <= 7 && !tiene(sig.n)) return `🧱 Su ${nomCiclo(cur)} acaba ${q <= 0 ? 'hoy' : q === 1 ? 'mañana' : 'el ' + fCorta(cur.fin)}: prepara el ${nomCiclo(sig)}`;
+    return null;
+  }
+  const bl = (S.c.contextos || []).filter(x => x.alumno_id === aid && esBloqueP(x)), cur = bl.find(x => x.contexto_desde <= hoy && x.contexto_hasta >= hoy);
+  if (!cur || bl.some(x => x.contexto_desde > cur.contexto_hasta)) return null;
+  const q = dd(cur.contexto_hasta); if (q > 7) return null;
+  return `🧱 Su bloque «${(cur.contexto_nombre || '').replace(/^Bloque · /, '')}» acaba ${q <= 0 ? 'hoy' : q === 1 ? 'mañana' : 'el ' + fCorta(cur.contexto_hasta)} y no tiene el siguiente preparado`;
+}
 function alIr(aid, m) {
   cerrarSheet(); m = m || '';
   Alertas.verTodas(aid, [m]); S.alFoco = { aid, m };   // al entrar se da por vista y se señala en rojo en la ficha
@@ -10362,7 +10381,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v577';
+const APP_VER = 'v578';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
