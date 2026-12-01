@@ -1776,12 +1776,19 @@ function siguienteFila(es, n) {
   const ultimo = c[c.length - 1], k = orden.indexOf(ultimo);
   return orden[k + 1] ? [orden[k + 1], 1] : null;
 }
-/* Cuando entrenas tú a un alumno, la pantalla no se mueve al marcar series o descansos: solo se resalta la siguiente fila */
-const quietoEnt = () => !!S.obj;
+/* Al marcar series, descansos o micropausas la pantalla va al TÍTULO del ejercicio que toca (nombre + foto visibles, bajo el crono), nunca a media tarjeta ni al final */
+const quietoEnt = () => true;
+function irATitulo(es) {
+  const card = document.getElementById('ex-' + es), t = card?.querySelector('.ex-tit') || card; if (!t) return;
+  /* Lo que queda pegado arriba al hacer scroll (cabecera, crono, barra del paso a paso): el título va justo debajo */
+  const tope = Math.max(64, ...[...document.querySelectorAll('header.top, .crono, #guia-barra')].map(x => { const cs = getComputedStyle(x); return /sticky|fixed/.test(cs.position) && x.offsetParent !== null ? (parseFloat(cs.top) || 0) + x.offsetHeight : 0; }));
+  const y = t.getBoundingClientRect().top + window.scrollY - tope - 8;
+  if (Math.abs(window.scrollY - y) > 4) window.scrollTo({ top: y, behavior: 'smooth' });
+}
 function enfocarFila(es, n) {
   const el = document.getElementById(`row-${es}-${n}`); if (!el) return;
   setTimeout(() => {
-    if (!quietoEnt()) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    irATitulo(es);
     document.querySelectorAll(`[data-row="${es}-${n}"]`).forEach(x => { x.classList.add('foco'); setTimeout(() => x.classList.remove('foco'), 2200); });
   }, 250);
 }
@@ -1791,7 +1798,7 @@ function irAFila(es, n) {
   if (e && Tandas.usa(e) && !document.getElementById(`row-${es}-${n}`)) {
     const z = S.sesion; (z.abiertas ||= {})[es] = n; Tandas.pintar(es);
     const el = document.getElementById(`rpt-${es}-${n}-0`); if (!el) return;
-    setTimeout(() => { if (!quietoEnt()) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('foco'); setTimeout(() => el.classList.remove('foco'), 2200); }, 250);
+    setTimeout(() => { irATitulo(es); el.classList.add('foco'); setTimeout(() => el.classList.remove('foco'), 2200); }, 250);
     return;
   }
   enfocarFila(es, n);
@@ -10352,7 +10359,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v575';
+const APP_VER = 'v576';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
