@@ -6830,10 +6830,12 @@ function proceso(srv, f = hoyISO()) {
       ciclos.push({ n: c, sem, ini: realDe(srv, n0), fin: realDe(srv, sumaDias(n0, sem * 7 - 1)), s0: (c - 1) * SEM_CICLO + 1 });
     }
   }
+  /* Los bloques van por semanas de calendario: cada uno acaba en DOMINGO y el siguiente empieza el lunes (aunque el alta fuera un jueves) */
+  ciclos.forEach((c, i) => { if (i) c.ini = sumaDias(ciclos[i - 1].fin, 1); c.fin = sumaDias(lunesDe(c.fin), 6); if (c.fin < c.ini) c.fin = sumaDias(lunesDe(c.ini), 6); });
   const fe = finExtMax(srv), antes = dias < 0, finManual = srv.fin_manual ? (fe && fe > srv.fin_manual ? fe : srv.fin_manual) : null, fuera = semana > total || (!!finManual && f > finManual);
-  const cc0 = antes ? ciclos[0] : ciclos.find(c => semana >= c.s0 && semana < c.s0 + c.sem) || ciclos[ciclos.length - 1];
+  const cc0 = antes ? ciclos[0] : ciclos.find(c => c.ini <= f && f <= c.fin) || ciclos.find(c => semana >= c.s0 && semana < c.s0 + c.sem) || ciclos[ciclos.length - 1];
   const ciclo = cc0.n, cc = cc0;
-  const semCiclo = antes ? 0 : Math.max(1, Math.min(cc.sem, semana - cc.s0 + 1));
+  const semCiclo = antes ? 0 : Math.max(1, Math.min(Math.max(cc.sem, Math.round((fecha(cc.fin) - fecha(lunesDe(cc.ini))) / 6048e5)), Math.floor((fecha(lunesDe(f)) - fecha(lunesDe(cc.ini))) / 6048e5) + 1));
   const pctCiclo = antes ? 0 : Math.min(100, Math.round((dias - (cc.s0 - 1) * 7 + 1) / (cc.sem * 7) * 100));
   const pctTotal = antes ? 0 : Math.min(100, Math.round((dias + 1) / (total * 7) * 100));
   return { semana, total, ciclos, ciclo, semCiclo, cc, pctCiclo, pctTotal, antes, fuera, finManual, sinFin: !durContratada(srv) && !bl.length };
@@ -8107,7 +8109,12 @@ function formBloquesProceso() {
   const hoyEn = () => { const ini = $('#bp-ini').value; if (!ini) return null; const sem = Math.floor((fecha(hoyISO()) - fecha(ini)) / 864e5 / 7) + 1; let w = 1; for (const [i, b] of filasF().entries()) { if (sem >= w && sem < w + b.sem) return { i, s: sem - w + 1, sem }; w += b.sem; } return { sem, fuera: sem >= w, antes: sem < 1 }; };
   const pinta = () => { const fs = filasF(), cb = $('#bp-cb'), prev = cb.value, h = hoyEn(); cb.innerHTML = fs.map((b, i) => `<option value="${i}">${esc(b.nombre)} · ${b.sem} sem</option>`).join(''); cb.value = prev !== '' && +prev < fs.length ? prev : String(h && h.i != null ? h.i : 0); if (!$('#bp-cs').value && h?.s) $('#bp-cs').value = h.s;
     $('#bp-hoy').innerHTML = !h ? 'Sin fecha de inicio.' : h.antes ? 'Con este inicio, el proceso aún no ha empezado.' : h.fuera ? `Con este inicio, hoy ya habría terminado (semana ${h.sem}). Añade semanas o una extensión.` : `Con este inicio, hoy va por <b>${esc(fs[h.i].nombre)} · semana ${h.s} de ${fs[h.i].sem}</b> (semana ${h.sem} del proceso).`; };
-  tot(); pinta(); L.addEventListener('input', () => { tot(); pinta(); }); $('#bp-ini').addEventListener('input', pinta);
+  /* Fechas reales de cada bloque (de lunes a domingo, con las pausas): así lo ves por fecha, no solo por semanas */
+  const fechas = () => { const ini = $('#bp-ini').value; let w = 1; const bls = filasF().map(b => { const r = { semana_inicio: w, semana_fin: w + b.sem - 1, nombre: b.nombre }; w += b.sem; return r; });
+    let P = null; try { P = ini ? proceso({ ...srv, inicio: ini, _bloques: bls }) : null; } catch (er) { }
+    [...L.querySelectorAll('[data-bp]')].forEach((r, i) => { let el = r.querySelector('.bp-fechas'); if (!el) { el = document.createElement('div'); el.className = 'bp-fechas small muted'; r.appendChild(el); } const c = P?.ciclos?.[i]; el.textContent = c ? `📅 Del ${fCorta(c.ini)} al ${fCorta(c.fin)} (domingo)` : ''; }); };
+  const pinta2 = () => { pinta(); fechas(); };
+  tot(); pinta2(); L.addEventListener('input', () => { tot(); pinta2(); }); $('#bp-ini').addEventListener('input', pinta2);
   $('#bp-calc').addEventListener('click', () => { const fs = filasF(), i = +$('#bp-cb').value, sm = Math.max(1, Math.min(fs[i].sem, +$('#bp-cs').value || 1)); const w = fs.slice(0, i).reduce((t, b) => t + b.sem, 0) + sm; $('#bp-cs').value = sm; $('#bp-ini').value = sumaDias(lunesDe(hoyISO()), -(w - 1) * 7); pinta(); });
   L.addEventListener('click', ev => { const q = ev.target.closest('[data-quitar]'); if (q) { q.closest('[data-bp]').remove(); tot(); pinta(); } });
   $('#bp-add').addEventListener('click', () => { L.insertAdjacentHTML('beforeend', filaBloqueProc({ nombre: `Bloque ${L.children.length + 1}`, sem: SEM_CICLO })); tot(); pinta(); });
@@ -10382,7 +10389,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v579';
+const APP_VER = 'v580';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
