@@ -4109,7 +4109,10 @@ function vBloqueTop(f, a) {
   const dias = (cur?.dias || []).filter(d => !d.oculto).slice().sort((x, y) => (x.numero || 0) - (y.numero || 0));
   const semBl = bl ? Math.floor((fecha(L0) - fecha(lunesDe(bl.ini))) / 6048e5) + 1 : null;
   const edit = !cur ? `<button class="btn sm" data-act="editarPrograma" data-id="${a.id}">Crear ${fija ? 'semana patrón' : 'programa'}</button>` : esCtx && !fija ? `<button class="btn sm" data-act="abrirProg" data-id="${cur.id}">✎ Editar bloque</button>` : `<button class="btn sm" data-act="editarPrograma" data-id="${a.id}">✎ Editar ${fija ? 'semana patrón' : 'bloque'}</button>`;
-  return `<section class="section"><details class="card fx-ban"><summary><span class="fx-ban-ic">${fija ? '★' : '🧱'}</span><span class="grow"><span class="eyebrow">${fija ? 'Bloque actual · semana patrón' : 'Bloque actual'}</span><br><b>${esc(cur ? (cur.contexto_nombre || cur.nombre || '').replace(/^Bloque · /, '') : 'Sin programa')}</b>${bl && semBl > 0 ? `<span class="small muted"> · semana ${semBl} de ${bl.sem}</span>` : ''}</span></summary><div class="fx-ban-in stack" style="gap:12px">
+  /* El bloque del proceso ya cambió pero aún no tiene su semana patrón: se sigue usando la del bloque anterior. Avisarlo claro */
+  const hereda = fija && bl?.n && cur && cur.ciclo !== bl.n;
+  const avisoHereda = hereda ? `<div class="card aprox" style="border:2px solid #C9A227;margin-bottom:10px"><b>⚠ ${esc(nomCiclo(bl))} todavía no tiene semana patrón</b><p class="small" style="margin:4px 0 8px">Por eso aquí y en su app sigue saliendo la de <b>${esc((cur.nombre || '').replace(/^Bloque · /, ''))}</b>. Crea la del bloque nuevo (copiando esta para editarla) o pega una que tengas copiada.</p><button class="btn sm" data-act="nuevoCicloDe" data-id="${a.id}" data-c="${bl.n}">＋ Crear la de ${esc(nomCiclo(bl))}</button></div>` : '';
+  return `<section class="section">${avisoHereda}<details class="card fx-ban"><summary><span class="fx-ban-ic">${fija ? '★' : '🧱'}</span><span class="grow"><span class="eyebrow">${fija ? 'Bloque actual · semana patrón' : 'Bloque actual'}</span><br><b>${esc(cur ? (cur.contexto_nombre || cur.nombre || '').replace(/^Bloque · /, '') : 'Sin programa')}</b>${bl && semBl > 0 ? `<span class="small muted"> · semana ${semBl} de ${bl.sem}</span>` : ''}</span></summary><div class="fx-ban-in stack" style="gap:12px">
     <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-start"><div class="grow" style="min-width:220px">
       <div class="small muted">${[bl && semBl > 0 ? `${esc(bl.nombre || nomCiclo(bl))} · semana ${semBl} de ${bl.sem}` : '', bl ? `hasta el ${esc(fCorta(bl.fin))}` : '', cur ? `${dias.length} ${dias.length === 1 ? 'entrenamiento' : 'entrenamientos'}${cur.dias_semana ? ` · ${cur.dias_semana} días por semana` : ''}` : ''].filter(Boolean).join(' · ')}${fija ? '<br>Se repite cada semana del bloque que no hayas modificado.' : ''}</div></div>
       <div class="row" style="gap:6px;flex-wrap:wrap">${edit}<button class="btn sm ghost" data-act="asignarPlantilla" data-al="${a.id}">＋ Plantilla</button>${cur ? `<button class="btn sm ghost" data-act="guardarPlantilla" data-id="${cur.id}">Guardar como plantilla</button>` : ''}${!fija ? `<button class="btn sm ghost" data-act="bloqueEnt">＋ Nuevo bloque</button>` : `<button class="btn sm ghost" data-act="editarBloques">✎ Semanas de los bloques</button>`}</div></div>
@@ -10359,7 +10362,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v576';
+const APP_VER = 'v577';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10715,6 +10718,7 @@ document.addEventListener('click', async e => {
     case 'editarPres': formPres(+b.dataset.id); break;
     case 'presVerSesion': cerrarSheet(); await verSesion(+b.dataset.id); break;
     case 'nuevoCiclo': formNuevoCiclo(); break;
+    case 'nuevoCicloDe': { await abrirEditor(b.dataset.id); const c = b.dataset.c; formNuevoCiclo(); setTimeout(() => { const sl = $('#nc-c'); if (sl) sl.value = c; }, 0); break; }
     case 'editarProgramaObj': { const id = S.obj.id; await salirComo(); await abrirEditor(id); break; }
     case 'serie': await toggleSerie(b); break;
     case 'tanda': await Tandas.confirmar(b); break;
