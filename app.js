@@ -1776,10 +1776,12 @@ function siguienteFila(es, n) {
   const ultimo = c[c.length - 1], k = orden.indexOf(ultimo);
   return orden[k + 1] ? [orden[k + 1], 1] : null;
 }
+/* Cuando entrenas tú a un alumno, la pantalla no se mueve al marcar series o descansos: solo se resalta la siguiente fila */
+const quietoEnt = () => !!S.obj;
 function enfocarFila(es, n) {
   const el = document.getElementById(`row-${es}-${n}`); if (!el) return;
   setTimeout(() => {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!quietoEnt()) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     document.querySelectorAll(`[data-row="${es}-${n}"]`).forEach(x => { x.classList.add('foco'); setTimeout(() => x.classList.remove('foco'), 2200); });
   }, 250);
 }
@@ -1789,7 +1791,7 @@ function irAFila(es, n) {
   if (e && Tandas.usa(e) && !document.getElementById(`row-${es}-${n}`)) {
     const z = S.sesion; (z.abiertas ||= {})[es] = n; Tandas.pintar(es);
     const el = document.getElementById(`rpt-${es}-${n}-0`); if (!el) return;
-    setTimeout(() => { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('foco'); setTimeout(() => el.classList.remove('foco'), 2200); }, 250);
+    setTimeout(() => { if (!quietoEnt()) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('foco'); setTimeout(() => el.classList.remove('foco'), 2200); }, 250);
     return;
   }
   enfocarFila(es, n);
@@ -2537,7 +2539,7 @@ const Peso = {
     const ex = document.getElementById('ex-' + es); if (!ex || ex.querySelector('.peso-preg')) return;
     const su = S.obj ? 'su' : 'tu';
     (ex.querySelector('.rp-wrap') || ex.querySelector('.sets'))?.insertAdjacentHTML('afterend', `<div class="peso-preg aprox stack" style="gap:8px;margin-top:8px"><b class="small">Ejercicio terminado con ${fmtNum(despues, 2)} kg (pauta: ${fmtNum(antes, 2)} kg). ¿Queda como ${su} peso para las próximas semanas?</b><span class="small muted">${S.obj ? 'Se cambiará en su programa.' : 'Se cambiará en tus próximos entrenamientos de este ejercicio y Jesús lo verá en tu seguimiento.'}</span><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pesoSi" data-es="${es}">Sí, actualizar a ${fmtNum(despues, 2)} kg</button><button class="btn sm ghost" data-act="pesoNo" data-es="${es}">No, solo hoy (temporal)</button></div></div>`);
-    ex.querySelector('.peso-preg')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!quietoEnt()) ex.querySelector('.peso-preg')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   },
   descartar(es) { document.querySelector(`#ex-${es} .peso-preg`)?.remove(); },
   async aplicar(es) {
@@ -10350,7 +10352,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v574';
+const APP_VER = 'v575';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
