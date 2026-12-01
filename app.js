@@ -4831,6 +4831,51 @@ function resaltar(id) {
   setTimeout(() => { const el = document.getElementById(id); if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('aviso-foco'); setTimeout(() => el.classList.remove('aviso-foco'), 9000); }, 350);
 }
 /* Cada aviso lleva a su sitio (por el texto del aviso): si no se reconoce, a la ficha */
+/* ===== Revisar un check-in tal como lo rellenó el alumno (preguntas + sus respuestas marcadas), para cualquier check-in ===== */
+var RevChk = {
+  esc10(v, a, b) { return `<div class="rv-ops">${[...Array(10)].map((_, i) => `<span class="${+v === i + 1 ? 'on' : ''}">${i + 1}</span>`).join('')}</div>${a ? `<div class="rv-ext"><span>${esc(a)}</span><span>${esc(b)}</span></div>` : ''}`; },
+  ops(l, v) { return `<div class="rv-ops">${l.map(([k, t]) => `<span class="${v === k ? 'on' : ''}">${esc(t)}</span>`).join('')}</div>`; },
+  q(t, h) { return `<div class="rv-q"><b>${t}</b>${h}</div>`; },
+  txt(v, vacio = 'Sin responder') { return v ? `<div class="rv-ans">${esc(v)}</div>` : `<div class="rv-ans vacio">${vacio}</div>`; },
+  arch(l, et) { return (l || []).length ? `<div class="rv-ans">${l.map((r, i) => `<button type="button" class="linkbtn" data-act="rvArch" data-r="${esc(r)}">📎 ${et}${l.length > 1 ? ' ' + (i + 1) : ''}</button>`).join(' · ')}</div>` : '<div class="rv-ans vacio">No ha subido nada</div>'; },
+  /* Check-in de un mensaje de aviso → { tipo, row } */
+  deMensaje(aid, m) {
+    let x = /^✅ Check-in (de partido|del lunes) hecho · (.+?): revísalo/.exec(m || '');
+    if (x) { const t = x[1] === 'de partido' ? 'partido' : 'lunes', r = (S.c.wellness || []).filter(w => w.alumno_id === aid && w.tipo === t).sort((a, b) => b.fecha.localeCompare(a.fecha)).find(w => fCorta(w.fecha) === x[2]); return r ? { tipo: t, row: r } : null; }
+    x = /^✅ Check-in nuevo · semana del (.+?): revísalo/.exec(m || '');
+    if (x) { const r = (S.c.checkins || []).filter(c => c.alumno_id === aid).sort((a, b) => b.semana_inicio.localeCompare(a.semana_inicio)).find(c => fCorta(c.semana_inicio) === x[1]); return r ? { tipo: 'semanal', row: r } : null; }
+    return null;
+  },
+  abrir(aid, tipo, row) {
+    const a = S.c.perfiles.find(p => p.id === aid), nom = a?.nombre || 'Alumno', d = row.datos || {};
+    const mol = [(d.molestias || []).join(', '), d.molestia_txt ? '«' + d.molestia_txt + '»' : ''].filter(Boolean).join(' · ');
+    const qMol = this.q('¿Alguna molestia en concreto?', this.ops([['si', 'Sí'], ['no', 'No']], mol ? 'si' : 'no') + (mol ? `<div class="rv-ans">${esc(mol)}</div>` : ''));
+    let titulo = NOM_CHK[tipo] || 'Check-in', fecha = row.fecha ? fLarga(row.fecha) : '', c = '';
+    if (tipo === 'diario') c = this.q('¿Entrenó ayer con el equipo?', this.ops([['si', 'Sí'], ['no', 'No']], d.eq_min ? 'si' : 'no') + (d.eq_min ? `<div class="rv-ans">${d.eq_min} min</div>` + this.esc10(d.eq_rpe, '1 · Suave', '10 · Durísimo') : ''))
+      + this.q('¿Hizo ayer tu sesión?', this.ops([['si', 'Sí'], ['no', 'No']], d.lof_rpe ? 'si' : 'no') + (d.lof_rpe ? `<div class="rv-ans">${d.lof_min || 45} min</div>` + this.esc10(d.lof_rpe, '1 · Suave', '10 · Durísimo') : ''))
+      + this.q('Fatiga general', this.esc10(d.fatiga, '1 · Fresco', '10 · Destrozado')) + qMol
+      + this.q('Sueño de esta noche', this.esc10(d.sueno, '1 · Fatal', '10 · Genial') + (d.dormir || d.despertar ? `<div class="rv-ans">Se acostó ${esc(d.dormir || '—')} · se levantó ${esc(d.despertar || '—')}</div>` : '') + ((d.reloj || []).length ? this.arch(d.reloj, 'Reloj') : ''));
+    else if (tipo === 'partido') { const pt = (S.c.partidos || []).find(p => p.alumno_id === aid && p.fecha === row.fecha); if (pt?.rival) fecha += ' · contra ' + pt.rival;
+      c = this.q('Minutos jugados', this.txt(d.minutos != null ? d.minutos + ' min' : '')) + this.q('Cansancio ANTES del partido', this.esc10(d.antes, '1 · Nada', '10 · Muy cansado')) + this.q('Rendimiento DURANTE el partido', this.esc10(d.durante, '1 · Muy flojo', '10 · Como un cohete'))
+        + this.q('Cansancio DESPUÉS del partido', this.esc10(d.despues, '1 · Nada', '10 · Muy cansado')) + this.q('Dureza competitiva', this.esc10(d.rpe, '1 · Fácil', '10 · Durísimo')) + qMol; }
+    else if (tipo === 'lunes') c = this.q('Fatiga general', this.esc10(d.fatiga, '1 · Fresco', '10 · Destrozado')) + qMol + this.q('Su semana con el equipo', this.txt(d.semana) + ((d.archivos || []).length ? this.arch(d.archivos, 'Planificación') : ''))
+      + this.q('Sueño del fin de semana <span class="muted">(opcional)</span>', d.sueno ? this.esc10(d.sueno, '1 · Fatal', '10 · Genial') : this.txt('')) + this.q('GPS', this.arch(d.gps, 'GPS'));
+    else if (tipo === 'semana') c = this.q('Planificación del equipo', this.txt(d.texto) + ((d.archivos || []).length ? this.arch(d.archivos, 'Planificación') : '')) + this.q('GPS', this.arch(d.gps, 'GPS')) + ((d.otros || []).length ? this.q('Otros archivos', this.arch(d.otros, 'Equipo')) : '');
+    else if (tipo === 'semanal') { titulo = 'Check-in semanal'; fecha = `Semana del ${fCorta(row.semana_inicio)} al ${fCorta(sumaDias(row.semana_inicio, 6))}`;
+      c = (row.motivacion != null ? this.q('Motivación', this.esc10(row.motivacion, '1 · Muy baja', '10 · Altísima')) : '') + (row.implicacion != null ? this.q('Implicación', this.esc10(row.implicacion, '1 · Muy baja', '10 · Total')) : '')
+        + (row.aplicacion_plan ? this.q('¿Ha podido aplicar lo acordado en alimentación?', this.ops(APLICACION, row.aplicacion_plan)) : '')
+        + (row.nota_alimentacion ? this.q('Sobre la alimentación', this.txt(row.nota_alimentacion)) : '') + (row.foco_comentario ? this.q('Sobre su foco', this.txt(row.foco_comentario)) : '')
+        + this.q('Dificultades de la semana', this.txt(row.dificultades, 'No ha escrito nada'))
+        + this.q('Eventos de la semana que viene', ((row.proxima_semana_etiquetas || []).length ? `<div class="rv-ops">${row.proxima_semana_etiquetas.map(t => `<span class="on">${esc(t)}</span>`).join('')}</div>` : '') + this.txt(row.proxima_semana, 'Nada especial')); }
+    const nota = d.nota ? this.q(tipo === 'lunes' ? 'Lo que quiere que sepas para planificar' : 'Comentario', this.txt(d.nota)) : '';
+    const env = (row.created_at || row.enviado_at || row.actualizado_at || '').slice(0, 16).replace('T', ' · ');
+    const alerta = mol ? `<div class="rv-alerta">⚠ Ha marcado una molestia: ${esc(mol)}</div>` : '';
+    abrirSheet(`<div class="stack rv"><div class="row" style="align-items:baseline;gap:8px"><div class="grow"><div class="rv-ey">${esc(titulo)} · ${esc(fecha)}</div><h2 style="margin:2px 0 0">${esc(nom)}</h2></div>${env ? `<span class="small muted">Enviado ${esc(env)}</span>` : ''}</div>
+      ${alerta}${c}${nota}
+      <div class="row rv-acc" style="gap:8px"><button class="btn grow" data-act="cerrarSheet">✓ Revisado</button><button class="btn grow rv-chat" data-act="cq" data-q="hilo" data-v="${aid}">Chat</button>${tipo !== 'semanal' ? `<button class="btn ghost grow" data-act="rvCorregir" data-t="${tipo}" data-f="${row.fecha}" data-al="${aid}">✎ Corregir</button>` : ''}</div></div>`);
+  },
+  async archivo(r) { const w = window.open('', '_blank'); const x = await sb.storage.from('gps').createSignedUrls([r], 3600); const u = x.data?.[0]?.signedUrl; if (u && w) w.location = u; else { w?.close(); toast('No se ha podido abrir el archivo'); } },
+};
 function alIr(aid, m) {
   cerrarSheet(); m = m || '';
   Alertas.verTodas(aid, [m]); S.alFoco = { aid, m };   // al entrar se da por vista y se señala en rojo en la ficha
@@ -5239,6 +5284,7 @@ function vSemanasFutbol(a) {
 }
 /* Calendario semanal del jugador: toca un día y ves lo que rellenó */
 function detalleW(x) {
+  const verC = x.id && S.c ? `<button class="btn sm ghost" data-act="rvVer" data-id="${x.id}" data-t="${x.tipo}" data-al="${x.alumno_id}" style="align-self:flex-start;margin-top:4px">Ver completo ›</button>` : '';
   const d = x.datos || {}, fila = (k, v) => v == null || v === '' ? '' : `<div class="row small" style="gap:8px"><span class="muted" style="width:128px;flex:none">${k}</span><b class="grow">${v}</b></div>`;
   const ali = { si: 'Cumplida', parcial: 'A medias', no: 'No cumplida' }[d.alimentacion];
   const cab = { diario: 'Wellness diario', partido: 'Wellness de partido', lunes: 'Wellness de lunes', semana: 'Planificación del equipo' }[x.tipo] || x.tipo;
@@ -5247,7 +5293,7 @@ function detalleW(x) {
   else if (x.tipo === 'partido') c = fila('Minutos', d.minutos) + fila('Cansancio antes / después', `${d.antes ?? '—'} / ${d.despues ?? '—'}`) + fila('Rendimiento', d.durante != null ? d.durante + '/10' : '') + fila('Dureza competitiva', d.rpe != null ? d.rpe + '/10' : '');
   else if (x.tipo === 'lunes') c = fila('Fatiga', d.fatiga != null ? d.fatiga + '/10' : '') + fila('Dolor', d.dolor) + fila('Sueño', d.sueno) + fila('Semana', esc(d.semana || ''));
   else c = d.texto ? `<div class="small pre">${esc(d.texto)}</div>` : '';
-  return `<div class="card stack" style="gap:4px"><b>${cab}</b>${c}${(d.molestias || []).length || d.molestia_txt ? fila('Molestias', esc([(d.molestias || []).join(', '), d.molestia_txt ? '«' + d.molestia_txt + '»' : ''].filter(Boolean).join(' · '))) : ''}${d.nota ? `<div class="small muted">"${esc(d.nota)}"</div>` : ''}${(d.reloj || []).length ? `<div class="small muted">Capturas del reloj (${d.reloj.length})</div>${miniW(d.reloj)}` : ''}${botonesArchivos(x)}</div>`;
+  return `<div class="card stack" style="gap:4px"><b>${cab}</b>${c}${(d.molestias || []).length || d.molestia_txt ? fila('Molestias', esc([(d.molestias || []).join(', '), d.molestia_txt ? '«' + d.molestia_txt + '»' : ''].filter(Boolean).join(' · '))) : ''}${d.nota ? `<div class="small muted">"${esc(d.nota)}"</div>` : ''}${(d.reloj || []).length ? `<div class="small muted">Capturas del reloj (${d.reloj.length})</div>${miniW(d.reloj)}` : ''}${botonesArchivos(x)}${verC}</div>`;
 }
 function vSemanaCal(a) {
   const f = S.ficha, hoy = hoyISO(), lunes = f.semFut || lunesDe(hoy), { w } = futDe(a.id), L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'], sel = f.diaFut;
@@ -10304,7 +10350,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v573';
+const APP_VER = 'v574';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10737,6 +10783,7 @@ document.addEventListener('click', async e => {
       if (r.error) { b.disabled = false; fallo(r.error, 'No se ha podido marcar como visto.'); break; }
       toast(`Check-in del ${fCorta(chk.semana_inicio)} visto`); await window.cargarCoach(); if (S.ficha?.id === aid) await abrirFicha(aid); else render(); break; }
     case 'alIr': { const ms = (b.dataset.todos || '').split('\n').filter(Boolean); for (const m of ms) await Alertas.resolver(b.dataset.id, m, true, null); if (ms.some(m => /ha cambiado su peso/i.test(m))) await pesoVisto(b.dataset.id);   /* tocarlo = visto: pasa al historial (Deshacer) sin pulsar «Solventado» */
+      { const r = RevChk.deMensaje(b.dataset.id, b.dataset.m); if (r) { RevChk.abrir(b.dataset.id, r.tipo, r.row); render(); break; } }
       alIr(b.dataset.id, b.dataset.m); break; }
     case 'alConfig': formAvisos(b.dataset.id); break;
     case 'pesoVisto': await pesoVisto(b.dataset.id); toast('Cambios de peso revisados'); render(); break;
@@ -10794,6 +10841,9 @@ document.addEventListener('click', async e => {
     case 'wellnessSem': { const l = $('#fs-sem-' + b.dataset.al)?.value || lunesDe(hoyISO()); formWellness(b.dataset.t, b.dataset.t === 'lunes' ? l : sumaDias(l, -1), b.dataset.al); break; }
     case 'wellness': formWellness(b.dataset.t, b.dataset.f || null, b.dataset.al || null); break;
     case 'verChkDia': formWellness(b.dataset.t, b.dataset.f, b.dataset.al); break;
+    case 'rvCorregir': formWellness(b.dataset.t, b.dataset.f, b.dataset.al); break;
+    case 'rvArch': RevChk.archivo(b.dataset.r); break;
+    case 'rvVer': { const r = (S.c.wellness || []).find(w => w.id === +b.dataset.id) || (S.c.checkins || []).find(c => c.id === +b.dataset.id && b.dataset.t === 'semanal'); if (r) RevChk.abrir(b.dataset.al, b.dataset.t, r); break; }
     case 'clubAl': formClub(b.dataset.id); break;
     case 'partido': formPartido(b.dataset.id ? +b.dataset.id : null, b.dataset.al || null, b.dataset.f || null); break;
     case 'escala10': { const g = b.closest('.escala10'); g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); break; }
