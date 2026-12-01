@@ -4955,7 +4955,7 @@ var EcoR = {
     /* Semanal: lunes. Desde el martes, bloquea */
     if (lun >= ini && (v.s || '') < lun) out.push({ k: 'sem', t: 'Revisión semanal del dinero', sub: '10 min · saldo real del banco y gastos de la semana marcados', bloq: hoy > lun });
     /* Mensual: día 1. Desde el día 2, bloquea */
-    if (mes1 >= ini && (v.m || '') < hoy.slice(0, 7)) out.push({ k: 'mes', t: `Cierre de ${new Date(sumaDias(mes1, -1) + 'T12:00').toLocaleDateString('es-ES', { month: 'long' })}`, sub: '20 min · resultado, reserva de impuestos, tu sueldo y facturas al gestor', bloq: hoy > mes1 });
+    if (mes1 >= ini && (v.m || '') < hoy.slice(0, 7)) { const hechos = v.mck?.mes === hoy.slice(0, 7) ? (v.mck.ok || []).length : 0; out.push({ k: 'mes', t: `Cierre de ${new Date(sumaDias(mes1, -1) + 'T12:00').toLocaleDateString('es-ES', { month: 'long' })}${hechos ? ` · ${hechos} de 4 hechos` : ''}`, sub: '20 min · resultado, reserva de impuestos, tu sueldo y facturas al gestor', bloq: hoy > mes1 }); }
     return out;
   },
   pase() { const p = this.st().pase; return p && p.f === hoyISO() && Date.now() < p.hasta ? p : null; },
@@ -4974,7 +4974,7 @@ var EcoR = {
   async hacer(k) {
     const v = this.st(), hoy = hoyISO();
     if (k === 'pase') { if (v.pase?.f === hoy) return toast('Ya la has usado hoy'); v.pase = { f: hoy, hasta: Date.now() + 36e5 }; (v.log ||= []).push({ f: hoy, h: new Date().toTimeString().slice(0, 5), t: 'pase' }); v.log = v.log.slice(-60); await this.guarda(v); toast('1 hora de acceso. Después vuelve el bloqueo'); setTimeout(() => render(), 36e5 + 2000); return render(); }
-    if (k === 'dia') return abrirSheet(`<div class="stack"><h2>Cobros y gastos de hoy</h2><p class="small muted">Apunta lo que haya entrado o salido hoy. Si no ha habido nada, ciérralo.</p>
+    if (k === 'dia') return abrirSheet(`<div class="stack"><h2>Cobros y gastos de hoy</h2><p class="small muted">Solo dinero del <b>negocio</b>. Gastos: material, gimnasio, apps, gestor, publicidad… (lo personal sale de tu sueldo, no se apunta). Ingresos: solo lo que <b>no</b> sea cuota de alumno (PTIs, Basic Fit…). Las cuotas de alumnos se marcan como pagadas en <b>Cobros</b> y ya cuentan solas: no las apuntes aquí o saldrían dobles.</p>
       <div class="row" style="gap:8px"><button class="btn ghost grow" data-act="ecoMov" data-t="gasto">＋ Gasto</button><button class="btn ghost grow" data-act="ecoMov" data-t="ingreso">＋ Ingreso</button></div>
       <button class="btn full" data-act="ecoOk" data-k="dia">✓ Todo apuntado</button><button class="btn ghost full" data-act="ecoOk" data-k="dia">Nada que apuntar hoy</button></div>`);
     if (k === 'sem') { const lun = lunesDe(hoy), sal = (S.c.saldos || [])[0], okS = sal && sal.fecha >= lun, gp = (S.c.movs || []).filter(m => m.tipo === 'gasto' && !m.pagado && m.fecha <= hoy);
@@ -4986,12 +4986,14 @@ var EcoR = {
     if (k === 'mes') { const fin = sumaDias(hoy.slice(0, 8) + '01', -1), ini = fin.slice(0, 8) + '01', en = f => f && f.slice(0, 10) >= ini && f.slice(0, 10) <= fin;
       const cob = (S.c.pagos || []).filter(p => en(p.pagado_at)).reduce((t, p) => t + +p.importe, 0) + (S.c.movs || []).filter(m => m.tipo === 'ingreso' && m.pagado && !m.ref && en(m.fecha)).reduce((t, m) => t + +m.importe, 0);
       const gas = (S.c.movs || []).filter(m => m.tipo === 'gasto' && m.pagado && en(m.fecha)).reduce((t, m) => t + +m.importe, 0);
-      const ck = (id, l) => `<label class="row eco-ck" style="gap:10px"><input type="checkbox" class="eco-mc" id="${id}"><span>${l}</span></label>`;
+      const st = this.st(), mk = st.mck?.mes === hoy.slice(0, 7) ? st.mck.ok || [] : [];
+      const ck = (id, l) => `<label class="row eco-ck" style="gap:10px"><input type="checkbox" class="eco-mc" id="${id}" ${mk.includes(id) ? 'checked' : ''}><span>${l}</span></label>`;
       return abrirSheet(`<div class="stack"><h2>Cierre de ${new Date(fin + 'T12:00').toLocaleDateString('es-ES', { month: 'long' })}</h2>
         <div class="card stack small" style="gap:6px"><div class="row"><span class="grow">Cobrado</span><b class="num" style="color:var(--ok)">${eur(cob)} €</b></div><div class="row"><span class="grow">Gastos pagados</span><b class="num">${eur(gas)} €</b></div><div class="row" style="border-top:1px solid var(--line);padding-top:6px"><b class="grow">Resultado</b><b class="num">${eur(cob - gas)} €</b></div></div>
         ${ck('mc1', 'He revisado el resultado del mes')}${ck('mc2', 'He apartado la reserva de impuestos y autónomo')}${ck('mc3', 'Me he pagado el sueldo fijo (y nada más)')}${ck('mc4', 'He enviado facturas y gastos al gestor')}
-        <button class="btn full" data-act="ecoOk" data-k="mes">✓ Mes cerrado</button></div>`); }
+        <button class="btn full" data-act="ecoOk" data-k="mes">✓ Mes cerrado</button><button class="btn ghost full" data-act="ecoParcial">Guardar lo hecho y terminar luego</button><p class="small muted" style="margin:0">Lo marcado se queda guardado. El aviso sigue hasta que cierres el mes, y a partir del día 2 bloquea la app.</p></div>`); }
   },
+  async parcial() { const v = this.st(); v.mck = { mes: hoyISO().slice(0, 7), ok: [...document.querySelectorAll('.eco-mc')].filter(x => x.checked).map(x => x.id) }; await this.guarda(v); cerrarSheet(); toast(`Guardado: ${v.mck.ok.length} de 4. Termínalo antes de que bloquee`); render(); },
   async ok(k) {
     if (k === 'mes' && [...document.querySelectorAll('.eco-mc')].some(x => !x.checked)) return toast('Marca los 4 puntos para cerrar el mes');
     if (k === 'sem') { const sal = (S.c.saldos || [])[0]; if (!sal || sal.fecha < lunesDe(hoyISO())) return toast('Primero apunta el saldo real del banco de esta semana'); }
@@ -10389,7 +10391,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v581';
+const APP_VER = 'v582';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10784,6 +10786,7 @@ document.addEventListener('click', async e => {
     case 'ctEdQuita': CTmp.edQuita(b.dataset.i); break;
     case 'ctEdOk': CTmp.edOk(); break;
     case 'ecoOk': EcoR.ok(b.dataset.k); break;
+    case 'ecoParcial': EcoR.parcial(); break;
     case 'reanudarEnt': reanudarEnt(); break;
     case 'volverEnt': { cerrarSheet(); if (S.sesion) S.sesion._volver = true; S.entVer = false; if (S.modo !== 'coach') S.tab = 'entreno'; reanudarEnt(); render(); break; }
     case 'retomar': { const x = S.d.sesiones.find(z => z.id === +b.dataset.id); if (x) await abrirDia(x.dia_id, { sesionId: x.id, fecha: x.fecha, dia: [S.d.programa, S.d.programaBase, ...(S.d.contextos || []), ...(S.d.alternativos || [])].filter(Boolean).flatMap(q => q.dias || []).find(z => z.id === x.dia_id) }); break; }
