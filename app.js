@@ -4863,7 +4863,7 @@ async function marcaVisto(...ks) {
   const txt = JSON.stringify(v); (S.c.fiscal ||= {}).vistos_coach = txt;
   try { await sb.from('ajustes_privados').upsert({ clave: 'vistos_coach', valor: txt }, { onConflict: 'clave' }); } catch (e) { }
 }
-const nivelTarea = t => { const h = hoyISO(); return t.nivel || (!t.vence || t.vence > sumaDias(h, 3) ? 'semana' : t.vence <= h ? 'hoy' : '3dias'); };
+const nivelTarea = t => { const h = hoyISO(); if (t.vence && t.vence > sumaDias(h, 7) && !t.nivel) return 'luego'; return t.nivel || (!t.vence || t.vence > sumaDias(h, 3) ? 'semana' : t.vence <= h ? 'hoy' : '3dias'); };
 const tareaVencida = t => { const h = hoyISO(), n = new Date(), ahora = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`; return !!t.vence && (t.vence < h || (t.vence === h && !!t.hora && String(t.hora).slice(0, 5) < ahora)); };
 /* ===== Responsabilidades económicas de Jesús: diaria, semanal (lunes) y mensual (día 1). Si pasan 24 h sin hacerla, bloquea el modo coach y «Yo» hasta resolverla (la app de los alumnos no cambia) ===== */
 var EcoR = {
@@ -5003,13 +5003,13 @@ function tdCalActivar() {
 }
 function tdFilaTarea(x) {
   const t = x.t, venc = tareaVencida(t), al = t.alumno_id ? S.c.perfiles.find(p => p.id === t.alumno_id)?.nombre : null;
-  return `<div class="line tarea" style="align-items:flex-start;gap:10px;${venc ? 'background:color-mix(in srgb,var(--bad) 10%,transparent);border-radius:10px;padding:6px' : ''}"><button class="ag-chk" data-act="${x.rec ? 'recHecho' : 'tareaHecha'}" data-id="${t.id}" aria-label="Marcar como hecha"></button><div class="grow stack" style="gap:2px;cursor:pointer" data-act="${x.rec ? 'recNuevo' : 'tareaEditar'}" data-id="${t.id}" data-al="${t.alumno_id || ''}"><span class="small">${al ? `<b>${esc(al.split(' ')[0])}</b> · ` : ''}${esc(t.texto)}</span><span class="small ${venc ? '' : 'muted'}" style="${venc ? 'color:var(--bad);font-weight:700' : ''}">${venc ? '⚠ No realizada · ' : ''}${t.vence ? esc(fCorta(t.vence)) : 'Sin fecha'}${t.hora ? ' · ' + esc(String(t.hora).slice(0, 5)) : ''}</span></div></div>`;
+  return `<div class="line tarea" style="align-items:flex-start;gap:10px;${venc ? 'background:color-mix(in srgb,var(--bad) 10%,transparent);border-radius:10px;padding:6px' : ''}"><button class="ag-chk" data-act="${x.rec ? 'recHecho' : 'tareaHecha'}" data-id="${t.id}" aria-label="Marcar como hecha"></button><div class="grow stack" style="gap:2px;cursor:pointer" data-act="${x.rec ? 'recNuevo' : 'tareaEditar'}" data-id="${t.id}" data-al="${t.alumno_id || ''}"><span class="small">${al ? `<b>${esc(al.split(' ')[0])}</b> · ` : ''}${esc(t.texto)}</span><span class="small ${venc ? '' : 'muted'}" style="${venc ? 'color:var(--bad);font-weight:700' : ''}">${venc ? '⚠ No realizada · ' : ''}${t.vence ? esc(fCorta(t.vence)) : 'Sin fecha'}${t.hora ? ' · ' + esc(String(t.hora).slice(0, 5)) : ''}</span></div>${t.alumno_id ? `<button class="btn sm ghost" data-act="ficha" data-id="${t.alumno_id}" style="flex:none">Ficha ›</button>` : ''}</div>`;
 }
 function tdTareas() {
   const L = (S.c.tareas || []).map(t => ({ t, niv: nivelTarea(t) })).concat((S.c.recordatorios || []).filter(r => !r.hecho_at).map(r => ({ t: { id: r.id, texto: r.texto, alumno_id: r.alumno_id, vence: null }, niv: 'semana', rec: true })));
   const col = (tit, ico, filtro, aid) => { const xs = L.filter(filtro);
     return `<div class="stack" style="gap:8px"><div class="row"><b class="grow">${ico} ${tit} <span class="muted small">· ${xs.length}</span></b><button class="btn sm ghost" data-act="tareaEditar" data-al="${aid}">＋ Tarea</button></div>
-      ${Object.entries(TD_NIV).map(([k, [nl]]) => { const g = xs.filter(x => x.niv === k).sort((a, b) => (a.t.vence || '9999').localeCompare(b.t.vence || '9999') || String(a.t.hora || '99').localeCompare(String(b.t.hora || '99'))); return `<div class="stack" style="gap:2px"><span class="eyebrow">${nl}</span>${g.map(tdFilaTarea).join('') || '<span class="small muted">Nada</span>'}</div>`; }).join('')}</div>`; };
+      ${Object.entries(TD_NIV).map(([k, [nl]]) => { const g = xs.filter(x => x.niv === k).sort((a, b) => (a.t.vence || '9999').localeCompare(b.t.vence || '9999') || String(a.t.hora || '99').localeCompare(String(b.t.hora || '99'))); return `<div class="stack" style="gap:2px"><span class="eyebrow">${nl}</span>${g.map(tdFilaTarea).join('') || '<span class="small muted">Nada</span>'}</div>`; }).join('')}${(g => g.length ? `<details class="small"><summary class="muted">Más adelante · ${g.length}</summary>${g.sort((a, b) => a.t.vence.localeCompare(b.t.vence)).map(tdFilaTarea).join('')}</details>` : '')(xs.filter(x => x.niv === 'luego'))}</div>`; };
   return `<section class="section"><div class="section-head"><h2>Tus tareas</h2></div><div class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:20px">${col('De alumnos', '👥', x => !!x.t.alumno_id || /^👤/.test(x.t.texto || ''), 'alumno')}${col('Del negocio', '🏢', x => !x.t.alumno_id && !/^👤/.test(x.t.texto || ''), '')}</div></section>`;
 }
 function tdAlertasAlumnos() {
@@ -6090,14 +6090,17 @@ function formTarea(id, alumnoId, texto0) {
   abrirSheet(`<form class="stack" id="f-tar"><h2>${t ? 'Editar tarea' : 'Nueva tarea'}</h2>
     ${libre || !aid || (t && !t.alumno_id) ? `<label class="f">¿De qué es?<select id="ta-a"><option value="">${pideAl ? 'Elige alumno…' : 'Del negocio'}</option><option value="__fuera">Otro alumno (fuera de la app)</option>${als.map(x => `<option value="${x.id}" ${x.id === aid ? 'selected' : ''}>De ${esc(x.nombre)}</option>`).join('')}</select></label><label class="f" id="ta-fw" hidden>Nombre del alumno<input type="text" id="ta-fn" placeholder="Ej. Marta (la de Alcalá)"></label>` : `<p class="small muted" style="margin-top:-8px">${esc(S.c.perfiles.find(x => x.id === aid)?.nombre || '')} · solo la ves tú</p>`}
     <label class="f">Qué tienes que hacer<textarea id="ta-t" rows="3" required placeholder="Ej. Cambiarle el bloque de pierna, revisar su técnica de sentadilla…">${esc(t?.texto ?? texto0 ?? '')}</textarea></label>
-    <div style="display:grid;grid-template-columns:1fr 110px;gap:8px"><label class="f">Fecha<input type="date" id="ta-v" value="${esc(t?.vence || hoyISO())}"></label><label class="f">Hora${inHora('ta-h', t?.hora)}</label></div>
+    <div style="display:grid;grid-template-columns:1fr 110px;gap:8px"><label class="f">Fecha límite (obligatoria)<input type="date" id="ta-v" required value="${esc(t?.vence || '')}"></label><label class="f">Hora${inHora('ta-h', t?.hora)}</label></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap" id="ta-atajos">${[['Hoy', 0], ['En 3 días', 3], ['En 1 semana', 7], ['En 2 semanas', 14]].map(([l, d]) => `<button type="button" class="pill" data-d="${d}">${l}</button>`).join('')}</div>
     <label class="f">Prioridad<select id="ta-n"><option value="">Automática (según la fecha)</option>${Object.entries(TD_NIV).map(([k, v]) => `<option value="${k}" ${t?.nivel === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label>
     <button class="btn full">Guardar</button>${t ? '<button type="button" class="btn ghost full" id="ta-del" style="color:var(--bad)">Borrar tarea</button>' : ''}</form>`);
   $('#ta-a')?.addEventListener('change', () => { $('#ta-fw').hidden = $('#ta-a').value !== '__fuera'; });
+  $('#ta-atajos').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) $('#ta-v').value = sumaDias(hoyISO(), +b.dataset.d); });
   $('#f-tar').addEventListener('submit', async e => { e.preventDefault();
     const h = normHora($('#ta-h').value); if (h === undefined) return toast('Hora no válida: escríbela así, 9:30 o 18:00');
     let al = $('#ta-a') ? ($('#ta-a').value || null) : aid; if (pideAl && !al) return toast('Elige de qué alumno es');
     let tx = $('#ta-t').value.trim(); if (al === '__fuera') { const nf = $('#ta-fn').value.trim(); if (!nf) return toast('Escribe el nombre del alumno'); tx = '👤 ' + nf + ': ' + tx; al = null; }
+    if (!$('#ta-v').value) return toast('Ponle fecha límite: sin fecha no entra en tu día');
     const row = { texto: tx, vence: $('#ta-v').value || null, hora: h || null, nivel: $('#ta-n').value || null, prioridad: t?.prioridad || 'media', alumno_id: al }; if (!row.texto) return;
     const guarda = r => t ? sb.from('tareas_coach').update(r).eq('id', t.id).select().single() : sb.from('tareas_coach').insert(r).select().single();
     let r = await guarda(row);
@@ -6149,7 +6152,7 @@ function vFichaBase() {
   const fb1 = `<div class="stack" style="gap:12px">
     <section class="section"><div class="section-head"><h2>Notas y tareas</h2></div><div class="card stack" style="gap:16px">${vTareasFicha(a, true)}
     <div class="stack" style="gap:6px"><div class="row"><b class="grow">Notas privadas</b><button class="btn sm ghost" data-act="nuevaNota">＋ Nota</button></div>${f.notas.map(n => `<div class="line" style="align-items:flex-start"><span class="small muted num" style="width:64px;flex:none">${esc(fCorta(n.fecha))}</span><div class="small grow">${esc(n.texto)}</div></div>`).join('') || '<div class="small muted">Solo tú ves estas notas.</div>'}</div>
-    ${Negocio.vRecordatorios(a.id, true)}</div></section>
+    ${(S.c.recordatorios || []).some(x => !x.hecho_at && x.alumno_id === a.id) ? Negocio.vRecordatorios(a.id, true) : ''}</div></section>
     <section class="section" id="ac-pend"><div class="section-head"><h2>Próximos y avisos</h2></div><div class="stack" style="gap:12px">
     ${`<div class="card stack"><b class="small">Próximos</b><!--PROX--><div class="fx-lista">${cmYa.map(x => Compromisos.fila(x, false, false)).join('')}${cmFut.length ? `<div class="small muted" style="margin-top:6px">Más adelante: ${cmFut.map(x => `${esc(Compromisos.T[x.tipo].uno)} (${esc(fCorta(x.vence))})`).join(' · ')}</div>` : ''}</div></div>`}
     <div class="card stack"><div class="row"><b class="grow">Avisos</b>${pend.filter(x => !x.comp).length ? `<span class="pill ${e.nivel}">${pend.filter(x => !x.comp).length}</span>` : '<span class="pill">Sin avisos</span>'}</div>
@@ -10301,7 +10304,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v572';
+const APP_VER = 'v573';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
