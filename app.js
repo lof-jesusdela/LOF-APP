@@ -4951,7 +4951,9 @@ var EcoR = {
   tareas() {
     const v = this.st(), hoy = hoyISO(), ini = v.ini || hoy, ay = sumaDias(hoy, -1), lun = lunesDe(hoy), mes1 = hoy.slice(0, 8) + '01', out = [];
     /* Diaria: la de ayer sin hacer → bloquea; la de hoy, pendiente */
-    if ((v.d || '') < hoy) out.push({ k: 'dia', t: 'Apunta los cobros y gastos de hoy', sub: '1 minuto · si no ha habido nada, pulsa «Nada que apuntar»', bloq: ay >= ini && (v.d || '') < ay });
+    /* Diaria: se da por hecha sola si ese día marcaste algún pago de alumno o apuntaste un ingreso/gasto. Solo pide algo si no hubo movimiento */
+    const mov = f => (S.c.pagos || []).some(p => String(p.pagado_at || '').slice(0, 10) === f) || (S.c.movs || []).some(m => m.fecha === f), hecho = f => (v.d || '') >= f || mov(f);
+    if (!hecho(hoy)) out.push({ k: 'dia', t: 'Caja de hoy', sub: 'Sin movimientos hoy · marca lo cobrado o «Nada más hoy»', bloq: ay >= ini && !hecho(ay) });
     /* Semanal: lunes. Desde el martes, bloquea */
     if (lun >= ini && (v.s || '') < lun) out.push({ k: 'sem', t: 'Revisión semanal del dinero', sub: '10 min · saldo real del banco y gastos de la semana marcados', bloq: hoy > lun });
     /* Mensual: día 1. Desde el día 2, bloquea */
@@ -4959,6 +4961,20 @@ var EcoR = {
     return out;
   },
   /* Pase de emergencia: 90 min (lo que dura una sesión). Los pases antiguos de 60 min se amplían a 90 */
+  /* Caja del día: cuotas de alumnos para marcar de un toque + otros ingresos + gastos. Lo marcado ya cuenta en Cobros y en el cierre del mes */
+  caja() {
+    const hoy = hoyISO(), nomA = id => (S.c.perfiles.find(a => a.id === id)?.nombre || 'Alumno').split(' ').slice(0, 2).join(' ');
+    const pend = (S.c.pagos || []).filter(p => !p.pagado_at && p.vence && p.vence <= sumaDias(hoy, 3)).sort((a, b) => a.vence.localeCompare(b.vence)).slice(0, 12);
+    const hoyP = (S.c.pagos || []).filter(p => String(p.pagado_at || '').slice(0, 10) === hoy), hoyM = (S.c.movs || []).filter(m => m.fecha === hoy);
+    abrirSheet(`<div class="stack"><h2>Caja de hoy</h2>
+      ${hoyP.length || hoyM.length ? `<div class="card small" style="background:#E6F5EC"><b>Hoy ya llevas:</b> ${hoyP.map(p => `${esc(nomA(p.alumno_id))} ${eur(+p.importe)} €`).concat(hoyM.map(m => `${m.tipo === 'gasto' ? '−' : '+'}${eur(+m.importe)} € ${esc(m.concepto || '')}`)).join(' · ')}</div>` : ''}
+      <span class="eyebrow">Cuotas de alumnos pendientes</span>
+      ${pend.length ? pend.map(p => `<div class="row eco-l" style="gap:8px"><div class="grow" style="min-width:0"><b>${esc(nomA(p.alumno_id))}</b> · ${eur(+p.importe)} €<div class="small ${p.vence < hoy ? 'bad' : 'muted'}">${p.vence < hoy ? 'Vencida el ' : 'Vence el '}${esc(fCorta(p.vence))}</div></div><button class="btn sm" data-act="pagar" data-id="${p.id}" data-caja="1">Me ha pagado</button></div>`).join('') : '<p class="small muted" style="margin:0">Ninguna cuota pendiente para estos días.</p>'}
+      <span class="eyebrow">Lo que no es cuota de un alumno</span>
+      <div class="row" style="gap:8px"><button class="btn ghost grow" data-act="ecoMov" data-t="ingreso">＋ Otro ingreso</button><button class="btn ghost grow" data-act="ecoMov" data-t="gasto">＋ Gasto del negocio</button></div>
+      <p class="small muted" style="margin:0">Otro ingreso: PTI, Basic Fit, alguien que no es alumno… Gasto: material, gimnasio, apps, gestor, publicidad. Lo personal no se apunta: sale de tu sueldo.</p>
+      <button class="btn full" data-act="ecoOk" data-k="dia">✓ Nada más hoy</button></div>`);
+  },
   pase() { const p = this.st().pase; if (!p || p.f !== hoyISO()) return null; const h = p.dur ? p.hasta : p.hasta + 30 * 60000; return Date.now() < h ? { ...p, hasta: h } : null; },
   /* Citas de entreno personal en curso (20 min antes · duración de la sesión · 20 min después) */
   citaAhora() { const hoy = hoyISO(), n = new Date(), m = n.getHours() * 60 + n.getMinutes(), dur = (typeof durSesion === 'function' ? durSesion() : 60);
@@ -4985,9 +5001,7 @@ var EcoR = {
   async hacer(k) {
     const v = this.st(), hoy = hoyISO();
     if (k === 'pase') { if (v.pase?.f === hoy) return toast('Ya la has usado hoy'); v.pase = { f: hoy, hasta: Date.now() + 90 * 60000, dur: 90 }; (v.log ||= []).push({ f: hoy, h: new Date().toTimeString().slice(0, 5), t: 'pase' }); v.log = v.log.slice(-60); await this.guarda(v); toast('90 minutos de acceso. Después vuelve el bloqueo'); setTimeout(() => render(), 90 * 60000 + 2000); return render(); }
-    if (k === 'dia') return abrirSheet(`<div class="stack"><h2>Cobros y gastos de hoy</h2><p class="small muted">Solo dinero del <b>negocio</b>. Gastos: material, gimnasio, apps, gestor, publicidad… (lo personal sale de tu sueldo, no se apunta). Ingresos: solo lo que <b>no</b> sea cuota de alumno (PTIs, Basic Fit…). Las cuotas de alumnos se marcan como pagadas en <b>Cobros</b> y ya cuentan solas: no las apuntes aquí o saldrían dobles.</p>
-      <div class="row" style="gap:8px"><button class="btn ghost grow" data-act="ecoMov" data-t="gasto">＋ Gasto</button><button class="btn ghost grow" data-act="ecoMov" data-t="ingreso">＋ Ingreso</button></div>
-      <button class="btn full" data-act="ecoOk" data-k="dia">✓ Todo apuntado</button><button class="btn ghost full" data-act="ecoOk" data-k="dia">Nada que apuntar hoy</button></div>`);
+    if (k === 'dia') return this.caja();
     if (k === 'sem') { const lun = lunesDe(hoy), sal = (S.c.saldos || [])[0], okS = sal && sal.fecha >= lun, gp = (S.c.movs || []).filter(m => m.tipo === 'gasto' && !m.pagado && m.fecha <= hoy);
       return abrirSheet(`<div class="stack"><h2>Revisión semanal</h2>
         <div class="eco-l"><div class="grow"><b>${okS ? '✅' : '1.'} Saldo real del banco</b><div class="small muted">${okS ? `${eur(+sal.importe)} € · ${fCorta(sal.fecha)}` : 'Míralo en el banco y apúntalo'}</div></div>${okS ? '' : '<button class="btn sm" data-act="ecoSaldo">Apuntar</button>'}</div>
@@ -10331,18 +10345,22 @@ function formEditarPago(id) {
   });
 }
 /* Registrar un pago: con su fecha real (hoy por defecto, «Ayer» o la que elijas) */
-function marcarPagado(id) {
+function marcarPagado(id, enCaja) {
   const p = (S.c.pagos || []).find(x => x.id === id); if (!p) return;
   const nom = (S.c.perfiles.find(a => a.id === p.alumno_id)?.nombre || '').split(' ')[0];
   abrirSheet(`<form class="stack" id="f-pag"><h2>Registrar pago</h2><p class="small muted" style="margin:0">${esc(nom)} · ${eur(+p.importe)} €${p.concepto ? ' · ' + esc(p.concepto) : ''}</p>
     <label class="f">Fecha en que te pagó<input type="date" id="pg-f" value="${hoyISO()}" max="${hoyISO()}" required></label>
     <div class="row" style="gap:6px"><button type="button" class="pill" data-d="0">Hoy</button><button type="button" class="pill" data-d="-1">Ayer</button><button type="button" class="pill" data-d="-2">Anteayer</button></div>
+    <span class="small muted">¿Cómo te pagó?</span><div class="row" style="gap:6px;flex-wrap:wrap" id="pg-fp">${['Transferencia', 'Bizum', 'Efectivo', 'Tarjeta'].map((x, i) => `<button type="button" class="pill ${i === 0 ? 'gold' : ''}" data-fp="${x}">${x}</button>`).join('')}</div>
     <button class="btn full" type="submit">✓ Registrar pago</button></form>`);
+  let fp = 'Transferencia';
+  $('#pg-fp').addEventListener('click', e => { const b = e.target.closest('[data-fp]'); if (!b) return; fp = b.dataset.fp; $('#pg-fp').querySelectorAll('[data-fp]').forEach(x => x.classList.toggle('gold', x === b)); });
   $('#f-pag').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) $('#pg-f').value = sumaDias(hoyISO(), +b.dataset.d); });
   $('#f-pag').addEventListener('submit', async e => { e.preventDefault(); const f = $('#pg-f').value || hoyISO();
-    const { data, error } = await sb.from('pagos').update({ pagado_at: f }).eq('id', id).select().single();
+    let { data, error } = await sb.from('pagos').update({ pagado_at: f, forma_pago: fp }).eq('id', id).select().single();
+    if (error && /forma_pago/.test(error.message || '')) ({ data, error } = await sb.from('pagos').update({ pagado_at: f }).eq('id', id).select().single());
     if (error) return fallo(error);
-    S.c.pagos = S.c.pagos.map(x => x.id === id ? data : x); cerrarSheet(); toast(`Pago registrado el ${fCorta(f)}`); render(); });
+    S.c.pagos = S.c.pagos.map(x => x.id === id ? data : x); cerrarSheet(); toast(`Pago registrado el ${fCorta(f)} · ${fp}`); render(); if (enCaja) EcoR.caja(); });
 }
 /* Vuelve la cuota a pendiente. En beta, si tiene factura de prueba, la borra antes. */
 async function quitarPago(id) {
@@ -10410,7 +10428,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v588';
+const APP_VER = 'v589';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10978,7 +10996,7 @@ document.addEventListener('click', async e => {
     case 'ssSeparar': await ssCambiar(+b.dataset.id, false); break;
     case 'nuevoPrograma': formPrograma(); break;
     case 'sinVideo': toast('Jesús todavía no ha subido el vídeo de este ejercicio'); break;
-    case 'pagar': marcarPagado(+b.dataset.id); break;
+    case 'pagar': marcarPagado(+b.dataset.id, !!b.dataset.caja); break;
     case 'deshacerPago': await deshacerPago(+b.dataset.id, b); break;
     case 'recordar': await copiarRecordatorio(+b.dataset.id); break;
     case 'menuAl': menuAlumno(); break;
