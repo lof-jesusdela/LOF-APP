@@ -10330,11 +10330,19 @@ function formEditarPago(id) {
     S.c.pagos = S.c.pagos.filter(x => x.id !== id); cerrarSheet(); toast('Cuota eliminada'); render();
   });
 }
-async function marcarPagado(id, btn) {
-  if (btn && !btn.dataset.ok) { btn.dataset.ok = 1; btn.textContent = '¿Confirmar pago?'; return; }
-  const { data, error } = await sb.from('pagos').update({ pagado_at: hoyISO() }).eq('id', id).select().single();
-  if (error) return fallo(error);
-  S.c.pagos = S.c.pagos.map(p => p.id === id ? data : p); toast('Pago registrado'); render();
+/* Registrar un pago: con su fecha real (hoy por defecto, «Ayer» o la que elijas) */
+function marcarPagado(id) {
+  const p = (S.c.pagos || []).find(x => x.id === id); if (!p) return;
+  const nom = (S.c.perfiles.find(a => a.id === p.alumno_id)?.nombre || '').split(' ')[0];
+  abrirSheet(`<form class="stack" id="f-pag"><h2>Registrar pago</h2><p class="small muted" style="margin:0">${esc(nom)} · ${eur(+p.importe)} €${p.concepto ? ' · ' + esc(p.concepto) : ''}</p>
+    <label class="f">Fecha en que te pagó<input type="date" id="pg-f" value="${hoyISO()}" max="${hoyISO()}" required></label>
+    <div class="row" style="gap:6px"><button type="button" class="pill" data-d="0">Hoy</button><button type="button" class="pill" data-d="-1">Ayer</button><button type="button" class="pill" data-d="-2">Anteayer</button></div>
+    <button class="btn full" type="submit">✓ Registrar pago</button></form>`);
+  $('#f-pag').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) $('#pg-f').value = sumaDias(hoyISO(), +b.dataset.d); });
+  $('#f-pag').addEventListener('submit', async e => { e.preventDefault(); const f = $('#pg-f').value || hoyISO();
+    const { data, error } = await sb.from('pagos').update({ pagado_at: f }).eq('id', id).select().single();
+    if (error) return fallo(error);
+    S.c.pagos = S.c.pagos.map(x => x.id === id ? data : x); cerrarSheet(); toast(`Pago registrado el ${fCorta(f)}`); render(); });
 }
 /* Vuelve la cuota a pendiente. En beta, si tiene factura de prueba, la borra antes. */
 async function quitarPago(id) {
@@ -10402,7 +10410,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v585';
+const APP_VER = 'v586';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10970,7 +10978,7 @@ document.addEventListener('click', async e => {
     case 'ssSeparar': await ssCambiar(+b.dataset.id, false); break;
     case 'nuevoPrograma': formPrograma(); break;
     case 'sinVideo': toast('Jesús todavía no ha subido el vídeo de este ejercicio'); break;
-    case 'pagar': await marcarPagado(+b.dataset.id, b); break;
+    case 'pagar': marcarPagado(+b.dataset.id); break;
     case 'deshacerPago': await deshacerPago(+b.dataset.id, b); break;
     case 'recordar': await copiarRecordatorio(+b.dataset.id); break;
     case 'menuAl': menuAlumno(); break;
