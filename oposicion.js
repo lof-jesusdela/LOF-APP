@@ -86,7 +86,7 @@ const Oposicion = (() => {
         ${dias != null ? `<div class="op-cuenta"><b class="num">${dias > 0 ? dias : dias === 0 ? '¡Hoy!' : '✓'}</b><small>${dias > 0 ? (dias === 1 ? 'día para el examen' : 'días para el examen') : dias === 0 ? 'examen' : 'examen hecho'}</small><small class="muted">${esc(fCorta(s.oposicion_fecha))}</small></div>` : ''}</div>
       ${filas}
       <div class="row op-media" style="gap:8px;flex-wrap:wrap">${media != null ? `<span class="op-nota grande ${cero ? 'bad' : media >= 5 ? 'ok' : 'warn'}">${fmtNum(media, 1)}</span>` : ''}${veredicto}</div>
-      ${evo.length ? `<details class="op-evo"><summary class="small"><b>Evolución</b> · ${h.length} simulacro${h.length > 1 ? 's' : ''}</summary><table class="op-tab"><thead><tr><th>Fecha</th>${P.map(([, t]) => `<th>${esc(t.split(' ')[0])}</th>`).join('')}</tr></thead><tbody>${evo.map(r => `<tr><td>${esc(fCorta(r.fecha))}</td>${P.map(([k]) => r.m[k] == null ? '<td class="muted">—</td>' : `<td>${esc(fmt(k, r.m[k], sx).replace(' dominadas', ''))} <span class="op-n ${colorNota(nota(k, r.m[k], sx))}">${nota(k, r.m[k], sx)}</span></td>`).join('')}</tr>`).join('')}</tbody></table></details>` : ''}
+      ${evo.length ? `<details class="op-evo"><summary class="small"><b>Evolución</b> · ${h.length} simulacro${h.length > 1 ? 's' : ''}</summary><table class="op-tab"><thead><tr><th>Fecha</th>${P.map(([, t]) => `<th>${esc(t.split(' ')[0])}</th>`).join('')}</tr></thead><tbody>${evo.map(r => `<tr><td><button type="button" class="linkbtn" data-act="opEd" data-id="${r.id}" data-c="${coach ? 1 : ''}" title="Modificar este simulacro">✎ ${esc(fCorta(r.fecha))}</button></td>${P.map(([k]) => r.m[k] == null ? '<td class="muted">—</td>' : `<td>${esc(fmt(k, r.m[k], sx).replace(' dominadas', ''))} <span class="op-n ${colorNota(nota(k, r.m[k], sx))}">${nota(k, r.m[k], sx)}</span></td>`).join('')}</tr>`).join('')}</tbody></table></details>` : ''}
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="opSim" data-c="${coach ? 1 : ''}">＋ Apuntar simulacro</button>${coach ? '<button class="btn sm ghost" data-act="opConf">⚙︎ Examen y objetivos</button>' : ''}<button class="btn sm ghost" data-act="opBaremo" data-c="${coach ? 1 : ''}">Ver baremo</button></div>
     </div></section>`;
   }
@@ -107,15 +107,22 @@ const Oposicion = (() => {
     const dias = s.oposicion_fecha ? Math.ceil((fecha(s.oposicion_fecha) - fecha(hoyISO())) / 864e5) : null;
     return [notas.some(n => n != null) && 'Notas ' + notas.map(n => n ?? '–').join(' · '), notas.every(n => n != null) && 'media ' + fmtNum(notas.reduce((a, b) => a + b, 0) / 3, 1), dias != null && dias >= 0 && `examen en ${dias} días`].filter(Boolean).join(' · ') || 'Sin simulacros';
   }
-  function formSim(coach) {
+  /* Apuntar o MODIFICAR un simulacro (vid = id de la valoración a corregir) */
+  function formSim(coach, vid) {
     const c = ctx(coach), sx = c.perfil.sexo === 'hombre' ? 'hombre' : 'mujer', P = PRUEBAS(sx);
+    const V = vid ? (c.val || []).find(v => v.id === +vid) : null, PR = V ? (V.pruebas || []).find(p => p.tipo === 'policia') : null;
+    const pre = k => { const d = (PR?.datos || []).find(x => claveDe(x.nombre) === k); return d ? String(d.valor) : ''; };
     const ph = { m1000: 'Ej. 4:17', agil: 'Ej. 11,2', barra: sx === 'hombre' ? 'Ej. 9' : 'Ej. 63' };
-    abrirSheet(`<form class="stack" id="f-opsim"><h2>Apuntar simulacro</h2><p class="small muted" style="margin-top:-8px">Rellena las pruebas que hayas hecho; la nota oficial se calcula sola.</p>
-      <label class="f">Fecha<input type="date" id="op-f" value="${hoyISO()}" required></label>
-      ${P.map(([k, t, ic]) => `<label class="f">${ic} ${esc(t)} <span class="muted">(${k === 'm1000' ? 'min:seg' : k === 'agil' ? 'segundos' : sx === 'hombre' ? 'repeticiones' : 'segundos'})</span><input type="text" inputmode="${k === 'm1000' ? 'text' : 'decimal'}" data-op="${k}" placeholder="${ph[k]}"><small class="op-prev muted" data-opn="${k}"></small></label>`).join('')}
-      <label class="f">Notas <span class="muted">(opcional)</span><textarea id="op-n" rows="2" placeholder="Pista, sensaciones, condiciones…"></textarea></label>
-      <p class="err" id="op-err"></p><button class="btn full" id="op-b">Guardar</button></form>`);
+    abrirSheet(`<form class="stack" id="f-opsim"><h2>${V ? 'Modificar simulacro' : 'Apuntar simulacro'}</h2><p class="small muted" style="margin-top:-8px">Rellena las pruebas que hayas hecho; la nota oficial se calcula sola.</p>
+      <label class="f">Fecha<input type="date" id="op-f" value="${V?.fecha || hoyISO()}" required></label>
+      ${P.map(([k, t, ic]) => `<label class="f">${ic} ${esc(t)} <span class="muted">(${k === 'm1000' ? 'min:seg' : k === 'agil' ? 'segundos' : sx === 'hombre' ? 'repeticiones' : 'segundos'})</span><input type="text" inputmode="${k === 'm1000' ? 'text' : 'decimal'}" data-op="${k}" value="${esc(pre(k))}" placeholder="${ph[k]}"><small class="op-prev muted" data-opn="${k}"></small></label>`).join('')}
+      <label class="f">Notas <span class="muted">(opcional)</span><textarea id="op-n" rows="2" placeholder="Pista, sensaciones, condiciones…">${esc(V?.resumen || '')}</textarea></label>
+      <p class="err" id="op-err"></p><button class="btn full" id="op-b">${V ? 'Guardar cambios' : 'Guardar'}</button>${V ? '<button type="button" class="btn ghost full" id="op-del" style="color:var(--bad)">Eliminar este simulacro</button>' : ''}</form>`);
     const F = $('#f-opsim');
+    const recargar = async () => { if (coach) await cargarValoraciones(); else { const r = await sb.from('valoraciones').select('*,pruebas(*)').eq('alumno_id', c.uid).order('fecha', { ascending: false }); if (!r.error) S.d.valoraciones = ordenarValoraciones(r.data || []); render(); } };
+    P.forEach(([k]) => { const i = F.querySelector(`[data-op="${k}"]`); if (i?.value) i.dispatchEvent(new Event('input', { bubbles: true })); });
+    $('#op-del')?.addEventListener('click', async ev => { const b = ev.currentTarget; if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Pulsa otra vez para eliminarlo'; return; }
+      const { error } = await sb.from('valoraciones').delete().eq('id', V.id); if (error) return fallo(error); cerrarSheet(); toast('Simulacro eliminado'); await recargar(); });
     F.addEventListener('input', ev => { const k = ev.target.dataset.op; if (!k) return; const x = leer(k, ev.target.value), n = nota(k, x, sx); F.querySelector(`[data-opn="${k}"]`).textContent = x == null ? '' : `${fmt(k, x, sx)} → nota ${n}`; });
     F.addEventListener('submit', async e => {
       e.preventDefault(); const btn = $('#op-b');
@@ -123,6 +130,10 @@ const Oposicion = (() => {
       if (!datos.length) { $('#op-err').textContent = 'Escribe al menos una marca.'; return; }
       btn.disabled = true; btn.textContent = 'Guardando…';
       try {
+        const pdat = datos.map(d => ({ ...d, nota: nota(claveDe(d.nombre), leer(claveDe(d.nombre), d.valor), sx) }));
+        if (V) { const { error: e1 } = await sb.from('valoraciones').update({ fecha: $('#op-f').value || V.fecha, resumen: $('#op-n').value.trim() || null }).eq('id', V.id); if (e1) throw e1;
+          const { error: e3 } = PR ? await sb.from('pruebas').update({ datos: pdat }).eq('id', PR.id) : await sb.from('pruebas').insert({ valoracion_id: V.id, alumno_id: c.uid, orden: 0, tipo: 'policia', titulo: 'Pruebas físicas · ' + (OPOS[c.srv.oposicion] || 'oposición'), datos: pdat }); if (e3) throw e3;
+          cerrarSheet(); toast('Simulacro corregido'); await recargar(); return; }
         const row = { alumno_id: c.uid, nombre: 'Simulacro · pruebas físicas', fecha: $('#op-f').value || hoyISO(), resumen: $('#op-n').value.trim() || null };
         if (!coach) row.origen = 'alumno';
         const { data: v, error } = await sb.from('valoraciones').insert(row).select().single(); if (error) throw error;
@@ -167,6 +178,7 @@ const Oposicion = (() => {
     const b = e.target.closest('[data-act]'); if (!b || !b.dataset.act.startsWith('op')) return;
     const coach = !!b.dataset.c;
     if (b.dataset.act === 'opSim') formSim(coach);
+    else if (b.dataset.act === 'opEd') formSim(coach, b.dataset.id);
     else if (b.dataset.act === 'opConf') formConf();
     else if (b.dataset.act === 'opBaremo') verBaremo(coach);
   });
