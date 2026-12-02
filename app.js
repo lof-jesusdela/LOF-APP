@@ -4965,7 +4965,10 @@ var EcoR = {
     return (S.c?.presenciales || []).filter(p => p.fecha === hoy && p.alumno_id && p.estado === 'programada' && /^\d{1,2}:\d{2}/.test(p.hora || '')).filter(p => { const [h, mi] = String(p.hora).split(':').map(Number), i = h * 60 + mi; return m >= i - 20 && m <= i + dur + 20; }); },
   bloqueo() { if (!this.listo()) return null; if (this.pase()) return null;
     /* Durante una cita, solo se libera el entreno con ese alumno (el resto de la app sigue bloqueado) */
-    if (S.obj && this.citaAhora().some(p => p.alumno_id === S.obj.id)) return null;
+    { const L = this.citaAhora(); if (L.length) {
+      if (S.obj && L.some(p => p.alumno_id === S.obj.id)) return null;
+      /* Revisión o videollamada: se libera la ficha de ese alumno (y solo esa) */
+      if (S.ficha?.id && S.modo === 'coach' && L.some(p => p.alumno_id === S.ficha.id)) return null; } }
     return this.tareas().find(t => t.bloq) || null; },
   card(enGate) {
     if (!this.listo()) return ''; const L = this.tareas(); if (!L.length) return enGate ? '' : `<section class="section"><div class="card eco-r ok"><span class="eco-ic">💶</span><div class="grow"><b>Economía al día</b><div class="small muted">Responsabilidades de hoy hechas</div></div><span class="md-ok">✓</span></div></section>`;
@@ -4974,7 +4977,7 @@ var EcoR = {
   gate() {
     const t = this.bloqueo(), p = this.st().pase, usado = p && p.f === hoyISO();
     return `<div class="eco-gate"><div class="eco-g-in"><span class="eco-g-ic">🔒</span><h1>Primero, tu economía</h1><p>Llevas más de 24 h sin hacer esto. Hasta que lo resuelvas no puedes trabajar con ningún alumno ni con tu entreno.</p>
-      ${(() => { const L = this.citaAhora(); return L.length ? `<div class="card" style="text-align:left;color:#0B1A33;border:2px solid #C9A227"><b>🏋️ Tienes entreno ahora</b><p class="small muted" style="margin:4px 0 8px">Tus alumnos no se quedan sin sesión: puedes entrenar con ellos. El resto de la app sigue bloqueada.</p>${L.map(p => `<button class="btn full" style="margin-top:6px" data-act="entrenarAhora" data-id="${p.alumno_id}">▶ Entrenar con ${esc((S.c.perfiles.find(x => x.id === p.alumno_id)?.nombre || 'alumno').split(' ')[0])} · ${esc(String(p.hora).slice(0, 5))}</button>`).join('')}</div>` : ''; })()}
+      ${(() => { const L = this.citaAhora(); return L.length ? `<div class="card" style="text-align:left;color:#0B1A33;border:2px solid #C9A227"><b>🏋️ Tienes cita con un alumno ahora</b><p class="small muted" style="margin:4px 0 8px">Tus alumnos no salen perjudicados: puedes entrenar con ellos o abrir su ficha para la revisión. El resto de la app sigue bloqueada.</p>${L.map(p => { const nm = esc((S.c.perfiles.find(x => x.id === p.alumno_id)?.nombre || 'alumno').split(' ')[0]), h = esc(String(p.hora).slice(0, 5)), rev = /revisi|video|llamada|valora/i.test(p.tipo || ''); return `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${rev ? '' : `<button class="btn grow" data-act="entrenarAhora" data-id="${p.alumno_id}">▶ Entrenar con ${nm} · ${h}</button>`}<button class="btn ${rev ? '' : 'ghost '}grow" data-act="ficha" data-id="${p.alumno_id}">${rev ? `📋 Revisión con ${nm} · ${h}` : 'Su ficha'}</button></div>`; }).join('')}</div>` : ''; })()}
       ${this.card(true)}
       <button class="btn full" data-act="ecoR" data-k="${t.k}">Resolverlo ahora</button>
       ${usado ? '<p class="small" style="opacity:.7;margin-top:14px">Ya has usado hoy tu hora de emergencia.</p>' : '<button class="btn ghost full" data-act="ecoR" data-k="pase" style="margin-top:10px">🏋️ Estoy entrenando a alguien · 90 min de acceso</button><p class="small" style="opacity:.7;margin-top:6px">Solo una vez al día. Queda registrado.</p>'}</div></div>`;
@@ -10399,7 +10402,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v584';
+const APP_VER = 'v585';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
