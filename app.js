@@ -4958,7 +4958,8 @@ var EcoR = {
     if (mes1 >= ini && (v.m || '') < hoy.slice(0, 7)) { const hechos = v.mck?.mes === hoy.slice(0, 7) ? (v.mck.ok || []).length : 0; out.push({ k: 'mes', t: `Cierre de ${new Date(sumaDias(mes1, -1) + 'T12:00').toLocaleDateString('es-ES', { month: 'long' })}${hechos ? ` · ${hechos} de 4 hechos` : ''}`, sub: '20 min · resultado, reserva de impuestos, tu sueldo y facturas al gestor', bloq: hoy > mes1 }); }
     return out;
   },
-  pase() { const p = this.st().pase; return p && p.f === hoyISO() && Date.now() < p.hasta ? p : null; },
+  /* Pase de emergencia: 90 min (lo que dura una sesión). Los pases antiguos de 60 min se amplían a 90 */
+  pase() { const p = this.st().pase; if (!p || p.f !== hoyISO()) return null; const h = p.dur ? p.hasta : p.hasta + 30 * 60000; return Date.now() < h ? { ...p, hasta: h } : null; },
   bloqueo() { if (!this.listo()) return null; if (this.pase()) return null; return this.tareas().find(t => t.bloq) || null; },
   card(enGate) {
     if (!this.listo()) return ''; const L = this.tareas(); if (!L.length) return enGate ? '' : `<section class="section"><div class="card eco-r ok"><span class="eco-ic">💶</span><div class="grow"><b>Economía al día</b><div class="small muted">Responsabilidades de hoy hechas</div></div><span class="md-ok">✓</span></div></section>`;
@@ -4969,11 +4970,11 @@ var EcoR = {
     return `<div class="eco-gate"><div class="eco-g-in"><span class="eco-g-ic">🔒</span><h1>Primero, tu economía</h1><p>Llevas más de 24 h sin hacer esto. Hasta que lo resuelvas no puedes trabajar con ningún alumno ni con tu entreno.</p>
       ${this.card(true)}
       <button class="btn full" data-act="ecoR" data-k="${t.k}">Resolverlo ahora</button>
-      ${usado ? '<p class="small" style="opacity:.7;margin-top:14px">Ya has usado hoy tu hora de emergencia.</p>' : '<button class="btn ghost full" data-act="ecoR" data-k="pase" style="margin-top:10px">🏋️ Estoy entrenando a alguien · 1 hora de acceso</button><p class="small" style="opacity:.7;margin-top:6px">Solo una vez al día. Queda registrado.</p>'}</div></div>`;
+      ${usado ? '<p class="small" style="opacity:.7;margin-top:14px">Ya has usado hoy tu hora de emergencia.</p>' : '<button class="btn ghost full" data-act="ecoR" data-k="pase" style="margin-top:10px">🏋️ Estoy entrenando a alguien · 90 min de acceso</button><p class="small" style="opacity:.7;margin-top:6px">Solo una vez al día. Queda registrado.</p>'}</div></div>`;
   },
   async hacer(k) {
     const v = this.st(), hoy = hoyISO();
-    if (k === 'pase') { if (v.pase?.f === hoy) return toast('Ya la has usado hoy'); v.pase = { f: hoy, hasta: Date.now() + 36e5 }; (v.log ||= []).push({ f: hoy, h: new Date().toTimeString().slice(0, 5), t: 'pase' }); v.log = v.log.slice(-60); await this.guarda(v); toast('1 hora de acceso. Después vuelve el bloqueo'); setTimeout(() => render(), 36e5 + 2000); return render(); }
+    if (k === 'pase') { if (v.pase?.f === hoy) return toast('Ya la has usado hoy'); v.pase = { f: hoy, hasta: Date.now() + 90 * 60000, dur: 90 }; (v.log ||= []).push({ f: hoy, h: new Date().toTimeString().slice(0, 5), t: 'pase' }); v.log = v.log.slice(-60); await this.guarda(v); toast('90 minutos de acceso. Después vuelve el bloqueo'); setTimeout(() => render(), 90 * 60000 + 2000); return render(); }
     if (k === 'dia') return abrirSheet(`<div class="stack"><h2>Cobros y gastos de hoy</h2><p class="small muted">Solo dinero del <b>negocio</b>. Gastos: material, gimnasio, apps, gestor, publicidad… (lo personal sale de tu sueldo, no se apunta). Ingresos: solo lo que <b>no</b> sea cuota de alumno (PTIs, Basic Fit…). Las cuotas de alumnos se marcan como pagadas en <b>Cobros</b> y ya cuentan solas: no las apuntes aquí o saldrían dobles.</p>
       <div class="row" style="gap:8px"><button class="btn ghost grow" data-act="ecoMov" data-t="gasto">＋ Gasto</button><button class="btn ghost grow" data-act="ecoMov" data-t="ingreso">＋ Ingreso</button></div>
       <button class="btn full" data-act="ecoOk" data-k="dia">✓ Todo apuntado</button><button class="btn ghost full" data-act="ecoOk" data-k="dia">Nada que apuntar hoy</button></div>`);
@@ -10391,7 +10392,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v582';
+const APP_VER = 'v583';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
