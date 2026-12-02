@@ -25,7 +25,8 @@ const Oposicion = (() => {
   function leer(k, v) {
     const s = String(v ?? '').trim().replace(/[´’']+/g, ':').replace(/["”]+/g, '').replace(/\s*(seg|s|min|reps?|dominadas?)\.?$/i, '').trim(); if (!s) return null;
     const mm = s.match(/^(\d+)\s*[:.]\s*(\d{1,2})(?:[.,](\d+))?$/);
-    if (k === 'm1000') { if (mm) return +mm[1] * 60 + +mm[2]; const n = numero(s); return n == null ? null : n < 15 ? Math.round(n * 60) : n; }
+    /* 1000 m: «4:17», «4.17», «4,17» o «4 17» = 4 min 17 s (la coma del teclado numérico también vale) */
+    if (k === 'm1000') { const mc = s.match(/^(\d+)\s*[:.,\s]\s*(\d{1,2})$/); if (mc && +mc[2] < 60) return +mc[1] * 60 + +mc[2]; if (mm) return +mm[1] * 60 + +mm[2]; const n = numero(s); return n == null ? null : n < 15 ? Math.round(n * 60) : n; }
     if (k === 'barra' && mm && s.includes(':')) return +mm[1] * 60 + +mm[2];
     const n = numero(s.replace(/[^\d.,-]/g, '')); return n == null ? null : n;
   }
@@ -111,7 +112,7 @@ const Oposicion = (() => {
     const ph = { m1000: 'Ej. 4:17', agil: 'Ej. 11,2', barra: sx === 'hombre' ? 'Ej. 9' : 'Ej. 63' };
     abrirSheet(`<form class="stack" id="f-opsim"><h2>Apuntar simulacro</h2><p class="small muted" style="margin-top:-8px">Rellena las pruebas que hayas hecho; la nota oficial se calcula sola.</p>
       <label class="f">Fecha<input type="date" id="op-f" value="${hoyISO()}" required></label>
-      ${P.map(([k, t, ic]) => `<label class="f">${ic} ${esc(t)} <span class="muted">(${k === 'm1000' ? 'min:seg' : k === 'agil' ? 'segundos' : sx === 'hombre' ? 'repeticiones' : 'segundos'})</span><input type="text" inputmode="decimal" data-op="${k}" placeholder="${ph[k]}"><small class="op-prev muted" data-opn="${k}"></small></label>`).join('')}
+      ${P.map(([k, t, ic]) => `<label class="f">${ic} ${esc(t)} <span class="muted">(${k === 'm1000' ? 'min:seg' : k === 'agil' ? 'segundos' : sx === 'hombre' ? 'repeticiones' : 'segundos'})</span><input type="text" inputmode="${k === 'm1000' ? 'text' : 'decimal'}" data-op="${k}" placeholder="${ph[k]}"><small class="op-prev muted" data-opn="${k}"></small></label>`).join('')}
       <label class="f">Notas <span class="muted">(opcional)</span><textarea id="op-n" rows="2" placeholder="Pista, sensaciones, condiciones…"></textarea></label>
       <p class="err" id="op-err"></p><button class="btn full" id="op-b">Guardar</button></form>`);
     const F = $('#f-opsim');
@@ -140,7 +141,7 @@ const Oposicion = (() => {
       <label class="f">Oposición<select id="opc-t">${Object.entries(OPOS).map(([k, t]) => `<option value="${k}" ${s.oposicion === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="f">Fecha del examen<input type="date" id="opc-f" value="${esc(s.oposicion_fecha || '')}"></label>
       <span class="small"><b>Marca objetivo de cada prueba</b> <span class="muted">(la nota se calcula sola)</span></span>
-      ${P.map(([k, t]) => `<label class="f">${esc(t)}<input type="text" inputmode="decimal" data-opo="${k}" value="${esc(o[k] || '')}" placeholder="${k === 'm1000' ? 'Ej. 4:00' : k === 'agil' ? 'Ej. 10,8' : sx === 'hombre' ? 'Ej. 12' : 'Ej. 70'}"><small class="muted" data-opon="${k}"></small></label>`).join('')}
+      ${P.map(([k, t]) => `<label class="f">${esc(t)}<input type="text" inputmode="${k === 'm1000' ? 'text' : 'decimal'}" data-opo="${k}" value="${esc(o[k] || '')}" placeholder="${k === 'm1000' ? 'Ej. 4:00' : k === 'agil' ? 'Ej. 10,8' : sx === 'hombre' ? 'Ej. 12' : 'Ej. 70'}"><small class="muted" data-opon="${k}"></small></label>`).join('')}
       <p class="err" id="opc-err"></p><button class="btn full">Guardar</button></form>`);
     const F = $('#f-opc'), pinta = () => P.forEach(([k]) => { const x = leer(k, F.querySelector(`[data-opo="${k}"]`).value); F.querySelector(`[data-opon="${k}"]`).textContent = x == null ? '' : `→ nota ${nota(k, x, sx)}`; });
     pinta(); F.addEventListener('input', pinta);
