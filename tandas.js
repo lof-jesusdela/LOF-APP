@@ -629,6 +629,9 @@ Tandas.ed = {
       const N = Math.min(Math.max(v.n, 2), 5), it = v.items || [];
       campos = [this.num('s', 'Series', v.s), this.num('kg', 'Peso (kg) por defecto', v.kg), this.txt('rir', 'RIR', v.rir), this.num('d', 'Descanso entre series (s)', v.d)].join('');
       extra = this.contador('n', 'Tramos de la serie', N, 2, 5) + `<div class="stack" style="gap:8px" data-rangos>${[...Array(N)].map((_, k) => this.filaMixto(k, it[k] || {})).join('')}</div><span class="small muted">Cada tramo usa su método y sigue al anterior sin parar (salvo la pausa propia del método). El rango o ajuste es opcional.</span>`;
+    } else if (M.tiempo) {
+      campos = [this.num('s', 'Series', v.s), this.num('r', 'Tiempo de cada serie (s)', /^\d+$/.test(String(v.r || '')) && +v.r >= 15 ? v.r : 40), this.num('kg', 'Peso (kg)', v.kg), this.num('d', 'Descanso entre series (s)', v.d)].join('');
+      extra = '<span class="small muted">Sin repeticiones objetivo: en cada serie el alumno trabaja ese tiempo, con cuenta atrás, y apunta las reps que ha sacado.</span>';
     } else if (M.iso) {
       campos = [this.num('s', 'Series', v.s), this.num('r', 'Segundos que debe aguantar', v.r), this.num('kg', 'Peso (kg, si lleva carga)', v.kg), this.txt('pos', 'Posición a mantener', v.pos, 'Ej.: rodillas a 90º, codo flexionado a 90º, a mitad de recorrido'), this.num('d', 'Descanso entre series (s)', v.d)].join('');
     } else {
