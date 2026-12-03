@@ -28,13 +28,16 @@ const Tandas = {
     'Isométrico': { tipo: 'simple', iso: true, info: 'Isométrico: sostén la carga, sin moverte, en la posición indicada durante el tiempo marcado. Aquí no cuentas repeticiones, sino segundos.' }
   },
   /* Métodos que crea el coach desde la biblioteca: se comportan como uno de estos 4 modelos */
-  BASES: { tandas: 'Tandas con pausa entre ellas (como rest-pause o cluster)', lados: 'Un lado y luego el otro (como unilateral)', drop: 'Bajando el peso sin descanso (como dropset)', iso: 'Sostener en una posición, por tiempo (como isométrico)' },
+  BASES: { tandas: 'Tandas con pausa entre ellas (como rest-pause o cluster)', lados: 'Un lado y luego el otro (como unilateral)', drop: 'Bajando el peso sin descanso (como dropset)', iso: 'Sostener en una posición, por tiempo (como isométrico)', tiempo: 'Máximas repeticiones en un tiempo (se marca el tiempo, no las reps)' },
+  /* Método «por tiempo»: se pauta en segundos y el alumno apunta las reps que ha sacado */
+  esTiempo(n) { return !!(n && (this.MET[n]?.tiempo || /tiempo de ejecuci|amrap/i.test(n))); },
   dinamicos(filas) {
     this._fijos ||= new Set(Object.keys(this.MET)); (this._propios || []).forEach(n => delete this.MET[n]); this._propios = [];
-    (filas || []).forEach(f => {
+    (filas || []).forEach(f0 => { let f = f0;
+      if (!f.base && /tiempo de ejecuci/i.test(f.nombre || '')) f = { ...f, base: 'tiempo' };
       if (!f.base || this._fijos.has(f.nombre) || !this.BASES[f.base]) return;
       const info = (f.explicacion || '').trim() || `${f.nombre}: sigue las indicaciones de tu entrenador.`, p = +f.pausa > 0 ? +f.pausa : 20;
-      this.MET[f.nombre] = f.base === 'tandas' ? { tipo: 'pausa', pausa: p, info } : f.base === 'lados' ? { tipo: 'uni', info } : f.base === 'drop' ? { tipo: 'drop', info } : { tipo: 'simple', iso: true, info };
+      this.MET[f.nombre] = f.base === 'tandas' ? { tipo: 'pausa', pausa: p, info } : f.base === 'lados' ? { tipo: 'uni', info } : f.base === 'drop' ? { tipo: 'drop', info } : f.base === 'tiempo' ? { tipo: 'simple', tiempo: true, info } : { tipo: 'simple', iso: true, info };
       this._propios.push(f.nombre);
     });
   },

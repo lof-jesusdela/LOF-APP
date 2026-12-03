@@ -1604,7 +1604,8 @@ function vEjercicio(e, i, ro) {
         if (plan) return nc + `<span class="cas">${sp ? '—' : esc(kgP || '—')}</span><span class="cas">${esc(rpP || '—')}</span>` + (ult ? '<span></span>' : pausa);
         return nc
           + (sp ? `<span class="small muted" data-row="${r}" style="text-align:center">—</span>` : `<span class="kg-w"><input id="kg-${id}" data-row="${r}" type="text" inputmode="decimal" placeholder="${esc(kgP)}" aria-label="Kg serie ${n}${T > 1 ? ' tramo ' + (k + 1) : ''}"></span>`)
-          + (Tandas.esIso(t) ? `<span class="iso-w"><input id="rp-${id}" data-row="${r}" type="text" inputmode="numeric" placeholder="${esc(String(Tandas.segDe(t) || rpP))}" aria-label="Segundos serie ${n}${T > 1 ? ' tramo ' + (k + 1) : ''}"><button type="button" class="iso-go" data-act="isoCrono" data-in="rp-${id}" data-obj="${Tandas.segDe(t) || ''}" data-lbl="${esc(ej.nombre + ' · serie ' + n)}" data-pos="${esc(t.op?.pos || '')}" aria-label="Cronometrar">⏱</button></span>`
+          + (Tandas.esTiempo(t.op?.mt && t.op.mt !== 'Normal' ? t.op.mt : e.metodos) ? (() => { const sg = Tandas.segDe(t) || numero(String(t.r || t0.r || '').replace(/[^\d.,]/g, '')) || 40; return `<span class="iso-w"><input id="rp-${id}" data-row="${r}" type="text" inputmode="numeric" placeholder="reps" aria-label="Repeticiones que sacas en ${sg} segundos, serie ${n}"><button type="button" class="iso-go" data-act="tramo" data-d="${sg}" data-lbl="${esc(ej.nombre + ' · serie ' + n + ' · máximas reps')}" title="Cuenta atrás de ${sg} s">⏱ ${sg}s</button></span>`; })()
+            : Tandas.esIso(t) ? `<span class="iso-w"><input id="rp-${id}" data-row="${r}" type="text" inputmode="numeric" placeholder="${esc(String(Tandas.segDe(t) || rpP))}" aria-label="Segundos serie ${n}${T > 1 ? ' tramo ' + (k + 1) : ''}"><button type="button" class="iso-go" data-act="isoCrono" data-in="rp-${id}" data-obj="${Tandas.segDe(t) || ''}" data-lbl="${esc(ej.nombre + ' · serie ' + n)}" data-pos="${esc(t.op?.pos || '')}" aria-label="Cronometrar">⏱</button></span>`
             : `<input id="rp-${id}" data-row="${r}" type="text" inputmode="numeric" placeholder="${esc(rpP)}" aria-label="Repeticiones serie ${n}${T > 1 ? ' tramo ' + (k + 1) : ''}">`)
           + (ult ? `<button class="chk" id="ck-${r}" data-act="serie" data-es="${e.id}" data-n="${n}" data-t="${T}" data-sp="${sp ? 1 : 0}" data-d="${descanso}" data-lbl="${esc(ej.nombre)} · serie ${n}" aria-label="Serie ${n} hecha">${CHK}</button>` : pausa);
       }).join('');
@@ -9816,7 +9817,7 @@ function filaTramo(t, primero) {
   return `<div class="tr-row" data-tramo>
     <label>Tipo<select data-k="tipo"><option value="serie" ${t.s || primero ? 'selected' : ''}>Nuevas series</option><option value="tramo" ${!t.s && !primero ? 'selected' : ''}>↳ Tramo sin parar</option></select></label>
     <label>Nº series<input type="number" step="any" data-k="s" min="1" max="10" value="${t.s || ''}" placeholder="—"></label>
-    <label>Reps<input type="text" data-k="r" value="${esc(t.r || '')}" placeholder="8–10"></label>
+    <label><span data-rl>Reps</span><input type="text" data-k="r" value="${esc(t.r || '')}" placeholder="8–10"></label>
     <label>Peso<input type="text" data-k="kg" value="${esc(t.kg || '')}" placeholder="20 kg"></label>
     <label>Desc. (s)<input type="number" data-k="d" min="0" step="5" value="${t.d ?? ''}" placeholder="60"></label>
     <button type="button" class="mini" data-quitar aria-label="Quitar">✕</button>
@@ -9962,7 +9963,10 @@ function formEjSesion(id, bloqueId) {
   $('#es-prev').addEventListener('change', ev => { if (ev.target.id === 'es-foto' && ev.target.files[0]) { st.foto = ev.target.files[0]; pintarPrev(); } });
   $('#es-prev').addEventListener('click', ev => { if (ev.target.id === 'es-img') ev.target.classList.toggle('grande'); });
   $('#es-nfoto').addEventListener('change', ev => { st.nfoto = ev.target.files[0] || null; $('#es-nprev').innerHTML = st.nfoto ? `<img class="es-nimg" src="${esc(URL.createObjectURL(st.nfoto))}" alt="">` : ''; });
-  $('#es-add').addEventListener('click', () => { $('#es-tramos').insertAdjacentHTML('beforeend', filaTramo({ d: 0 }, false)); });
+  $('#es-add').addEventListener('click', () => { $('#es-tramos').insertAdjacentHTML('beforeend', filaTramo({ d: 0 }, false)); syncTiempo(); });
+  /* Método por tiempo: la columna Reps pasa a «Tiempo (s)» (las reps las apunta el alumno al hacerlo) */
+  const syncTiempo = () => { const n = $('#es-met')?.selectedOptions[0]?.textContent || ''; document.querySelectorAll('#es-tramos [data-tramo]').forEach(row => { const mt = row.querySelector('[data-k="mt"]')?.value || n, ti = mt !== 'Normal' && Tandas.esTiempo(mt), l = row.querySelector('[data-rl]'), i = row.querySelector('[data-k="r"]'); if (l) l.textContent = ti ? 'Tiempo (s)' : 'Reps'; if (i) i.placeholder = ti ? '40' : '8–10'; }); };
+  $('#es-met').addEventListener('change', syncTiempo); $('#es-tramos').addEventListener('change', syncTiempo); syncTiempo();
   Tandas.ed.montar($('#es-asis'), $('#es-tramos'), $('#es-met'), v => (S.editor.metodos || []).find(m => m.id === +v)?.nombre, () => rmAlumnoEj(todosEj.find(z => z.id === +sel.value)?.nombre));
   sel.addEventListener('change', () => $('#es-asis').lofRM?.(true));
   $('#es-tramos').addEventListener('change', ev => { if (ev.target.dataset.k === 'tipo') { const l = ev.target.closest('[data-tramo]').querySelector('[data-mtl]'); if (l) l.textContent = ev.target.value === 'serie' ? 'Método de estas series' : 'Método del tramo'; } });
@@ -10428,7 +10432,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v590';
+const APP_VER = 'v591';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
