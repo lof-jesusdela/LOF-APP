@@ -466,7 +466,7 @@ async function cargarAlumno(uid) {
   await Consultas.cargarAlumno(uid, S.d);
   { const r = await sb.from('programas').select('contexto_nombre,alternativo,' + SEL_PROGRAMA).eq('alumno_id', uid).eq('alternativo', true).order('id');
     S.d.alternativos = r.error ? [] : (r.data || []).map(x => { ordSemana(x.dias ||= []); x.dias.forEach(ordenarDia); return x; }); }
-  { const r = await sb.from('plan_semana').select('*').eq('alumno_id', uid).gte('semana_inicio', sumaDias(lunesDe(hoyISO()), -56)); S.d.planes = r.data || []; }  { const r = await sb.from('plan_nutri_semana').select('*').eq('alumno_id', uid).gte('semana_inicio', sumaDias(lunesDe(hoyISO()), -7)); S.d.org = r.error ? [] : (r.data || []); }  { const r = await sb.from('avisos').select('*').eq('alumno_id', uid).is('visto_at', null).order('creado_at', { ascending: false }).limit(5); S.d.avisos = r.error ? [] : (r.data || []); }
+  { const r = await sb.from('plan_semana').select('*').eq('alumno_id', uid).gte('semana_inicio', sumaDias(lunesDe(hoyISO()), -56)); S.d.planes = r.data || []; }  { const r = await sb.from('foco_registros').select('*').eq('alumno_id', uid).gte('fecha', sumaDias(hoyISO(), -35)); S.d.focoReg = r.error ? [] : (r.data || []); }  { const r = await sb.from('plan_nutri_semana').select('*').eq('alumno_id', uid).gte('semana_inicio', sumaDias(lunesDe(hoyISO()), -7)); S.d.org = r.error ? [] : (r.data || []); }  { const r = await sb.from('avisos').select('*').eq('alumno_id', uid).is('visto_at', null).order('creado_at', { ascending: false }).limit(5); S.d.avisos = r.error ? [] : (r.data || []); }
   if (uid === S.user?.id && S.d.servicio && (S.d.servicio.modulo_presencial || S.d.servicio.sesiones_incluidas)) calAuto(30);
 }
 
@@ -873,7 +873,7 @@ function vRegistroDia(s) {
     const tit = esc(fo.tipo === 'libre' ? (fo.texto || 'Tu foco') : (fo.texto || Foco.titulo(fo)));
     if (fo.tipo === 'alimentacion') { const n = comidasDia(s), c = r.ingestas == null ? null : r.ingestas >= n; fs.push(`<div class="md-fo"><span class="md-ib" style="background:#C9A227">🎯</span><b class="grow">${tit}</b>${yn('cumplePlan', '', 'Hecho', 'No', c)}</div>`); }
     /* Los focos que se cuentan solos y el de «Hecho hoy» de hoy ya están en la tarjeta «Tu foco» de arriba: aquí no se repiten (mismo dato) */
-    else if (['pasos', 'entrenos', 'sueno'].includes(fo.tipo)) { /* se cuenta solo: nada que marcar */ }
+    else if (['pasos', 'entrenos', 'sueno', 'registro'].includes(fo.tipo)) { /* se cuenta solo o se apunta en «Tu foco»: nada que marcar */ }
     else if (false) fs.push(`<div class="md-fo"><span class="md-ib" style="background:#C9A227">🎯</span><b class="grow">${tit}</b><small class="muted">se cuenta solo</small></div>`);
     else if (sel !== hoy || fo.tipo === 'foto_comida') fs.push(`<div class="md-fo"><span class="md-ib" style="background:#C9A227">🎯</span><b class="grow">${tit}</b>${yn('mdFoco', `data-f="${sel}"`, 'Hecho', 'No', r.foco_ok == null ? null : !!r.foco_ok)}</div>`);
   }
@@ -1166,7 +1166,8 @@ function lineasPend(s) {
   if (s.modulo_futbol) pendientesFutbol().forEach(x => lineas.push([x.atr ? '⚠️' : '⚽', esc(x.txt), x.atr ? 'Con estos datos Jesús ajusta tu carga. Rellénalo cuanto antes.' : esc(x.sub || 'Te toca hoy'), `data-act="wellness" data-t="${x.t}" data-f="${x.f}"`, 'Rellenar ›', !!x.atr]));
   else if (activo) {
     const r = (S.d.diario || []).find(x => x.fecha === hoy) || {}, fo = s.foco;
-    if (fo?.tipo && !['pasos', 'entrenos', 'sueno'].includes(fo.tipo) && (fo.tipo === 'alimentacion' ? r.ingestas == null : r.foco_ok == null))
+    if (fo?.tipo === 'registro' && r.foco_ok == null && !FocoReg.deDia(hoy).length) lineas.push(Object.assign(['🎯', esc(fo.texto || 'Tu registro'), 'Apunta cada momento, o marca que hoy no has tenido ninguno', 'data-act="focoRegNuevo"', 'Apuntar ›', false], { _p: 2 }));
+    else if (fo?.tipo && !['pasos', 'entrenos', 'sueno', 'registro'].includes(fo.tipo) && (fo.tipo === 'alimentacion' ? r.ingestas == null : r.foco_ok == null))
       lineas.push(Object.assign(['🎯', 'Marca tu foco de hoy', esc(fo.tipo === 'libre' ? (fo.texto || 'Tu foco') : (fo.texto || Foco.titulo(fo))), '', '', false, fo.tipo === 'alimentacion' ? yn('cumplePlan', '') : yn('mdFoco', `data-f="${hoy}"`)], { _p: 2 }));
     const hb = s.modulo_habitos ? habitoFoco(hoy) : null;
     if (false && hb && !(S.d.habReg || []).some(x => x.habito_id === hb.id && x.fecha === hoy && x.valor)) lineas.push(['🌱', 'Marca tu hábito de hoy', esc(hb.titulo), '', '', false, yn('mdHab', `data-id="${hb.id}" data-f="${hoy}"`)]);
@@ -2960,7 +2961,8 @@ async function cargarCoach() {
     { const c = S.c.metodos.find(m => m.nombre === 'Concentradas'); if (c && (!c.explicacion || /^en la misma serie, primero las repeticiones/i.test(c.explicacion))) { const ex = Tandas.MET.Concentradas.info.replace(/^[^:]+:\s*/, ''), r = await sb.from('metodos').update({ explicacion: ex }).eq('id', c.id); if (!r.error) c.explicacion = ex; } }
     Tandas.dinamicos(S.c.metodos); })(),
     (async () => { const mc = await sb.from('movilidad_catalogo').select('*').order('titulo'); S.c.movCat = mc.error ? null : (mc.data || []); })(),
-    (async () => { const t = await sb.from('tareas_coach').select('*').is('hecha_at', null); S.c.tareas = t.error ? null : (t.data || []); })()
+    (async () => { const t = await sb.from('tareas_coach').select('*').is('hecha_at', null); S.c.tareas = t.error ? null : (t.data || []); })(),
+    (async () => { const t = await sb.from('foco_registros').select('alumno_id,fecha').gte('fecha', sumaDias(hoyISO(), -35)); S.c.focoReg = t.error ? [] : (t.data || []); })()
   ]);
   S.c.facturas = fa.data || []; S.c.facturasError = !!fa.error; S.c.fiscal = Object.fromEntries((ap.data || []).map(x => [x.clave, x.valor]));
   Tarifas.cargar(S.c.fiscal.tarifas || {});  /* precios y servicios que has cambiado en Economía → Programas */
@@ -3528,7 +3530,7 @@ const Alertas = {
 /* Compromisos (lo que tienes que hacer tú): no se marcan con ✓ ni se esconden al silenciar; se resuelven al hacerlos */
 const T_COMPROMISO = ['pago', 'revision', 'devolucion', 'proxima', 'proceso'];
 /* ---------- Foco principal de la revisión: lo que acordáis priorizar con el alumno; es la alerta prioritaria y mide si lo cumple ---------- */
-const TIPOS_FOCO = [['pasos', 'Pasos diarios (media)', 'pasos al día'], ['sueno', 'Dormir (horas por noche)', 'horas'], ['entrenos', 'Entrenos por semana', 'entrenos'], ['alimentacion', 'Alimentación (% de ingestas cumplidas)', '%'], ['foto_comida', 'Foto de una comida al día', ''], ['libre', 'Otro: lo escribo yo y el alumno marca «Hecho hoy»', '']];
+const TIPOS_FOCO = [['pasos', 'Pasos diarios (media)', 'pasos al día'], ['sueno', 'Dormir (horas por noche)', 'horas'], ['entrenos', 'Entrenos por semana', 'entrenos'], ['alimentacion', 'Alimentación (% de ingestas cumplidas)', '%'], ['foto_comida', 'Foto de una comida al día', ''], ['registro', 'Registro de momentos: cada vez que le pase (hora, foto o qué pasó)', ''], ['libre', 'Otro: lo escribo yo y el alumno marca «Hecho hoy»', '']];
 /* Meta que pide cada tipo de foco (el «número»): etiqueta y ejemplo; los que no la necesitan no la muestran */
 const META_FOCO = { pasos: ['Pasos al día', '10000'], sueno: ['Horas por noche', '7'], entrenos: ['Entrenos por semana', '3'], alimentacion: ['% de ingestas cumplidas', '80'] };
 /* Estado del foco: días cumplidos en su periodo (o en los últimos 7 días si no tiene duración). src = datos (S.c del coach o S.d del alumno) */
@@ -3540,6 +3542,7 @@ function focoEstado(f, src, aid, hoyRef) {
     if (f.tipo === 'pasos') return r?.pasos != null ? r.pasos >= meta * .95 : null;
     if (f.tipo === 'entrenos') return (src?.sesiones || []).some(x => (!x.alumno_id || x.alumno_id === aid) && x.fecha === d) ? true : null;
     if (f.tipo === 'foto_comida' || f.tipo === 'libre') return r?.foco_ok ? true : r?.foco_ok === false ? false : null;
+    if (f.tipo === 'registro') return (src?.focoReg || S.c?.focoReg || []).some(x => (!x.alumno_id || x.alumno_id === aid) && x.fecha === d) || r?.foco_ok ? true : null;
     if (f.tipo === 'alimentacion') { if (r?.ingestas == null) return null; const prev = Math.max(1, r.comidas_hechas || 3); return Math.min(prev, r.ingestas) / prev * 100 >= (meta || 80) * .95; }
     if (f.tipo === 'sueno') { const w = (src?.wellness || []).find(x => (!x.alumno_id || x.alumno_id === aid) && x.tipo === 'diario' && x.fecha === d && x.datos?.dormir && x.datos?.levantar), h = w ? horasSueno(w.datos.dormir, w.datos.levantar) : null; return h == null ? null : h >= meta * .95; }
     return null; };
@@ -3554,18 +3557,19 @@ function formFoco(aid) {
   abrirSheet(`<form class="stack" id="f-foco"><h2>🎯 Foco de ${esc((a.nombre || '').split(' ')[0])}</h2><p class="small muted" style="margin-top:-6px">Lo verá arriba en su Hoy y como anillo dorado. No hace falta hacer una revisión.</p>
     <label class="f">Tipo<select id="fo-t"><option value="">Sin foco</option>${TIPOS_FOCO.map(([k, t]) => `<option value="${k}" ${f0?.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="f" id="fo-mw">Meta<input type="text" inputmode="decimal" id="fo-m" value="${esc(f0?.meta ?? '')}"></label>
-    <label class="f">Lo que verá el alumno (opcional)<input type="text" id="fo-x" value="${esc(f0?.texto || '')}" placeholder="Ej. una foto de una comida saludable cada día"></label>
+    <label class="f">Lo que verá el alumno (opcional)<input type="text" id="fo-x" value="${esc(f0?.texto || '')}" placeholder="Ej. una foto de una comida saludable cada día"></label>${FocoReg.campos(f0, 'fo')}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">Durante<select id="fo-d">${[['', 'Sin fin'], ['7', '1 semana'], ['14', '2 semanas'], ['21', '3 semanas'], ['28', '4 semanas']].map(([v, t]) => `<option value="${v}" ${String(f0?.dias || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="f">Empieza a contar el<input type="date" id="fo-i" value="${esc(f0?.desde || hoyISO())}"></label></div>
     <span class="small muted" id="fo-h"></span><p class="small" id="fo-err" style="color:var(--bad)"></p>
     <button class="btn full" type="submit">Guardar foco</button></form>`);
   const pinta = () => { const t = $('#fo-t').value, m = META_FOCO[t]; $('#fo-mw').hidden = !m; if (m) { $('#fo-mw').firstChild.textContent = m[0]; $('#fo-m').placeholder = m[1]; }
-    $('#fo-h').textContent = !t ? 'Sin foco: deja de verlo.' : t === 'libre' ? 'Marcará «Hecho hoy» cada día que lo cumpla.' : t === 'foto_comida' ? 'Se cumple solo cada día que suba la foto de una comida a su diario.' : 'Se mide solo con lo que registra.'; };
+    $('#fo-reg').hidden = t !== 'registro';
+    $('#fo-h').textContent = !t ? 'Sin foco: deja de verlo.' : t === 'registro' ? FocoReg.ayuda : t === 'libre' ? 'Marcará «Hecho hoy» cada día que lo cumpla.' : t === 'foto_comida' ? 'Se cumple solo cada día que suba la foto de una comida a su diario.' : 'Se mide solo con lo que registra.'; };
   pinta(); $('#fo-t').addEventListener('change', pinta);
   $('#f-foco').addEventListener('submit', async e => { e.preventDefault(); const t = $('#fo-t').value, conMeta = !!META_FOCO[t], mv = numero($('#fo-m').value), tx = $('#fo-x').value.trim();
     if (conMeta && !(mv > 0)) return $('#fo-err').textContent = `Pon la meta: ${META_FOCO[t][0].toLowerCase()} (por ejemplo ${META_FOCO[t][1]}).`;
-    if (t === 'libre' && !tx) return $('#fo-err').textContent = 'Escribe el foco en «Lo que verá el alumno».';
-    const nuevo = t ? { tipo: t, meta: conMeta ? mv : null, texto: tx, dias: +$('#fo-d').value || null, desde: $('#fo-i').value || hoyISO() } : null;
+    if ((t === 'libre' || t === 'registro') && !tx) return $('#fo-err').textContent = t === 'registro' ? 'Pon el nombre del registro en «Lo que verá el alumno» (ej. Momento de gula).' : 'Escribe el foco en «Lo que verá el alumno».';
+    const nuevo = t ? { tipo: t, meta: conMeta ? mv : null, texto: tx, dias: +$('#fo-d').value || null, desde: $('#fo-i').value || hoyISO(), ...(t === 'registro' ? FocoReg.leer('fo') : {}) } : null;
     try { await Foco.guardar(aid, nuevo); } catch (er) { return fallo(er, 'No se ha podido guardar el foco.'); }
     cerrarSheet(); toast(nuevo ? 'Foco guardado' : 'Foco quitado'); render();
     if (S.fcaVolver) { const v = S.fcaVolver; S.fcaVolver = null; v === 'tabla' ? FCA.tabla() : FCA.ficha(v); } });
@@ -3581,15 +3585,15 @@ async function marcarFoco(ok, fechaF) {
 /* co = { f, src, aid }: la misma tarjeta en la ficha del coach (Check-ins), sin botones */
 function vFocoHoy(s, co) {
   const f = co ? co.f : s?.foco; if (!f?.tipo) return co ? `<section class="section"><button type="button" class="card row" data-act="focoForm" data-id="${co.aid}" style="width:100%;text-align:left;gap:10px;align-items:center;border:1.5px dashed #C9A227"><span style="font-size:22px">🎯</span><span class="grow"><b>Sin foco</b><span class="small muted" style="display:block">Ponle un foco para que lo vea arriba en su Hoy</span></span><span class="btn sm gold">＋ Poner foco</span></button></section>` : ''; const e = focoEstado(f, co ? co.src : S.d, co ? co.aid : S.d.uid); if (!e || (e.acabado && hoyISO() > sumaDias(e.fin, 3))) return '';
-  const p = Math.round(e.pct * 100), r = 38, c = 2 * Math.PI * r, tit = f.tipo === 'libre' ? (f.texto || 'Tu foco') : Foco.titulo(f);
+  const p = Math.round(e.pct * 100), r = 38, c = 2 * Math.PI * r, tit = f.tipo === 'libre' || f.tipo === 'registro' ? (f.texto || 'Tu foco') : Foco.titulo(f);
   const tira = e.ult7.map(x => `<span title="${esc(fCorta(x.f))}" style="width:14px;height:14px;border-radius:4px;background:${x.ok === undefined ? 'transparent' : x.ok ? '#E3C46A' : 'rgba(255,255,255,.18)'};border:${x.ok === undefined ? '1px dashed rgba(255,255,255,.2)' : '0'}"></span>`).join('');
   const quedan = e.N ? Math.max(0, Math.round((fecha(e.fin) - fecha(hoyISO())) / 864e5)) : null;
   const sub = e.acabado ? `Foco terminado: ${e.txt} 👏` : `Llevas ${e.txt}${quedan != null ? ` · ${quedan === 0 ? 'último día' : `quedan ${quedan} día${quedan === 1 ? '' : 's'}`}` : ' · últimos 7 días'}`;
-  const btn = e.acabado || co ? '' : f.tipo === 'libre' ? `<button class="btn full foco-btn" data-act="focoHecho" data-v="${e.hoyOk ? 0 : 1}">${e.hoyOk ? 'Hecho hoy ✓' : 'Hecho hoy'}</button>`
+  const btn = e.acabado || co ? '' : f.tipo === 'registro' ? FocoReg.vAlumno(f, e) : f.tipo === 'libre' ? `<button class="btn full foco-btn" data-act="focoHecho" data-v="${e.hoyOk ? 0 : 1}">${e.hoyOk ? 'Hecho hoy ✓' : 'Hecho hoy'}</button>`
     : f.tipo === 'foto_comida' ? (e.hoyOk ? `<div class="small" style="color:#E3C46A;text-align:center">Foto de hoy subida ✓</div>` : `<button class="btn full foco-btn" data-act="nuComNueva">📸 Subir la foto de hoy</button>`) : `<div class="small" style="color:#C9D2E6;text-align:center">Se mide solo con lo que registras</div>`;
   return `<section class="section"><div class="foco-hero"><div class="row" style="align-items:center"><span class="foco-ey grow">🎯 ${co ? 'Su foco · así lo ve' : 'Tu foco'}</span>${co ? `<button type="button" class="btn sm foco-btn" data-act="focoForm" data-id="${co.aid}">✎ Cambiar</button>` : ''}</div><div class="row" style="gap:14px;align-items:center;margin-top:6px">
     <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="${r}" fill="none" stroke="#E3C46A" stroke-opacity=".2" stroke-width="11"/><circle cx="48" cy="48" r="${r}" fill="none" stroke="#E3C46A" stroke-width="11" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - e.pct)).toFixed(1)}" transform="rotate(-90 48 48)"/><text x="48" y="54" text-anchor="middle" fill="#fff" font-size="19" font-weight="700">${p}%</text></svg>
-    <div class="grow stack" style="gap:4px;min-width:0"><b style="font-size:17px;line-height:1.25">${esc(tit)}</b><span class="small" style="color:#C9D2E6">${esc(sub)}</span><div class="row" style="gap:4px;margin-top:4px">${tira}</div></div></div>${btn}</div></section>`;
+    <div class="grow stack" style="gap:4px;min-width:0"><b style="font-size:17px;line-height:1.25">${esc(tit)}</b><span class="small" style="color:#C9D2E6">${esc(sub)}</span><div class="row" style="gap:4px;margin-top:4px">${tira}</div></div></div>${btn}</div></section>${co && f.tipo === 'registro' ? FocoReg.vCoach(co.aid, f) : ''}`;
 }
 const Foco = {
   de(aid) { const sv = (S.c?.servicios || []).find(x => x.alumno_id === aid); if (sv && sv.foco !== undefined && sv.foco !== null) return sv.foco?.tipo ? sv.foco : null; try { const v = S.c?.fiscal?.['foco_' + aid]; return v ? JSON.parse(v) : null; } catch (e) { return null; } },
@@ -3597,11 +3601,11 @@ const Foco = {
   async guardar(aid, f) { const v = f ? JSON.stringify(f) : ''; S.c.fiscal ||= {}; S.c.fiscal['foco_' + aid] = v; await sb.from('ajustes_privados').upsert({ clave: 'foco_' + aid, valor: v }, { onConflict: 'clave' });
     const sv = (S.c?.servicios || []).find(x => x.alumno_id === aid); if (sv) { const { error } = await sb.from('servicios').update({ foco: f || {} }).eq('id', sv.id); if (error) { if (/foco/.test(error.message || '')) toast('El alumno no verá su foco hasta que ejecutes el Bloque 112'); } else sv.foco = f || {}; } },
   /* Un solo texto: lo que escribiste para el alumno; si no escribiste nada, el nombre del tipo con su meta */
-  titulo(f) { if (f.texto) return f.texto; const t = TIPOS_FOCO.find(x => x[0] === f.tipo); if (f.tipo === 'foto_comida') return 'Una foto de comida al día'; return f.tipo === 'libre' ? 'Foco' : `${t?.[1].replace(/ \(.*\)/, '') || 'Foco'}: ${fmtNum(f.meta, 0)} ${t?.[2] || ''}`.trim(); },
+  titulo(f) { if (f.texto) return f.texto; const t = TIPOS_FOCO.find(x => x[0] === f.tipo); if (f.tipo === 'foto_comida') return 'Una foto de comida al día'; if (f.tipo === 'registro') return 'Registro de momentos'; return f.tipo === 'libre' ? 'Foco' : `${t?.[1].replace(/ \(.*\)/, '') || 'Foco'}: ${fmtNum(f.meta, 0)} ${t?.[2] || ''}`.trim(); },
   /* Cómo va en los últimos 7 días: { pct, txt } (pct = % de la meta) o null si no se puede medir todavía */
   medir(aid, f) {
     const hoy = hoyISO(), d7 = sumaDias(hoy, -6), meta = Number(f.meta);
-    if (f.tipo === 'libre' || f.tipo === 'foto_comida' || +f.dias) { const e = focoEstado(f, S.c, aid); return e ? { pct: e.ritmo, txt: `${e.txt}${e.N ? ' de su foco' : ' en los últimos 7 días'}` } : null; }
+    if (f.tipo === 'libre' || f.tipo === 'foto_comida' || f.tipo === 'registro' || +f.dias) { const e = focoEstado(f, S.c, aid); return e ? { pct: e.ritmo, txt: `${e.txt}${e.N ? ' de su foco' : ' en los últimos 7 días'}` } : null; }
     if (!(meta > 0)) return null;
     if (f.tipo === 'pasos') { const v = (S.c.diario || []).filter(r => r.alumno_id === aid && r.fecha >= d7 && r.pasos != null).map(r => r.pasos); return v.length ? { pct: v.reduce((a, b) => a + b, 0) / v.length / meta, txt: `lleva ${fmtNum(Math.round(v.reduce((a, b) => a + b, 0) / v.length), 0)} de media los últimos 7 días` } : { pct: 0, txt: 'sin registrar pasos en 7 días' }; }
     if (f.tipo === 'sueno') { const v = (S.c.wellness || []).filter(x => x.alumno_id === aid && x.tipo === 'diario' && x.fecha >= d7 && x.datos?.dormir && x.datos?.levantar).map(x => horasSueno(x.datos.dormir, x.datos.levantar)).filter(h => h != null); return v.length ? { pct: v.reduce((a, b) => a + b, 0) / v.length / meta, txt: `duerme ${fmtNum(v.reduce((a, b) => a + b, 0) / v.length)} h de media (${v.length} noches registradas)` } : { pct: 0, txt: 'sin registrar sueño en 7 días' }; }
@@ -3611,7 +3615,7 @@ const Foco = {
   },
   /* % de cumplimiento del foco en una semana concreta (lunes L); d = semanaDatos de esa semana */
   pctSemana(aid, f, L, d) {
-    const meta = Number(f.meta); if (f.tipo === 'libre' || !(meta > 0)) return null;
+    const meta = Number(f.meta); if (f.tipo === 'libre' || f.tipo === 'registro' || !(meta > 0)) return null;
     if (f.tipo === 'pasos') return d.pasosMedia == null ? 0 : Math.min(1, d.pasosMedia / meta);
     if (f.tipo === 'entrenos') return Math.min(1, d.entrenos / meta);
     if (f.tipo === 'alimentacion') return d.nutri == null ? 0 : Math.min(1, d.nutri / meta);
@@ -4249,7 +4253,7 @@ function formRevision(n, id) {
       <div class="card stack" style="gap:8px;padding:12px"><b>🎯 Foco principal <span class="small muted" style="font-weight:400">(te avisa cada día si no lo cumple)</span></b>
         <select id="rv-ft"><option value="">Sin foco</option>${TIPOS_FOCO.map(([k, t]) => `<option value="${k}" ${foco0?.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <label class="f" id="rv-fmw">${esc(META_FOCO[foco0?.tipo]?.[0] || 'Meta')}<input type="text" inputmode="decimal" id="rv-fm" value="${esc(foco0?.meta ?? '')}" placeholder="${esc(META_FOCO[foco0?.tipo]?.[1] || '')}"></label>
-        <label class="f">Lo que verá el alumno (opcional)<input type="text" id="rv-fx" value="${esc(foco0?.texto || '')}" placeholder="Ej. una foto de una comida saludable cada día"></label>
+        <label class="f">Lo que verá el alumno (opcional)<input type="text" id="rv-fx" value="${esc(foco0?.texto || '')}" placeholder="Ej. una foto de una comida saludable cada día"></label>${FocoReg.campos(foco0, 'rv')}
         <label class="f">Durante<select id="rv-fd">${[['', 'Sin fecha de fin (últimos 7 días)'], ['7', '1 semana'], ['14', '2 semanas'], ['21', '3 semanas'], ['28', '4 semanas']].map(([v, t]) => `<option value="${v}" ${String(foco0?.dias || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="f">Empieza a contar el<input type="date" id="rv-fi" value="${esc(foco0?.desde || hoyISO())}"></label>
         <span class="small muted" id="rv-fh"></span></div>
@@ -4260,7 +4264,8 @@ function formRevision(n, id) {
     <p class="err" id="rv-err"></p>
     <div class="row" style="gap:8px"><button type="button" class="btn ghost grow" id="rv-borr">Guardar borrador</button><button class="btn grow" type="submit">Publicar al alumno</button></div></form>`);
   { const pinta = () => { const t = $('#rv-ft').value, m = META_FOCO[t]; $('#rv-fmw').hidden = !m; if (m) { $('#rv-fmw').firstChild.textContent = m[0]; $('#rv-fm').placeholder = m[1]; }
-      $('#rv-fh').textContent = !t ? '' : t === 'libre' ? 'El alumno lo verá arriba en Hoy y marcará «Hecho hoy» cada día que lo cumpla.' : t === 'foto_comida' ? 'Se cumple solo cada día que suba la foto de una comida a su diario.' : 'Se mide solo con lo que registra.'; };
+      $('#rv-reg').hidden = t !== 'registro';
+      $('#rv-fh').textContent = !t ? '' : t === 'registro' ? FocoReg.ayuda : t === 'libre' ? 'El alumno lo verá arriba en Hoy y marcará «Hecho hoy» cada día que lo cumpla.' : t === 'foto_comida' ? 'Se cumple solo cada día que suba la foto de una comida a su diario.' : 'Se mide solo con lo que registra.'; };
     pinta(); $('#rv-ft').addEventListener('change', pinta); }
   $('#rv-bor').addEventListener('click', () => {
     const nom = (a.nombre || '').split(' ')[0], m = $('#rv-m').value.trim(), c = $('#rv-c').value.trim(), p = $('#rv-p').value.trim();
@@ -4272,7 +4277,7 @@ function formRevision(n, id) {
     const ft = $('#rv-ft').value, fmv = numero($('#rv-fm').value), fx = $('#rv-fx').value.trim();
     const fdv = +$('#rv-fd').value || null, conMeta = !!META_FOCO[ft];
     if (conMeta && !(fmv > 0)) return $('#rv-err').textContent = `Pon la meta del foco: ${META_FOCO[ft][0].toLowerCase()} (por ejemplo ${META_FOCO[ft][1]}).`;
-    if (ft === 'libre' && !fx) return $('#rv-err').textContent = 'Escribe el foco en «Lo que verá el alumno».';
+    if ((ft === 'libre' || ft === 'registro') && !fx) return $('#rv-err').textContent = ft === 'registro' ? 'Pon el nombre del registro en «Lo que verá el alumno» (ej. Momento de gula).' : 'Escribe el foco en «Lo que verá el alumno».';
     if (publicar && !row.resumen) return $('#rv-err').textContent = 'Escribe la devolución para el alumno (o prepárala con el botón) antes de publicar.';
     const nota = $('#rv-n')?.value.trim();
     const q = x => id ? sb.from('revisiones').update(x).eq('id', id).select().single() : sb.from('revisiones').insert(x).select().single();
@@ -4283,7 +4288,7 @@ function formRevision(n, id) {
       if (!res.error) toast('Guardada sin los campos nuevos: ejecuta el Bloque 92');
     }
     if (res.error) return fallo(res.error, /revisiones/.test(res.error.message || '') ? 'Falta ejecutar el Bloque 22 en Supabase.' : undefined);
-    try { const nuevoF = ft ? { tipo: ft, meta: conMeta ? fmv : null, texto: fx, dias: fdv, desde: $('#rv-fi')?.value || (foco0 && foco0.tipo === ft && foco0.meta === (conMeta ? fmv : null) && (foco0.dias || null) === fdv ? foco0.desde : hoyISO()) } : null;
+    try { const nuevoF = ft ? { tipo: ft, meta: conMeta ? fmv : null, texto: fx, dias: fdv, desde: $('#rv-fi')?.value || (foco0 && foco0.tipo === ft && foco0.meta === (conMeta ? fmv : null) && (foco0.dias || null) === fdv ? foco0.desde : hoyISO()), ...(ft === 'registro' ? FocoReg.leer('rv') : {}) } : null;
       if (JSON.stringify(nuevoF) !== JSON.stringify(foco0 || null)) await Foco.guardar(f.id, nuevoF); } catch (err) { console.warn(err); toast('Revisión guardada, pero no he podido guardar el foco'); }
     if (nota) await sb.from('notas_coach').insert({ alumno_id: f.id, texto: `Revisión mensual${row.control_n ? ' ' + row.control_n : ''}: ${nota}` });
     if (publicar && nuevos.proxima && sigC && nuevos.proxima !== sigC.fecha) await sb.from('agenda').insert({ fecha: nuevos.proxima, origen: `rev:${f.id}:${sigC.n}`, titulo: `Revisión mensual · ${a.nombre}: Revisión mensual ${sigC.n}`, minutos: 20, estado: nuevos.proxima > hoyISO() ? 'programada' : 'pendiente', alumno_id: f.id }).then(() => Negocio.cargar());
@@ -10462,7 +10467,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v595';
+const APP_VER = 'v596';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10727,6 +10732,8 @@ document.addEventListener('click', async e => {
     case 'fTab': { const t0 = b.dataset.t, t = ['plan', 'pagos'].includes(t0) ? 'inicio' : t0; if (t !== t0) S.fBan = t0 === 'pagos' ? 'pagos' : 'plan'; (S.fTab ||= {})[S.ficha.id] = t; } render(); document.querySelector('.ft-tabs')?.scrollIntoView({ block: 'nearest' }); break;
     case 'abrirReporte': await abrirReporte(b.dataset.id || null); break;
     case 'focoForm': formFoco(b.dataset.id); break;
+    case 'focoRegNuevo': FocoReg.formNuevo(); break;
+    case 'focoRegVer': FocoReg.ver(b.dataset.id); break;
     case 'focoHecho': { b.disabled = true; if (await marcarFoco(b.dataset.v === '1')) { toast(b.dataset.v === '1' ? '¡Hecho! Un día más 💪' : 'Desmarcado'); } render(); break; }
     case 'fSemAl': { const act = lunesDe(hoyISO()), id = S.ficha?.id; if (!id) break; const m = (S.fSem ||= {}); m[id] = sumaDias(m[id] || act, +b.dataset.d); if (m[id] > act) m[id] = act; render(); break; }
     case 'semAl': { const act = lunesDe(hoyISO()); S.semAl = sumaDias(S.semAl || act, +b.dataset.d); if (S.semAl > act) S.semAl = act; render(); break; }
