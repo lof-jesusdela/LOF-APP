@@ -551,6 +551,9 @@ function seguro(fn) {
 const nChat = () => S.modo !== 'coach' && typeof Consultas !== 'undefined' ? Consultas.sinLeer().length : 0;
 function globoApp() { try { if (S.modo === 'coach' || S.vista || !navigator.setAppBadge) return; const n = nChat(); n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (e) { } }
 function render() {
+  const t0 = performance.now(); try { return render0(); } finally { S.tRender = Math.round(performance.now() - t0); }
+}
+function render0() {
   setTimeout(globoApp, 0);
   if (EcoR.bloqueo()) { $('#app').innerHTML = EcoR.gate(); $('#tabs').hidden = true; document.body.classList.remove('modo-coach', 'modo-alumno'); return; }
   if (EcoR.listo() && !EcoR.st().ini) EcoR.inicio();
@@ -914,7 +917,7 @@ function ponXBuscadores(root = document) {
     w.appendChild(b);
   });
 }
-new MutationObserver(() => ponXBuscadores()).observe(document.documentElement, { childList: true, subtree: true });
+new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && (n.matches?.('input[type="search"]') || n.querySelector?.('input[type="search"]'))) return ponXBuscadores(); }).observe(document.documentElement, { childList: true, subtree: true });
 /* Si toca algo tras guardar, el botón verde vuelve a azul para que no se olvide de guardar */
 const mdSucio = e => { if (!e.target.closest?.('#registro') || e.target.type === 'file') return; const b = document.getElementById('md-guardar'); if (b?.classList.contains('md-guardado')) { b.classList.remove('md-guardado'); b.textContent = 'Guardar cambios'; } };
 document.addEventListener('input', mdSucio); document.addEventListener('change', mdSucio);
@@ -2919,7 +2922,9 @@ async function enviarCheckin() {
    PANEL DEL COACH
    ===================================================================== */
 async function cargarCoach() {
-  const desde = sumaDias(hoyISO(), -56);
+  /* Rendimiento: todo lo que no depende de otra cosa se pide A LA VEZ (antes eran ~25 consultas en fila y la carga tardaba segundos) */
+  const t0 = performance.now(), desde = sumaDias(hoyISO(), -56);
+  const pFaAp = Promise.all([sb.from('facturas').select('*').order('numero', { ascending: false }), sb.from('ajustes_privados').select('*')]);
   const [per, srv, ses, chk, reg, pag, prg, ejs, rut] = await Promise.all([
     sb.from('perfiles').select('*').order('nombre'),
     sb.from('servicios').select('*').eq('activo', true),
@@ -2929,38 +2934,37 @@ async function cargarCoach() {
     sb.from('pagos').select('*').order('vence'),
     sb.from('programas').select('alumno_id,nombre,dias_semana').eq('activo', true),
     sb.from('ejercicios').select('*').order('nombre'),
-    sb.from('hoja_ruta').select('*').order('orden')
+    sb.from('hoja_ruta').select('*').order('orden'),
+    Alertas.cargar()
   ]);
-  await Alertas.cargar();
   S.c = { perfiles: per.data || [], servicios: srv.data || [], sesiones: ses.data || [], checkins: chk.data || [], diario: reg.data || [], pagos: pag.data || [], programas: prg.data || [], ejercicios: ejs.data || [] };
-  await Casos.cargarCoach();
-  { const r = await sb.from('cambios_peso').select('*').is('visto_at', null).order('created_at', { ascending: false }); S.c.cambiosPeso = r.data || []; }
-  await cargarPresCoach();
-  await Acomp.cargarCoach();
-  await Consultas.cargarCoach();
-  await Negocio.cargar();
   S.c.servicios.forEach(x => x._bloques = bloquesDe((rut.data || []).filter(r => r.alumno_id === x.alumno_id)));
-  const [fa, ap] = await Promise.all([sb.from('facturas').select('*').order('numero', { ascending: false }), sb.from('ajustes_privados').select('*')]);
-  await cargarPlantillas();
-  if (S.c.servicios.some(x => x.modulo_futbol)) await cargarFutbolCoach();
-  { const [r, tq] = await Promise.all([sb.from('revisiones').select('*').order('fecha', { ascending: false }), sb.from('temperamentos').select('*').order('fecha', { ascending: false }).order('id', { ascending: false })]);
-    S.c.revisiones = r.data || []; S.c.revisionesErr = !!r.error; S.c.temperamentos = tq.data || []; S.c.tempErr = !!tq.error; }
-  await Habitos.cargarCoach(S.c);
-  try { await Nutricion.cargarCoach(S.c); } catch (err) { S.c.creacionesNuevas = []; }
-  { const cx = await sb.from('programas').select('id,alumno_id,nombre,dias_semana,' + CTX_COLS.slice(0, -1)).gte('contexto_hasta', sumaDias(hoyISO(), -70)).order('contexto_desde');
-    S.c.contextos = cx.error ? [] : (cx.data || []).filter(esContexto); }
-  { const pc = await sb.from('programas').select('id,alumno_id,ciclo,activo'); S.c.progCiclos = pc.error ? null : (pc.data || []); }
-  { const mt = await sb.from('metodos').select('*').order('nombre'); S.c.metodos = mt.data || []; metInfo(S.c.metodos);
-    /* Métodos de la app que aún no están en tu lista (p. ej. «Series mixtas»): se crean solos para poder elegirlos en el editor */
-    let borr = []; try { borr = JSON.parse((ap.data || []).find(x => x.clave === 'metodos_borrados')?.valor || '[]'); } catch (e) { /* nada */ }
-    if (!mt.error) for (const n of ['Series mixtas', 'Concentradas']) if (!borr.includes(n) && !S.c.metodos.some(m => normaliza(m.nombre) === normaliza(n))) { const r = await sb.from('metodos').insert({ nombre: n, explicacion: Tandas.MET[n].info.replace(/^[^:]+:\s*/, '') }).select().single(); if (!r.error && r.data) S.c.metodos.push(r.data); }
+  const [[fa, ap]] = await Promise.all([
+    pFaAp,
+    Casos.cargarCoach(),
+    (async () => { const r = await sb.from('cambios_peso').select('*').is('visto_at', null).order('created_at', { ascending: false }); S.c.cambiosPeso = r.data || []; })(),
+    cargarPresCoach(), Acomp.cargarCoach(), Consultas.cargarCoach(), Negocio.cargar(), cargarPlantillas(),
+    S.c.servicios.some(x => x.modulo_futbol) ? cargarFutbolCoach() : null,
+    (async () => { const [r, tq] = await Promise.all([sb.from('revisiones').select('*').order('fecha', { ascending: false }), sb.from('temperamentos').select('*').order('fecha', { ascending: false }).order('id', { ascending: false })]);
+      S.c.revisiones = r.data || []; S.c.revisionesErr = !!r.error; S.c.temperamentos = tq.data || []; S.c.tempErr = !!tq.error; })(),
+    Habitos.cargarCoach(S.c),
+    (async () => { try { await Nutricion.cargarCoach(S.c); } catch (err) { S.c.creacionesNuevas = []; } })(),
+    (async () => { const cx = await sb.from('programas').select('id,alumno_id,nombre,dias_semana,' + CTX_COLS.slice(0, -1)).gte('contexto_hasta', sumaDias(hoyISO(), -70)).order('contexto_desde');
+      S.c.contextos = cx.error ? [] : (cx.data || []).filter(esContexto); })(),
+    (async () => { const pc = await sb.from('programas').select('id,alumno_id,ciclo,activo'); S.c.progCiclos = pc.error ? null : (pc.data || []); })(),
+    (async () => { const [mt, [, ap2]] = await Promise.all([sb.from('metodos').select('*').order('nombre'), pFaAp]); S.c.metodos = mt.data || []; metInfo(S.c.metodos);
+      /* Métodos de la app que aún no están en tu lista (p. ej. «Series mixtas»): se crean solos para poder elegirlos en el editor */
+      let borr = []; try { borr = JSON.parse((ap2.data || []).find(x => x.clave === 'metodos_borrados')?.valor || '[]'); } catch (e) { /* nada */ }
+      if (!mt.error) for (const n of ['Series mixtas', 'Concentradas']) if (!borr.includes(n) && !S.c.metodos.some(m => normaliza(m.nombre) === normaliza(n))) { const r = await sb.from('metodos').insert({ nombre: n, explicacion: Tandas.MET[n].info.replace(/^[^:]+:\s*/, '') }).select().single(); if (!r.error && r.data) S.c.metodos.push(r.data); }
     /* Concentradas: si quedó con la explicación corta de la primera versión, se pone la completa */
     { const c = S.c.metodos.find(m => m.nombre === 'Concentradas'); if (c && (!c.explicacion || /^en la misma serie, primero las repeticiones/i.test(c.explicacion))) { const ex = Tandas.MET.Concentradas.info.replace(/^[^:]+:\s*/, ''), r = await sb.from('metodos').update({ explicacion: ex }).eq('id', c.id); if (!r.error) c.explicacion = ex; } }
-    Tandas.dinamicos(S.c.metodos); }
-  { const mc = await sb.from('movilidad_catalogo').select('*').order('titulo'); S.c.movCat = mc.error ? null : (mc.data || []); }
-  { const t = await sb.from('tareas_coach').select('*').is('hecha_at', null); S.c.tareas = t.error ? null : (t.data || []); }
+    Tandas.dinamicos(S.c.metodos); })(),
+    (async () => { const mc = await sb.from('movilidad_catalogo').select('*').order('titulo'); S.c.movCat = mc.error ? null : (mc.data || []); })(),
+    (async () => { const t = await sb.from('tareas_coach').select('*').is('hecha_at', null); S.c.tareas = t.error ? null : (t.data || []); })()
+  ]);
   S.c.facturas = fa.data || []; S.c.facturasError = !!fa.error; S.c.fiscal = Object.fromEntries((ap.data || []).map(x => [x.clave, x.valor]));
   Tarifas.cargar(S.c.fiscal.tarifas || {});  /* precios y servicios que has cambiado en Economía → Programas */
+  S.tCarga = Math.round(performance.now() - t0);
   calAuto(20); setTimeout(() => archivarBonosCerrados().catch(e => console.warn(e)), 1500);
   Compromisos.invalidar(); Compromisos.sincronizar().catch(e => console.warn('Compromisos', e));
 }
@@ -3735,7 +3739,15 @@ const Radar = {
 };
 /* La adherencia (entrenos, pasos, alimentación…) NO avisa sola: el único indicador es el foco principal que fijas en la revisión */
 const SOLO_FOCO = true;
+/* Rendimiento: dentro de un mismo pintado el estado de cada alumno se calcula UNA vez (se olvida en cuanto termina la tarea) */
+let _estMemo = null;
 function estadoAlumno(a) {
+  if (!a?.id) return estadoAlumno0(a);
+  if (!_estMemo) { _estMemo = new Map(); queueMicrotask(() => { _estMemo = null; }); }
+  if (!_estMemo.has(a.id)) _estMemo.set(a.id, estadoAlumno0(a));
+  return _estMemo.get(a.id);
+}
+function estadoAlumno0(a) {
   const c = S.c, hoy = hoyISO(), lunes = lunesDe(hoy), dow = (fecha(hoy).getDay() + 6) % 7; // 0 = lunes … 6 = domingo
   const srv = c.servicios.find(x => x.alumno_id === a.id), dpwBase = (c.programas.find(p => p.alumno_id === a.id) || {}).dias_semana || 0, obj = objPasos(srv);
   const dpwPre = dpwEn(a.id, sumaDias(lunes, -7), dpwBase), dpw = dpwEn(a.id, lunes, dpwBase), dpw4 = [0, 1, 2, 3].reduce((t, k) => t + dpwEn(a.id, sumaDias(lunes, -7 * k), dpwBase), 0);
@@ -10450,7 +10462,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v593';
+const APP_VER = 'v594';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10460,6 +10472,7 @@ function vCuenta() {
     <button class="btn ghost full" data-act="salir">Cerrar sesión</button>
     <button class="btn ghost full" data-act="actualizarApp">🔄 Buscar actualización</button>
     <p class="small muted" style="text-align:center;margin:0">Versión de la app: <b>${APP_VER}</b></p>
+    ${S.tCarga != null || S.tRender != null ? `<p class="small muted" style="text-align:center;margin:0">⏱ Carga: <b>${S.tCarga != null ? fmtNum(S.tCarga / 1000, 1) + ' s' : '—'}</b> · Pintar pantalla: <b>${S.tRender != null ? S.tRender + ' ms' : '—'}</b></p>` : ''}
     <p class="note">Para instalarla como app: en iPhone, Safari → Compartir → "Añadir a pantalla de inicio". En Android, Chrome → menú ⋮ → "Instalar aplicación".</p></div>`);
 }
 
