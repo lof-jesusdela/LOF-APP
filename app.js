@@ -5091,7 +5091,7 @@ function tdTocaHoy() {
   if (!L.length) return '';
   const nomDe = id => S.c.perfiles.find(p => p.id === id)?.nombre || 'Alumno';
   return `<section class="section"><div class="td-toca">${L.map(x => { const g = x._g?.length > 1 ? x._g : [x], m = min(x.hora), ya = m != null && m <= ahora, rev = /revisi/i.test(x.tipo || ''), val = /valora/i.test(x.tipo || '');
-    return `<div class="td-toca-it${ya ? ' ahora' : ''}"><span class="td-toca-h">${x.hora ? esc(String(x.hora).slice(0, 5)) : 'Hoy'}</span><div class="grow" style="min-width:0"><div class="small" style="color:#C9A227;font-weight:700">${ya ? 'AHORA' : 'TE TOCA'}${rev ? ' · + revisión mensual' : ''}${val ? ' · + valoración' : ''}</div><b>${g.length > 1 ? 'Grupo: ' : 'Entrenar con '}${g.map(y => esc(nomDe(y.alumno_id).split(' ')[0])).join(' + ')}</b></div>${g.map(y => `<button class="btn sm" data-act="ficha" data-id="${y.alumno_id}">${g.length > 1 ? esc(nomDe(y.alumno_id).split(' ')[0]) : 'Abrir ficha'} ›</button>`).join('')}</div>`; }).join('')}</div></section>`;
+    return `<div class="td-toca-it${ya ? ' ahora' : ''}"><span class="td-toca-h">${x.hora ? esc(String(x.hora).slice(0, 5)) : 'Hoy'}</span><div class="grow" style="min-width:0"><div class="small" style="color:#C9A227;font-weight:700">${ya ? 'AHORA' : 'TE TOCA'}${rev ? ' · + revisión mensual' : ''}${val ? ' · + valoración' : ''}</div><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${g.length > 1 ? 'Grupo: ' : 'Entrenar con '}${g.map(y => esc(nomDe(y.alumno_id).split(' ')[0])).join(' + ')}</b>${g.filter(y => !esValPres(y) || /entren/i.test(y.tipo || '')).map(y => `<button type="button" class="td-play" data-act="entrenarCita" data-id="${y.alumno_id}" data-p="${y.id}" aria-label="Entrenar ya con ${esc(nomDe(y.alumno_id).split(' ')[0])} (canjea la sesión)" title="Entrenar ya · canjea la sesión">▶${g.length > 1 ? `<span>${esc(nomDe(y.alumno_id).split(' ')[0])}</span>` : ''}</button>`).join('')}</div></div>${g.map(y => `<button class="btn sm" data-act="ficha" data-id="${y.alumno_id}">${g.length > 1 ? esc(nomDe(y.alumno_id).split(' ')[0]) : 'Abrir ficha'} ›</button>`).join('')}</div>`; }).join('')}</div></section>`;
 }
 function tdCalendario() {
   const hoy = hoyISO(), ini = S.tdIni || lunesDe(hoy), dias = [...Array(7)].map((_, i) => sumaDias(ini, i));
@@ -10462,7 +10462,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v594';
+const APP_VER = 'v595';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10768,6 +10768,8 @@ document.addEventListener('click', async e => {
     case 'escala': document.querySelectorAll(`#${b.dataset.g} button`).forEach(x => x.setAttribute('aria-pressed', x === b)); break;
     case 'editarSesion': await editarSesionCerrada(); break;
     case 'entrenarAhora': formEntrenarCon(b.dataset.id); break;
+    /* Tu día: ▶ junto a la cita → entreno directo con ese alumno; al guardar el entreno, esa cita pasa a hecha (se canjea la sesión) */
+    case 'entrenarCita': await entrenarAhora(b.dataset.id, { fecha: hoyISO(), presencial: true, presProg: +b.dataset.p || b.dataset.p }); break;
     case 'historicoPres': historicoPres(); break;
     case 'verPres': verPres(+b.dataset.id); break;
     case 'reservarPres': await reservarPres(); break;
