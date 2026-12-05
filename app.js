@@ -1863,7 +1863,7 @@ async function entrarComo(alumnoId) {
 async function salirComo() {
   if (!S.obj) return;
   if (Doble.PANEL) { stopTimer(); return Doble.terminado(S.d?.programa ? '' : 'Este alumno aún no tiene programa.'); }
-  const ficha = S.obj.ficha; stopTimer();
+  const ficha = S.obj.ficha || { id: S.obj.id }; stopTimer();   /* entrando desde Tu día (▶) o desde el aviso de cita no había ficha abierta: al salir se abre la del alumno */
   Object.assign(S, { d: S.propio.d, dia: S.propio.dia, sesion: S.propio.sesion, tab: S.propio.tab, obj: null, propio: null, verSes: null });
   await cargarCoach(); await abrirFicha(ficha.id);
 }
@@ -10491,7 +10491,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v600';
+const APP_VER = 'v601';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
