@@ -148,6 +148,7 @@ async function cargarPerfil() {
   avisoCheckin(); avisoFutbol(); avisoCuota(); refrescarPush();
   if (!window._lofVis) { window._lofVis = true; document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.modo === 'alumno') { avisoCheckin(); avisoFutbol(); avisoCuota(); } const antes = !!S.reanudar; detectarEntrenoEnCurso(); if (antes !== !!S.reanudar && $('#sheet').hidden) render(); } }); }
   if (S.modo === 'coach') await cargarCoach();
+  if (Doble.PANEL && S.modo === 'coach') return Doble.arrancarPanel();   /* mitad de la pantalla doble: directo al entreno de ese alumno */
   detectarEntrenoEnCurso();
   render();
   if (S.modo === 'alumno' && Bienvenida.reciente() && !Bienvenida.vista() && $('#sheet').hidden) Bienvenida.abrir(0);
@@ -555,7 +556,7 @@ function render() {
 }
 function render0() {
   setTimeout(globoApp, 0);
-  if (EcoR.bloqueo()) { $('#app').innerHTML = EcoR.gate(); $('#tabs').hidden = true; document.body.classList.remove('modo-coach', 'modo-alumno'); return; }
+  if (!Doble.PANEL && EcoR.bloqueo()) { $('#app').innerHTML = EcoR.gate(); $('#tabs').hidden = true; document.body.classList.remove('modo-coach', 'modo-alumno'); return; }
   if (EcoR.listo() && !EcoR.st().ini) EcoR.inicio();
   const coach = S.modo === 'coach'; if (coach && typeof Compromisos !== 'undefined') Compromisos.invalidar();
   if (!coach && !S.vista && !S.prueba && S.d?.avisos?.length) { const lun = lunesDe(hoyISO()), vistos = S.d.avisos.filter(x => x.tipo === 'semana' && (S.tab === 'entreno' || (x.semana_inicio || String(x.creado_at || '').slice(0, 10)) < lun));
@@ -1854,6 +1855,7 @@ async function entrarComo(alumnoId) {
 }
 async function salirComo() {
   if (!S.obj) return;
+  if (Doble.PANEL) { stopTimer(); return Doble.terminado(S.d?.programa ? '' : 'Este alumno aún no tiene programa.'); }
   const ficha = S.obj.ficha; stopTimer();
   Object.assign(S, { d: S.propio.d, dia: S.propio.dia, sesion: S.propio.sesion, tab: S.propio.tab, obj: null, propio: null, verSes: null });
   await cargarCoach(); await abrirFicha(ficha.id);
@@ -1865,7 +1867,7 @@ const marcarReciente = id => { try { localStorage.setItem('lof-recientes', JSON.
 const rangoReciente = () => { const r = recientes(); return id => { const i = r.indexOf(id); return i < 0 ? 1e9 : i; }; };
 /* Entrenar a dos alumnos a la vez: franja para cambiar de uno a otro con un toque, sin salir ni buscar */
 function vDuo() {
-  if (!S.obj || S.perfil?.rol !== 'coach') return '';
+  if (!S.obj || S.perfil?.rol !== 'coach' || Doble.PANEL) return '';
   const n = x => (x?.nombre || '').split(' ')[0] || 'Alumno', o = S.aparcado;
   return `<div class="duo" role="group" aria-label="Alumnos en entreno"><span class="duo-it on">● ${esc(n(S.obj))}</span>${o ? `<button type="button" class="duo-it" data-act="volverEntreno">⇄ ${esc(n(o.obj))}</button>` : `<button type="button" class="duo-it" data-act="duoElegir">＋ Otro alumno a la vez</button>`}</div>`;
 }
@@ -1878,7 +1880,11 @@ function duoElegir() {
 }
 document.addEventListener('input', e => { if (e.target.id === 'duo-q') { const q = normaliza(e.target.value); document.querySelectorAll('.duo-fila').forEach(f => { f.hidden = !!q && !f.dataset.n.includes(q); }); } });
 async function duoIr(id) {
-  cerrarSheet(); await aparcarOSalir(); await entrenarAhora(id);
+  cerrarSheet();
+  /* Pantalla doble: el entreno que llevabas pasa a una mitad (retoma series y cronómetro) y el nuevo alumno a la otra */
+  if (S.obj && !Doble.PANEL) { const a = { aid: S.obj.id, cita: S.obj.presProg }; stopTimer();
+    Object.assign(S, { d: S.propio.d, dia: S.propio.dia, sesion: S.propio.sesion, tab: S.propio.tab, obj: null, propio: null, verSes: null }); render(); Doble.abrir([a, { aid: id }]); return; }
+  await aparcarOSalir(); await entrenarAhora(id);
 }
 async function aparcarOSalir() {
   if (!S.obj) return;
@@ -1891,7 +1897,7 @@ async function aparcarOSalir() {
 /* Entreno empezado y sin terminar: sigue «latente» (barra para reanudar) aunque salgas a otra pestaña o a otra app, hasta pulsar Terminar */
 const enCurso = () => !!(S.dia && S.sesion && !S.sesion.editar && !S.sesion.finMin && (S.sesion.inicio || Object.keys(S.sesion.valores || {}).length));
 function detectarEntrenoEnCurso() {
-  S.reanudar = null; if (S.dia || S.aparcado || S.obj || !S.user) return;
+  S.reanudar = null; if (S.dia || S.aparcado || S.obj || !S.user || Doble.PANEL || Doble.activo()) return;
   const ahora = Date.now(), coach = S.perfil?.rol === 'coach', ids = new Set([S.user.id, ...(coach ? (S.c?.perfiles || []).map(p => p.id) : [])]);
   let mejor = null; const vencidos = [];
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), m = /^lof-ini-([0-9a-f-]{36})-(\d+)-(\d{4}-\d{2}-\d{2})$/.exec(k || ''); if (!m) continue;
@@ -5096,7 +5102,7 @@ function tdTocaHoy() {
   if (!L.length) return '';
   const nomDe = id => S.c.perfiles.find(p => p.id === id)?.nombre || 'Alumno';
   return `<section class="section"><div class="td-toca">${L.map(x => { const g = x._g?.length > 1 ? x._g : [x], m = min(x.hora), ya = m != null && m <= ahora, rev = /revisi/i.test(x.tipo || ''), val = /valora/i.test(x.tipo || '');
-    return `<div class="td-toca-it${ya ? ' ahora' : ''}"><span class="td-toca-h">${x.hora ? esc(String(x.hora).slice(0, 5)) : 'Hoy'}</span><div class="grow" style="min-width:0"><div class="small" style="color:#C9A227;font-weight:700">${ya ? 'AHORA' : 'TE TOCA'}${rev ? ' · + revisión mensual' : ''}${val ? ' · + valoración' : ''}</div><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${g.length > 1 ? 'Grupo: ' : 'Entrenar con '}${g.map(y => esc(nomDe(y.alumno_id).split(' ')[0])).join(' + ')}</b>${g.filter(y => !esValPres(y) || /entren/i.test(y.tipo || '')).map(y => `<button type="button" class="td-play" data-act="entrenarCita" data-id="${y.alumno_id}" data-p="${y.id}" aria-label="Entrenar ya con ${esc(nomDe(y.alumno_id).split(' ')[0])} (canjea la sesión)" title="Entrenar ya · canjea la sesión">▶${g.length > 1 ? `<span>${esc(nomDe(y.alumno_id).split(' ')[0])}</span>` : ''}</button>`).join('')}</div></div>${g.map(y => `<button class="btn sm" data-act="ficha" data-id="${y.alumno_id}">${g.length > 1 ? esc(nomDe(y.alumno_id).split(' ')[0]) : 'Abrir ficha'} ›</button>`).join('')}</div>`; }).join('')}</div></section>`;
+    return `<div class="td-toca-it${ya ? ' ahora' : ''}"><span class="td-toca-h">${x.hora ? esc(String(x.hora).slice(0, 5)) : 'Hoy'}</span><div class="grow" style="min-width:0"><div class="small" style="color:#C9A227;font-weight:700">${ya ? 'AHORA' : 'TE TOCA'}${rev ? ' · + revisión mensual' : ''}${val ? ' · + valoración' : ''}</div><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${g.length > 1 ? 'Grupo: ' : 'Entrenar con '}${g.map(y => esc(nomDe(y.alumno_id).split(' ')[0])).join(' + ')}</b>${(() => { const gg = g.filter(y => !esValPres(y) || /entren/i.test(y.tipo || '')); return gg.length > 1 ? `<button type="button" class="td-play" data-act="entrenarDoble" data-ids="${gg.slice(0, 2).map(y => y.alumno_id).join(',')}" data-ps="${gg.slice(0, 2).map(y => y.id).join(',')}" title="Pantalla doble: los dos a la vez">▶<span>Los dos</span></button>` : ''; })()}${g.filter(y => !esValPres(y) || /entren/i.test(y.tipo || '')).map(y => `<button type="button" class="td-play" data-act="entrenarCita" data-id="${y.alumno_id}" data-p="${y.id}" aria-label="Entrenar ya con ${esc(nomDe(y.alumno_id).split(' ')[0])} (canjea la sesión)" title="Entrenar ya · canjea la sesión">▶${g.length > 1 ? `<span>${esc(nomDe(y.alumno_id).split(' ')[0])}</span>` : ''}</button>`).join('')}</div></div>${g.map(y => `<button class="btn sm" data-act="ficha" data-id="${y.alumno_id}">${g.length > 1 ? esc(nomDe(y.alumno_id).split(' ')[0]) : 'Abrir ficha'} ›</button>`).join('')}</div>`; }).join('')}</div></section>`;
 }
 function tdCalendario() {
   const hoy = hoyISO(), ini = S.tdIni || lunesDe(hoy), dias = [...Array(7)].map((_, i) => sumaDias(ini, i));
@@ -10478,7 +10484,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v597';
+const APP_VER = 'v598';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10572,6 +10578,7 @@ function silencioVivo(on) {
 }
 /* Respaldo: el service worker programa el aviso por si la página se congela */
 function avisoSW(on) {
+  if (Doble.PANEL) return;   /* en la pantalla doble avisa cada mitad dentro de la app (el aviso del sistema es uno solo) */
   try { navigator.serviceWorker?.ready.then(r => r.active?.postMessage(on ? { t: 'descanso', ms: Math.max(0, T.end - Date.now()), body: T.lbl.replace(/^Descanso · /, '') || 'Fin del descanso' } : { t: 'descanso-cancelar' })); } catch (e) { }
 }
 async function startTimer(sec, lbl, sig) {
@@ -10788,6 +10795,7 @@ document.addEventListener('click', async e => {
     case 'editarSesion': await editarSesionCerrada(); break;
     case 'entrenarAhora': formEntrenarCon(b.dataset.id); break;
     /* Tu día: ▶ junto a la cita → entreno directo con ese alumno; al guardar el entreno, esa cita pasa a hecha (se canjea la sesión) */
+    case 'entrenarDoble': { const ids = b.dataset.ids.split(','), ps = (b.dataset.ps || '').split(','); Doble.abrir(ids.map((aid, i) => ({ aid, cita: ps[i] || '' }))); break; }
     case 'entrenarCita': await entrenarAhora(b.dataset.id, { fecha: hoyISO(), presencial: true, presProg: +b.dataset.p || b.dataset.p }); break;
     case 'historicoPres': historicoPres(); break;
     case 'verPres': verPres(+b.dataset.id); break;
