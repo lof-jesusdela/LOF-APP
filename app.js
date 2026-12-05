@@ -1659,13 +1659,20 @@ function vEjercicio(e, i, ro) {
     if (ag) { const u = S.agarres?.[ag[0]]; T.push(u ? foto1(u, 'Agarre') : txtT('Agarre', ag[1])); }
     else if (agTxt) T.push(txtT('Agarre', agTxt.replace(/^agarre\s*:?\s*/i, '')));
     const mt = e.material ?? ej.material, mi = e.material_img_url ?? ej.material_img_url;
+    /* «RESPALDO (6) - TOBILLO (2) - RODILLA (3)» o «Respaldo: 6 · Tobillo: 2»: varios puntos de ajuste → cada uno en su casilla, sin cortar */
+    const ajMaq = t => { const ps = String(t || '').split(/\s+[-–·|/]\s+|\s*[\n;,]\s*/).map(x => x.trim()).filter(Boolean);
+      const r = ps.map(x => { const m = /^(.{2,24}?)\s*(?:\(([^)]{1,8})\)|:\s*(\S.{0,7}))$/.exec(x); return m ? [m[1].trim(), (m[2] || m[3]).trim()] : null; });
+      return r.length >= 2 && r.every(Boolean) ? r.map(([k, v]) => [k === k.toUpperCase() ? k.charAt(0) + k.slice(1).toLowerCase() : k, v]) : null; };
+    const maq = !mi ? ajMaq(mt && !/sin material/i.test(mt) ? mt : matTxt) : null;
     if (mi) String(mi).split(';').filter(Boolean).forEach(u => T.push(foto1(u, 'Material')));
+    else if (maq) { /* va en su bloque, debajo */ }
     else if (mt && !/sin material/i.test(mt)) T.push(txtT('Material', mt));
     else if (matTxt) T.push(txtT('Material', matTxt));
+    const bloqMaq = maq ? `<div class="xt-maq"><span class="xt-ajk">Ajustes de la máquina</span><div class="xt-maq-g">${maq.map(([k, v]) => `<div class="xt-mq"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div></div>` : '';
     const chipsAj = !simple && ajP.length ? `<div class="xt-aj"><span class="xt-ajk">Ajustes</span>${ajP.map(([k, v]) => `<span class="xt-chip">${esc(k)}${v ? ` <b>${esc(v)}</b>` : ''}</span>`).join('')}</div>` : '';
     const mixtas = ms.length ? `<div class="chips ex-chips">${ms.map(x => x.mt === 'Normal' ? `<span class="pill">${sr(x)} serie${x.de === x.a ? '' : 's'}: dinámico</span>` : `<button class="pill ex-met" data-act="metodo" data-n="${esc(x.mt)}">${sr(x)} serie${x.de === x.a ? '' : 's'}: ${esc(x.mt)} ⓘ</button>`).join('')}</div>` : '';
     const descP = tandas ? '' : `<div class="chips ex-chips"><span class="pill">${desc ? 'Descanso ' + seg(desc) : 'Sin descanso'}</span></div>`;
-    return foto + `<div class="xt-g">${T.join('')}</div>` + chipsAj + mixtas + descP;
+    return foto + `<div class="xt-g">${T.join('')}</div>` + bloqMaq + chipsAj + mixtas + descP;
   };
   const notaJ = e.nota ? `<div class="small ex-nota"><b>Comentario de Jesús:</b> ${esc(e.nota)}</div>` : '';
   return `<div class="card ex ${om ? 'omitido' : ''}" id="ex-${e.id}">
@@ -10484,7 +10491,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v599';
+const APP_VER = 'v600';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
