@@ -5535,19 +5535,24 @@ async function moverSesionCal(aid, lunes, num, k) {
   if (error) return fallo(error, /asig/.test(error.message || '') ? 'Falta ejecutar el Bloque 118 en Supabase.' : undefined);
   f.planes = [data, ...(f.planes || []).filter(x => x.semana_inicio !== lunes)]; toast(`Movido al ${DSEM_L[k]}`); render();
 }
-(() => { let t = null, el = null, gh = null, x0 = 0, y0 = 0, on = false;
-  const limpiar = () => { clearTimeout(t); t = null; gh?.remove(); gh = null; document.querySelectorAll('[data-dk].cal-sobre').forEach(c => c.classList.remove('cal-sobre')); el?.classList.remove('cal-cogido'); el = null; on = false; };
-  const colEn = (x, y) => { gh && (gh.style.display = 'none'); const c = document.elementFromPoint(x, y)?.closest('[data-dk]'); gh && (gh.style.display = ''); return c; };
-  const empezar = (x, y) => { on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost'; gh.style.width = el.offsetWidth + 'px'; document.body.appendChild(gh); mover(x, y); };
-  const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 20) + 'px'; document.querySelectorAll('[data-dk].cal-sobre').forEach(c => c.classList.remove('cal-sobre')); const c = colEn(x, y); if (c && c.closest('.card') === el.closest('.card')) c.classList.add('cal-sobre'); };
-  const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), e = el; if (c && c.closest('.card') === e.closest('.card')) { const k = +c.dataset.dk, de = e.closest('[data-dk]') ? +e.closest('[data-dk]').dataset.dk : -1; if (k !== de) moverSesionCal(e.dataset.al, e.dataset.l, e.dataset.drag, k); } limpiar(); };
-  document.addEventListener('touchstart', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach') return; el = d; const p = ev.touches[0]; x0 = p.clientX; y0 = p.clientY; t = setTimeout(() => { t = null; if (el) empezar(x0, y0); }, 400); }, { passive: true });
-  document.addEventListener('touchmove', ev => { if (!el) return; const p = ev.touches[0]; if (!on) { if (Math.hypot(p.clientX - x0, p.clientY - y0) > 10) limpiar(); return; } ev.preventDefault(); mover(p.clientX, p.clientY); }, { passive: false });
-  document.addEventListener('touchend', ev => { if (!el) return; const p = ev.changedTouches[0]; soltar(p.clientX, p.clientY); }, { passive: true });
-  document.addEventListener('touchcancel', limpiar, { passive: true });
-  document.addEventListener('mousedown', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach') return; el = d; x0 = ev.clientX; y0 = ev.clientY; t = setTimeout(() => { t = null; if (el) empezar(x0, y0); }, 400); });
-  document.addEventListener('mousemove', ev => { if (!el) return; if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) limpiar(); return; } mover(ev.clientX, ev.clientY); });
-  document.addEventListener('mouseup', ev => { if (el) soltar(ev.clientX, ev.clientY); });
+(() => { let t = null, el = null, gh = null, x0 = 0, y0 = 0, on = false, info = null;
+  /* Arrastre con Pointer Events (dedo, ratón y trackpad del iPad), como la agenda: mantener ~0,35 s y arrastrar a otra columna.
+     Se guarda qué sesión es al empezar (alumno, semana, día), así sigue funcionando aunque la pantalla se repinte en medio. */
+  const limpiar = () => { clearTimeout(t); t = null; gh?.remove(); gh = null; document.querySelectorAll('[data-dk].cal-sobre').forEach(c => c.classList.remove('cal-sobre')); el?.classList.remove('cal-cogido'); el = null; on = false; info = null; };
+  const colEn = (x, y) => document.elementsFromPoint(x, y).map(n => n.closest?.('[data-dk]')).find(Boolean) || null;
+  const empezar = () => { on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost'; gh.style.width = el.offsetWidth + 'px'; document.body.appendChild(gh); mover(x0, y0); };
+  const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 20) + 'px'; document.querySelectorAll('[data-dk].cal-sobre').forEach(c => c.classList.remove('cal-sobre')); const c = colEn(x, y); if (c) c.classList.add('cal-sobre'); };
+  const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), i = info; if (c) { const k = +c.dataset.dk; if (k !== i.de) moverSesionCal(i.al, i.l, i.num, k); } limpiar(); };
+  document.addEventListener('pointerdown', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || ev.button > 0) return; limpiar();
+    el = d; x0 = ev.clientX; y0 = ev.clientY; info = { al: d.dataset.al, l: d.dataset.l, num: d.dataset.drag, de: d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1 };
+    t = setTimeout(() => { t = null; if (el) empezar(); }, ev.pointerType === 'mouse' ? 200 : 350); });
+  document.addEventListener('pointermove', ev => { if (!el) return; if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { if (ev.pointerType === 'mouse' && t) { clearTimeout(t); t = null; empezar(); } else limpiar(); } return; } ev.preventDefault(); mover(ev.clientX, ev.clientY); }, { passive: false });
+  document.addEventListener('pointerup', ev => { if (el) soltar(ev.clientX, ev.clientY); });
+  document.addEventListener('pointercancel', () => { if (!on) limpiar(); });
+  /* Con el dedo, iOS a veces corta los eventos de puntero al detectar desplazamiento: seguimos con los táctiles */
+  document.addEventListener('touchmove', ev => { if (!on) return; ev.preventDefault(); const p = ev.touches[0]; if (p) mover(p.clientX, p.clientY); }, { passive: false });
+  document.addEventListener('touchend', ev => { if (!on) return; const p = ev.changedTouches[0]; if (p) soltar(p.clientX, p.clientY); }, { passive: true });
+  document.addEventListener('selectstart', ev => { if (el) ev.preventDefault(); });
   /* Alternativa sin arrastrar (ratón del iPad, pulsación que no engancha): tocar la sesión prevista → elegir el día */
   document.addEventListener('click', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || Date.now() - (S._calArrastre || 0) < 600) return;
     const L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], de = d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1, lun = d.dataset.l, hoyK = Math.round((fecha(hoyISO()) - fecha(lun)) / 864e5);
@@ -10500,7 +10505,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v602';
+const APP_VER = 'v603';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
