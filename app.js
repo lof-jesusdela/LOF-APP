@@ -5520,7 +5520,7 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
       ${banChk(d)}<div style="text-align:center"><b class="small">${L[i]} ${+d.slice(8)}</b>${fut && M.md ? `<div class="small" style="font-weight:700;color:${M.md === 'MD' ? '#0f766e' : 'var(--muted)'}">${M.md}</div>` : ''}</div>${[...antes, ...out, ...despues].join('') || '<span class="small muted" style="text-align:center">—</span>'}</div>`; }).join('');
   const nav = k => `data-act="${alumno ? 'futSemA' : 'futSem'}" data-l="${sumaDias(lunes, k)}"`;
   return `<section class="section" style="grid-column:1/-1;column-span:all;-webkit-column-span:all"><div class="section-head"><h2>${alumno ? 'Tu semana' : 'Calendario de la semana'}</h2><span class="row" style="gap:6px">${alumno || !fut ? '' : `<button class="btn sm ghost" data-act="partido" data-al="${aid}">＋ Partido</button><button class="btn sm ghost" data-act="futEquipo" data-al="${aid}">🗓 Horario de la semana</button>`}<button class="btn sm ghost" ${nav(-7)} aria-label="Semana anterior">◀</button><button class="btn sm ghost" ${nav(7)} aria-label="Semana siguiente">▶</button></span></div>
-    <div class="card stack"><div class="small muted">Del ${esc(fCorta(lunes))} al ${esc(fCorta(sumaDias(lunes, 6)))}${lunes === lunesDe(hoy) ? ' · esta semana' : ''} · claro = previsto, fuerte = hecho${alumno ? ' · toca tu sesión para abrirla' : ''}</div>
+    <div class="card stack"><div class="small muted">Del ${esc(fCorta(lunes))} al ${esc(fCorta(sumaDias(lunes, 6)))}${lunes === lunesDe(hoy) ? ' · esta semana' : ''} · claro = previsto, fuerte = hecho${alumno ? ' · toca tu sesión para abrirla' : ' · toca una sesión prevista para cambiarla de día'}</div>
       <div style="overflow-x:auto"><div style="display:grid;grid-template-columns:repeat(7,minmax(92px,1fr));gap:6px">${col}</div></div>
       <div class="row small" style="gap:12px;flex-wrap:wrap">${fut ? '<span>⚽ Partido</span><span>🏟 Equipo</span>' : ''}<span>💪 ${alumno ? 'Tu sesión' : 'Tu sesión (online)'}</span><span>📍 ${alumno ? 'Con Jesús' : 'Sesión contigo'}</span></div></div></section>`;
 }
@@ -5540,7 +5540,7 @@ async function moverSesionCal(aid, lunes, num, k) {
   const colEn = (x, y) => { gh && (gh.style.display = 'none'); const c = document.elementFromPoint(x, y)?.closest('[data-dk]'); gh && (gh.style.display = ''); return c; };
   const empezar = (x, y) => { on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost'; gh.style.width = el.offsetWidth + 'px'; document.body.appendChild(gh); mover(x, y); };
   const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 20) + 'px'; document.querySelectorAll('[data-dk].cal-sobre').forEach(c => c.classList.remove('cal-sobre')); const c = colEn(x, y); if (c && c.closest('.card') === el.closest('.card')) c.classList.add('cal-sobre'); };
-  const soltar = (x, y) => { if (!on) return limpiar(); const c = colEn(x, y), e = el; if (c && c.closest('.card') === e.closest('.card')) { const k = +c.dataset.dk, de = e.closest('[data-dk]') ? +e.closest('[data-dk]').dataset.dk : -1; if (k !== de) moverSesionCal(e.dataset.al, e.dataset.l, e.dataset.drag, k); } limpiar(); };
+  const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), e = el; if (c && c.closest('.card') === e.closest('.card')) { const k = +c.dataset.dk, de = e.closest('[data-dk]') ? +e.closest('[data-dk]').dataset.dk : -1; if (k !== de) moverSesionCal(e.dataset.al, e.dataset.l, e.dataset.drag, k); } limpiar(); };
   document.addEventListener('touchstart', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach') return; el = d; const p = ev.touches[0]; x0 = p.clientX; y0 = p.clientY; t = setTimeout(() => { t = null; if (el) empezar(x0, y0); }, 400); }, { passive: true });
   document.addEventListener('touchmove', ev => { if (!el) return; const p = ev.touches[0]; if (!on) { if (Math.hypot(p.clientX - x0, p.clientY - y0) > 10) limpiar(); return; } ev.preventDefault(); mover(p.clientX, p.clientY); }, { passive: false });
   document.addEventListener('touchend', ev => { if (!el) return; const p = ev.changedTouches[0]; soltar(p.clientX, p.clientY); }, { passive: true });
@@ -5548,6 +5548,15 @@ async function moverSesionCal(aid, lunes, num, k) {
   document.addEventListener('mousedown', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach') return; el = d; x0 = ev.clientX; y0 = ev.clientY; t = setTimeout(() => { t = null; if (el) empezar(x0, y0); }, 400); });
   document.addEventListener('mousemove', ev => { if (!el) return; if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) limpiar(); return; } mover(ev.clientX, ev.clientY); });
   document.addEventListener('mouseup', ev => { if (el) soltar(ev.clientX, ev.clientY); });
+  /* Alternativa sin arrastrar (ratón del iPad, pulsación que no engancha): tocar la sesión prevista → elegir el día */
+  document.addEventListener('click', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || Date.now() - (S._calArrastre || 0) < 600) return;
+    const L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], de = d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1, lun = d.dataset.l, hoyK = Math.round((fecha(hoyISO()) - fecha(lun)) / 864e5);
+    const nom = d.querySelector('div')?.textContent?.trim() || 'Día ' + d.dataset.drag;
+    abrirSheet(`<div class="stack"><h2 style="margin:0">¿A qué día lo pasas?</h2><p class="small muted" style="margin:0">${esc(nom)} · solo cambia esta semana.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">${L.map((l, k) => `<button type="button" class="btn ${k === de ? '' : 'ghost'}" data-mv="${k}" ${k === de ? 'disabled' : ''}>${l}${k === hoyK ? ' · hoy' : ''}</button>`).join('')}</div>
+      <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
+    document.querySelectorAll('#sheet [data-mv], .sheet [data-mv]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); await moverSesionCal(d.dataset.al, lun, d.dataset.drag, +b.dataset.mv); }));
+  });
 })();
 function formEquipo(aid) {
   const H = horarioEq(aid), L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], { w } = futDe(aid), sw = w.filter(x => x.tipo === 'semana').sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
@@ -10491,7 +10500,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v601';
+const APP_VER = 'v602';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
