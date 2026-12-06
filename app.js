@@ -5510,7 +5510,9 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
     const dd = { datos: entDia(w, d) };
     if (dd?.datos?.eq_min) out.push(chip('#2563eb', '🏟 Equipo', `${dd.datos.eq_min} min${dd.datos.eq_rpe ? ' · RPE ' + dd.datos.eq_rpe : ''}`));
     else if (H[i] != null && !p.some(x => x.fecha === d) && !(dd && dd.datos?.eq_min === 0)) out.push(chip('#2563eb', '🏟 Equipo', esc(H[i] || 'previsto'), true));
-    ses.filter(x => x.fecha === d && !x.previa).forEach(x => sitio(dDe(x.dia_id)).push(chip('#c2410c', '💪 ' + (alumno ? 'Tu sesión' : 'LOF'), esc(nomDia(x.dia_id)) + (x.estado === 'parcial' ? ' · a medias' : ' · hecha'), false, x.dia_id)));
+    ses.filter(x => x.fecha === d && !x.previa).forEach(x => { const c = chip('#c2410c', '💪 ' + (alumno ? 'Tu sesión' : 'LOF'), esc(nomDia(x.dia_id)) + (x.estado === 'parcial' ? ' · a medias' : ' · hecha'), false, x.dia_id);
+      /* Coach: también se mueven las hechas (si el alumno la marcó en otro día por error): cambia su fecha en el historial */
+      sitio(dDe(x.dia_id)).push(!alumno && aid && x.id ? `<div class="cal-drag" data-ses="${x.id}" data-al="${aid}" data-l="${lunes}" title="Mantén pulsado y arrástrala al día en que la hizo">${c}</div>` : c); });
     if (!ses.some(x => x.fecha === d) && dd?.datos?.lof_rpe) out.push(chip('#c2410c', '💪 LOF', `RPE ${dd.datos.lof_rpe}`));
     DP.filter(x => wd(x) === i).forEach(x => { const hecho = ses.some(z => z.fecha >= lunes && z.fecha <= sumaDias(lunes, 6) && (esFut ? mismo(dDe(z.dia_id), x) : dDe(z.dia_id)?.numero === x.numero));   /* si ya lo hizo otro día de esa semana, no sale como pendiente */
       if (!hecho) { const c = chip('#c2410c', '💪 ' + (alumno ? 'Tu sesión' : 'LOF'), esc(lab(x)) + (d < hoy ? ' · no hecho' : ''), true, x.id);
@@ -5524,10 +5526,19 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
       <div style="overflow-x:auto"><div style="display:grid;grid-template-columns:repeat(7,minmax(92px,1fr));gap:6px">${col}</div></div>
       <div class="row small" style="gap:12px;flex-wrap:wrap">${fut ? '<span>⚽ Partido</span><span>🏟 Equipo</span>' : ''}<span>💪 ${alumno ? 'Tu sesión' : 'Tu sesión (online)'}</span><span>📍 ${alumno ? 'Con Jesús' : 'Sesión contigo'}</span></div></div></section>`;
 }
+/* Coach: una sesión HECHA marcada en otro día por error → cambia su fecha (no se permite a un día que aún no ha llegado) */
+async function moverHechaCal(aid, id, f) {
+  const fi = S.ficha, x = (fi?.ses || []).find(z => String(z.id) === String(id)) || (S.c?.sesiones || []).find(z => String(z.id) === String(id)); if (!x || x.fecha === f) return;
+  if (f > hoyISO()) return toast('No puedes pasar una sesión hecha a un día que aún no ha llegado');
+  if (!confirm(`¿Pasar esta sesión hecha del ${fCorta(x.fecha)} al ${fCorta(f)}? Cambia la fecha en su historial.`)) return;
+  const { error } = await sb.from('sesiones_hechas').update({ fecha: f }).eq('id', x.id); if (error) return fallo(error);
+  [fi?.ses, S.c?.sesiones, S.d?.sesiones].forEach(l => (l || []).forEach(z => { if (z.id === x.id) z.fecha = f; }));
+  toast(`Sesión hecha movida al ${DSEM_L[(fecha(f).getDay() + 6) % 7]}`); render();
+}
 /* Coach: mantener pulsada una sesión prevista del calendario y arrastrarla a otro día (solo cambia esa semana) */
 async function moverSesionCal(aid, lunes, num, k) {
   const f = S.ficha; if (!f || f.id !== aid) return;
-  const asig = {}; document.querySelectorAll(`.cal-drag[data-al="${aid}"][data-l="${lunes}"]`).forEach(el => { const col = el.closest('[data-dk]'); if (col) asig[el.dataset.drag] = +col.dataset.dk; });
+  const asig = {}; document.querySelectorAll(`.cal-drag[data-drag][data-al="${aid}"][data-l="${lunes}"]`).forEach(el => { const col = el.closest('[data-dk]'); if (col) asig[el.dataset.drag] = +col.dataset.dk; });
   asig[num] = k;
   const fin = sumaDias(lunes, 6), hechos = (f.ses || []).filter(x => x.fecha >= lunes && x.fecha <= fin && !x.previa).map(x => (fecha(x.fecha).getDay() + 6) % 7);
   const dias = [...new Set([...hechos, ...Object.values(asig)])].sort((a, b) => a - b);
@@ -5542,9 +5553,9 @@ async function moverSesionCal(aid, lunes, num, k) {
   const colEn = (x, y) => document.elementsFromPoint(x, y).map(n => n.closest?.('[data-dk]')).find(Boolean) || null;
   const empezar = () => { on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost'; gh.style.width = el.offsetWidth + 'px'; document.body.appendChild(gh); mover(x0, y0); };
   const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 20) + 'px'; document.querySelectorAll('[data-dk].cal-sobre').forEach(c => c.classList.remove('cal-sobre')); const c = colEn(x, y); if (c) c.classList.add('cal-sobre'); };
-  const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), i = info; if (c) { const k = +c.dataset.dk; if (k !== i.de) moverSesionCal(i.al, i.l, i.num, k); } limpiar(); };
+  const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), i = info; if (c) { const k = +c.dataset.dk; if (k !== i.de) { if (i.ses) moverHechaCal(i.al, i.ses, sumaDias(i.l, k)); else moverSesionCal(i.al, i.l, i.num, k); } } limpiar(); };
   document.addEventListener('pointerdown', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || ev.button > 0) return; limpiar();
-    el = d; x0 = ev.clientX; y0 = ev.clientY; info = { al: d.dataset.al, l: d.dataset.l, num: d.dataset.drag, de: d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1 };
+    el = d; x0 = ev.clientX; y0 = ev.clientY; info = { al: d.dataset.al, l: d.dataset.l, num: d.dataset.drag, ses: d.dataset.ses, de: d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1 };
     t = setTimeout(() => { t = null; if (el) empezar(); }, ev.pointerType === 'mouse' ? 200 : 350); });
   document.addEventListener('pointermove', ev => { if (!el) return; if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { if (ev.pointerType === 'mouse' && t) { clearTimeout(t); t = null; empezar(); } else limpiar(); } return; } ev.preventDefault(); mover(ev.clientX, ev.clientY); }, { passive: false });
   document.addEventListener('pointerup', ev => { if (el) soltar(ev.clientX, ev.clientY); });
@@ -5557,10 +5568,10 @@ async function moverSesionCal(aid, lunes, num, k) {
   document.addEventListener('click', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || Date.now() - (S._calArrastre || 0) < 600) return;
     const L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], de = d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1, lun = d.dataset.l, hoyK = Math.round((fecha(hoyISO()) - fecha(lun)) / 864e5);
     const nom = d.querySelector('div')?.textContent?.trim() || 'Día ' + d.dataset.drag;
-    abrirSheet(`<div class="stack"><h2 style="margin:0">¿A qué día lo pasas?</h2><p class="small muted" style="margin:0">${esc(nom)} · solo cambia esta semana.</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">${L.map((l, k) => `<button type="button" class="btn ${k === de ? '' : 'ghost'}" data-mv="${k}" ${k === de ? 'disabled' : ''}>${l}${k === hoyK ? ' · hoy' : ''}</button>`).join('')}</div>
+    abrirSheet(`<div class="stack"><h2 style="margin:0">¿A qué día lo pasas?</h2><p class="small muted" style="margin:0">${esc(nom)} · ${d.dataset.ses ? 'ya hecha: cambia su fecha en el historial.' : 'solo cambia esta semana.'}</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">${L.map((l, k) => `<button type="button" class="btn ${k === de ? '' : 'ghost'}" data-mv="${k}" ${k === de || (d.dataset.ses && k > hoyK) ? 'disabled' : ''}>${l}${k === hoyK ? ' · hoy' : ''}</button>`).join('')}</div>
       <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
-    document.querySelectorAll('#sheet [data-mv], .sheet [data-mv]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); await moverSesionCal(d.dataset.al, lun, d.dataset.drag, +b.dataset.mv); }));
+    document.querySelectorAll('#sheet [data-mv], .sheet [data-mv]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); if (d.dataset.ses) await moverHechaCal(d.dataset.al, d.dataset.ses, sumaDias(lun, +b.dataset.mv)); else await moverSesionCal(d.dataset.al, lun, d.dataset.drag, +b.dataset.mv); }));
   });
 })();
 function formEquipo(aid) {
@@ -10505,7 +10516,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v603';
+const APP_VER = 'v604';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
