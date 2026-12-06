@@ -4408,8 +4408,11 @@ function molestiasRecientes(w, dias = 4) {
    · Cierre de semana (tipo «lunes»): el día después del partido. Si esa semana no hubo partido el fin de semana, el lunes.
    · Diario: de martes a viernes (desde las 7:00), salvo día de partido o día después.
    Sábado y domingo sin partido, y el lunes tras un partido en sábado: nada. */
+/* Solo los partidos de LIGA en los que juega piden post-partido y cierre de semana (Jesús, 6 dic): copa, amistoso o «No juega»
+   (lesionado, no convocado) cuentan como semana normal → check-in diario. */
+const ptCuenta = p => compDe(p?.competicion).tipo === 'Liga' && !/no juega/i.test(p?.competicion || '');
 function chkToca(f, partidos) {
-  const hay = d => (partidos || []).some(p => p.fecha === d), dw = (fecha(f).getDay() + 6) % 7;
+  const hay = d => (partidos || []).some(p => p.fecha === d && ptCuenta(p)), dw = (fecha(f).getDay() + 6) % 7;
   if (hay(f)) return 'partido';
   if (hay(sumaDias(f, -1))) return 'lunes';
   if (dw === 0 && !hay(sumaDias(f, -2))) return 'lunes';
@@ -4422,7 +4425,7 @@ function pendientesFutbol() {
   const s = S.d?.servicio; if (!s?.modulo_futbol || S.d.futbolErr) return [];
   const w = S.d.wellness || [], hoy = hoyISO(), dow = (fecha(hoy).getDay() + 6) % 7, out = [];
   if (hoy < CORTE_CHK) return excPend(w, S.d.partidos).map(([f, t]) => { const pt = (S.d.partidos || []).find(x => x.fecha === f); return { t, f, atr: 1, exc: 1, txt: `${NOM_CHK[t]}${t === 'partido' && pt?.rival ? ' contra ' + pt.rival : ''} · ${fecha(f).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' })}`, sub: '' }; });
-  const jugados = (S.d.partidos || []).filter(p => p.fecha <= hoy && p.fecha >= sumaDias(hoy, -2) && p.fecha >= CORTE_CHK && !wDe(w, p.fecha, 'partido'));
+  const jugados = (S.d.partidos || []).filter(p => ptCuenta(p) && p.fecha <= hoy && p.fecha >= sumaDias(hoy, -2) && p.fecha >= CORTE_CHK && !wDe(w, p.fecha, 'partido'));
   jugados.forEach(p => out.push({ t: 'partido', f: p.fecha, txt: `${NOM_CHK.partido}${p.rival ? ' contra ' + p.rival : ''}`, sub: p.fecha === hoy ? 'Rellénalo al terminar: antes, durante y después.' : 'Te falta contarle a Jesús cómo fue.' }));
   if (chkToca(hoy, S.d.partidos) === 'lunes' && !wDe(w, hoy, 'lunes')) out.push({ t: 'lunes', f: hoy, txt: NOM_CHK.lunes, sub: 'Tu fatiga después del partido y tu semana con el equipo. 2 minutos.' });
   const dom = dow === 6 ? hoy : dow === 0 ? sumaDias(hoy, -1) : null;
@@ -4529,6 +4532,8 @@ function formPartido(id, alumnoId, fechaDef = null) {
     <label class="f">Rival<input type="text" id="pt-r" list="pt-rl" value="${esc(p.rival || '')}" placeholder="Ej. Rayo B" autocomplete="off"><datalist id="pt-rl">${[...new Set((S.c?.partidos || S.d?.partidos || []).map(x => x.rival).filter(Boolean))].sort().map(r => `<option value="${esc(r)}">`).join('')}</datalist></label>
     <div class="small muted" id="pt-auto" hidden></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">¿Dónde?<select id="pt-l"><option value="1" ${p.local !== false ? 'selected' : ''}>En casa</option><option value="0" ${p.local === false ? 'selected' : ''}>Fuera</option></select></label><label class="f">Tipo de partido<select id="pt-c">${['Liga', 'Copa', 'Amistoso'].map(v => `<option ${compDe(p.competicion).tipo === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+    <label class="row small" style="gap:10px;align-items:flex-start"><input type="checkbox" id="pt-nj" ${/no juega/i.test(p.competicion || '') ? 'checked' : ''} style="margin-top:3px"><span><b>No juega</b> (lesionado, no convocado…): sale en su calendario pero no se le pide check-in de partido, sino el diario.</span></label>
+    <p class="small muted" style="margin:0">Solo los partidos de <b>liga</b> piden check-in post-partido y de cierre de semana. Copa y amistoso: semana normal con check-in diario.</p>
     <label class="f" id="pt-jw">Jornada<select id="pt-j">${[...Array(34)].map((_, i) => `<option value="${i + 1}">Jornada ${i + 1}</option>`).join('')}</select></label>
     <label class="f">Lugar<input type="text" id="pt-lu" value="${esc(p.lugar || '')}" placeholder="Ej. Estadio Pradoviejo"></label>
     <label class="f">Descripción (la ve el jugador)<textarea id="pt-de" rows="2" placeholder="Ej. Partido clave: sal a activarte 45 minutos antes">${esc(p.descripcion || '')}</textarea></label>
@@ -4560,7 +4565,7 @@ function formPartido(id, alumnoId, fechaDef = null) {
   $('#f-pt').addEventListener('submit', async e => {
     e.preventDefault();
     const hP = normHora($('#pt-h').value); if (hP === undefined) return toast('Hora no válida: escríbela así, 17:00 o 9:30');
-    const row = { alumno_id: alumnoId || uidSes(), fecha: $('#pt-f').value, hora: hP, rival: $('#pt-r').value.trim() || null, local: $('#pt-l').value === '1', competicion: $('#pt-c').value === 'Liga' ? `Liga · Jornada ${$('#pt-j').value}` : $('#pt-c').value, nivel: $('#pt-n').value || null };
+    const row = { alumno_id: alumnoId || uidSes(), fecha: $('#pt-f').value, hora: hP, rival: $('#pt-r').value.trim() || null, local: $('#pt-l').value === '1', competicion: ($('#pt-c').value === 'Liga' ? `Liga · Jornada ${$('#pt-j').value}` : $('#pt-c').value) + ($('#pt-nj')?.checked ? ' · No juega' : ''), nivel: $('#pt-n').value || null };
     const lu = $('#pt-lu').value.trim(), de = $('#pt-de').value.trim(), fi = $('#pt-img')?.files[0];
     if (lu || p.lugar) row.lugar = lu || null; if (de || p.descripcion) row.descripcion = de || null;
     if (fi) { try { row.imagen_url = await subirImagenEj(fi, `partido-${Date.now()}`, 600); } catch (err) { console.error(err); return toast(motivoImg(err)); } }
@@ -10516,7 +10521,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v604';
+const APP_VER = 'v605';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}

@@ -35,7 +35,10 @@ Deno.serve(async (req) => {
   const todosFut = fut.map((p) => p.id), ids = fecha < CORTE_FUT ? [] : todosFut;
 
   /* Partidos de hoy cuya hora + 2 h ya ha pasado */
-  const { data: pts } = await admin.from("partidos").select("*").eq("fecha", fecha).in("alumno_id", ids.length ? ids : ["-"]);
+  /* Solo cuentan los partidos de LIGA en los que juega: copa, amistoso o «No juega» (lesión, no convocado) = semana normal con diario */
+  const cuenta = (p: { competicion?: string | null }) => !/copa|amist|no juega/i.test(String(p.competicion || ""));
+  const { data: pts0 } = await admin.from("partidos").select("*").eq("fecha", fecha).in("alumno_id", ids.length ? ids : ["-"]);
+  const pts = (pts0 || []).filter(cuenta);
   for (const p of pts || []) {
     const [h, m] = (p.hora ? String(p.hora) : "19:00").split(":").map(Number);   /* sin hora: a las 21:00, igual que en la app */
     if (min < h * 60 + (m || 0) + DESPUES_PARTIDO_MIN) continue;
@@ -43,7 +46,8 @@ Deno.serve(async (req) => {
   }
   /* Lunes a partir de las 8:00 */
   /* Futbolistas · cierre de semana: el día después del partido (o el lunes si no hubo partido el fin de semana) */
-  const { data: ptsR } = await admin.from("partidos").select("alumno_id,fecha").gte("fecha", dRel(-2)).lte("fecha", dRel(-1)).in("alumno_id", ids.length ? ids : ["-"]);
+  const { data: ptsR0 } = await admin.from("partidos").select("alumno_id,fecha,competicion").gte("fecha", dRel(-2)).lte("fecha", dRel(-1)).in("alumno_id", ids.length ? ids : ["-"]);
+  const ptsR = (ptsR0 || []).filter(cuenta);
   const jugo = (id: string, f: string) => (ptsR || []).some((p) => p.alumno_id === id && p.fecha === f) || (pts || []).some((p) => p.alumno_id === id && p.fecha === f);
   const tocaCierre = (id: string) => jugo(id, dRel(-1)) || (dw === 0 && !jugo(id, dRel(-2)) && !(pts || []).some((p) => p.alumno_id === id));
   if (min >= LUNES_HORA * 60) for (const id of ids) if (tocaCierre(id)) avisos.push({ clave: `lunes:${fecha}:${id}`, alumno_id: id, titulo: "📝 Check-in · cierre de semana", cuerpo: `${nombre(id) ? "Buenos días, " + nombre(id) + ". " : ""}¿Cómo estás después del partido? Cuéntamelo y pásame tu semana con el equipo.`, url: `./?w=lunes&f=${fecha}` });
