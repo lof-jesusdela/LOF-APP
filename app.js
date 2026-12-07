@@ -7094,6 +7094,7 @@ function formServicio() {
         <label class="f">Nombre de la tarifa<input type="text" id="sv-mn" placeholder="Ej. Ruta Integral 6 meses (2025)"></label>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:end"><label class="f">Precio total €<input type="text" inputmode="decimal" id="sv-mp" placeholder="0"></label><label class="f">Nº de cuotas<input type="number" step="any" id="sv-mc" min="1" max="24" value="1"></label><label class="f">Primer pago<input type="date" id="sv-m0"></label></div>
         <label class="row small" style="gap:8px"><input type="checkbox" id="sv-mg" style="width:20px;height:20px;flex:none"> <span>Crear su plan de pagos al guardar <span class="muted">(déjalo sin marcar si solo quieres asignarle la tarifa)</span></span></label>
+        ${(() => { const pend = (S.c.pagos || []).filter(x => x.alumno_id === S.ficha.id && !x.pagado_at); return pend.length ? `<label class="row small" style="gap:8px"><input type="checkbox" id="sv-sustm" checked style="width:20px;height:20px;flex:none"> <span><b>Sustituir sus ${pend.length} cuota${pend.length === 1 ? '' : 's'} pendiente${pend.length === 1 ? '' : 's'}</b> por este plan. Las pagadas se quedan.</span></label>` : ''; })()}
         <span class="small muted" id="sv-mt"></span></div>
       <div class="stack" id="sv-pago" style="gap:8px" hidden>
         <div class="chips" id="sv-forma"></div>
@@ -7103,6 +7104,7 @@ function formServicio() {
         <div style="display:grid;grid-template-columns:1fr 128px 1fr;gap:8px;align-items:end"><label class="f">Ajustar precio<input type="text" inputmode="decimal" id="sv-desc" placeholder="—"></label><label class="f"><select id="sv-desct" aria-label="Tipo de ajuste"><option value="=">Precio final €</option><option value="%">Dto. %</option><option value="€">Dto. €</option></select></label><label class="f">Primer pago<input type="date" id="sv-p0"></label></div>
         <div id="sv-cuotas" class="stack small" style="gap:2px"></div>
         <label class="row small" style="gap:8px"><input type="checkbox" id="sv-genp" style="width:20px;height:20px;flex:none"> <span>Crear su plan de pagos al guardar${(S.c.pagos || []).filter(x => x.alumno_id === S.ficha.id && !x.pagado_at).length ? ` <span class="muted">(ya tiene ${(S.c.pagos || []).filter(x => x.alumno_id === S.ficha.id && !x.pagado_at).length} cuota${(S.c.pagos || []).filter(x => x.alumno_id === S.ficha.id && !x.pagado_at).length === 1 ? '' : 's'} pendiente${(S.c.pagos || []).filter(x => x.alumno_id === S.ficha.id && !x.pagado_at).length === 1 ? '' : 's'})</span>` : ''}</span></label>
+        ${(() => { const pend = (S.c.pagos || []).filter(x => x.alumno_id === S.ficha.id && !x.pagado_at); return pend.length ? `<label class="row small sv-sust" style="gap:8px"><input type="checkbox" id="sv-sust" checked style="width:20px;height:20px;flex:none"> <span><b>Sustituir sus ${pend.length} cuota${pend.length === 1 ? '' : 's'} pendiente${pend.length === 1 ? '' : 's'}</b> (${pend.map(x => Tarifas.eur(x.importe)).join(' + ')}) por este plan. Las ya pagadas se quedan como están.</span></label>` : ''; })()}
       </div></div>
     <div class="aprox stack small" id="sv-cambio" style="gap:8px" hidden><span id="sv-cambio-t"></span>
       <label class="row" style="gap:8px"><input type="checkbox" id="sv-cmb" checked style="width:20px;height:20px;flex:none"> <span>Es un cambio de programa: guardar el anterior en su historial</span></label>
@@ -7291,6 +7293,9 @@ function formServicio() {
     if (error) return fallo(error);
     /* Futbolista: al activarle Hábitos se le pide el cuestionario de temperamento (antes no lo ve: primero check-ins, luego nutrición, luego hábitos) */
     if (row.modulo_habitos === true && !s.modulo_habitos && (row.modulo_futbol ?? s.modulo_futbol)) { const hoyT = hoyISO(), rt = await sb.from('perfiles').update({ temperamento_pedido: hoyT }).eq('id', S.ficha.id); if (!rt.error) { const pf = S.c.perfiles.find(p => p.id === S.ficha.id); if (pf) pf.temperamento_pedido = hoyT; toast('Hábitos activado: le aparecerá el cuestionario de temperamento en su Hoy'); } }
+    /* Cambio de programa: las cuotas pendientes se sustituyen por el plan nuevo; lo ya pagado no se toca */
+    if (cuotas.length && ($(mano ? '#sv-sustm' : '#sv-sust')?.checked)) { const ids = (S.c.pagos || []).filter(x => x.alumno_id === S.ficha.id && !x.pagado_at).map(x => x.id);
+      if (ids.length) { const rd = await sb.from('pagos').delete().in('id', ids).is('pagado_at', null); if (rd.error) toast('No he podido quitar las cuotas pendientes antiguas: revísalas'); else S.c.pagos = S.c.pagos.filter(x => !ids.includes(x.id)); } }
     if (cuotas.length) { let { error: ep } = await sb.from('pagos').insert(cuotas.map(c => ({ ...c, concepto: conceptoDe(S.ficha.id, c.concepto), alumno_id: pagadorDe(S.ficha.id), ...(tSel ? { tarifa: tSel.id } : {}) })));
       if (ep && /tarifa/.test(ep.message || '')) ({ error: ep } = await sb.from('pagos').insert(cuotas.map(c => ({ ...c, concepto: conceptoDe(S.ficha.id, c.concepto), alumno_id: pagadorDe(S.ficha.id) })))); toast(ep ? 'Servicio guardado, pero el plan de pagos no: ' + (ep.message || '') : `Plan de pagos creado: ${cuotas.length} cuota${cuotas.length === 1 ? '' : 's'}`); }
     /* Los entrenos del programa no se apuntan aquí: dependen de su planificación y de cada bloque */
@@ -10382,7 +10387,7 @@ function lineaPago(p) {
   const hoy = hoyISO(), st = p.pagado_at ? 'pagado' : p.vence < hoy ? 'vencido' : 'pendiente';
   const a = S.c.perfiles.find(x => x.id === p.alumno_id) || {};
   return `<div class="line" id="pago-${p.id}" ${st === 'vencido' ? 'style="border-left:5px solid var(--bad);background:color-mix(in srgb,var(--bad) 9%,transparent);padding-left:10px;border-radius:10px"' : ''}><div class="grow" data-act="editarPago" data-id="${p.id}" style="cursor:pointer"><h3>${esc(a.nombre || '')}${st === 'vencido' ? ' <span class="pill bad">PAGO PENDIENTE · VENCIDO</span>' : ''}</h3><div class="small muted">${esc(p.concepto)} · vence ${esc(fCorta(p.vence))}${p.pagado_at ? ` · pagado ${esc(fCorta(p.pagado_at))}` : ''}</div></div>
-    <div class="stack" style="gap:6px;align-items:flex-end"><b class="num" style="font-family:var(--display);font-size:20px">${fmtNum(p.importe, 2)} €</b>
+    <div class="stack" style="gap:6px;align-items:flex-end"><div class="row" style="gap:6px;align-items:center"><button class="btn sm ghost" data-act="editarPago" data-id="${p.id}" aria-label="Editar fecha, importe o pago" title="Editar fecha, importe o pago">✎</button><b class="num" style="font-family:var(--display);font-size:20px">${fmtNum(p.importe, 2)} €</b></div>
     ${st === 'pagado' ? `<div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end"><span class="pill ok">Pagado</span>${(() => { const fa = (S.c.facturas || []).find(x => x.pago_id === p.id); return fa ? `<button class="btn sm ghost" data-act="verFactura" data-id="${fa.id}">Factura ${esc(fa.numero)}</button>` : `<button class="btn sm" data-act="nuevaFactura" data-id="${p.id}">Factura</button><button class="btn sm ghost" data-act="deshacerPago" data-id="${p.id}">Deshacer pago</button>`; })()}</div>` : `<div class="row" style="gap:6px">${st === 'vencido' ? `<button class="btn sm ghost" data-act="recordar" data-id="${p.id}">Recordatorio</button>` : ''}<button class="btn sm${st === 'vencido' ? '' : ' ghost'}" data-act="pagar" data-id="${p.id}">Pagado</button></div>`}</div></div>`;
 }
 /* Economía en tres pestañas: Programas (indicadores y tarifas), Caja y gastos, Cobros */
@@ -10521,7 +10526,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v605';
+const APP_VER = 'v606';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
