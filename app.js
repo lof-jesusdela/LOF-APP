@@ -8542,16 +8542,21 @@ const hhmm = h => h ? String(h).slice(0, 5) : '';
 const fNum = iso => { const d = fecha(iso); return `${d.getDate()}/${d.getMonth() + 1}`; };
 const REGLA_24H = 'Si se avisa con menos de 24 horas de antelación y no está justificado, la sesión cuenta como hecha.';
 function datosPres(srv, lista) {
+  /* Valoraciones (Jesús, 7 dic): solo NO gastan bono si en su servicio están marcadas como incluidas (de regalo).
+     Si no están marcadas y se hacen, cuentan como una sesión más del bono. */
+  const valIncl = p => /final/i.test(p?.tipo || '') ? !!srv?.valoracion_final : !!srv?.valoracion_inicial;
+  const noCuenta = p => esCitaPres(p) || (esValPres({ tipo: sinSuf(p?.tipo) }) && valIncl(p));
+  const cuenta = p => !noCuenta(p) && (p.estado === 'dada' || p.estado === 'tarde' || (p.estado === 'programada' && yaPasoPres(p)));
   /* Las sesiones anteriores al inicio del programa actual pertenecen a un proceso anterior: no gastan su bono */
-  const ini = srv?.inicio, esAntes = p => !!(ini && !noCuentaPres(p) && p.fecha && p.fecha < ini), todas = lista, antes = todas.filter(p => esAntes(p) && cuentaPres(p)).length;
+  const ini = srv?.inicio, esAntes = p => !!(ini && !noCuenta(p) && p.fecha && p.fecha < ini), todas = lista, antes = todas.filter(p => esAntes(p) && cuenta(p)).length;
   lista = todas.filter(p => !esAntes(p));
-  const hechas = lista.filter(cuentaPres).sort(ordPres), total = srv?.sesiones_incluidas || 0;
-  const prox = lista.filter(p => !noCuentaPres(p) && p.estado === 'programada' && (!p.fecha || p.fecha >= hoyISO()) && !yaPasoPres(p)).sort(ordPres);
+  const hechas = lista.filter(cuenta).sort(ordPres), total = srv?.sesiones_incluidas || 0;
+  const prox = lista.filter(p => !noCuenta(p) && p.estado === 'programada' && (!p.fecha || p.fecha >= hoyISO()) && !yaPasoPres(p)).sort(ordPres);
   /* Sesiones hechas antes de la app (Excel, Google Calendar…): cuentan como usadas */
   const previas = Math.max(0, +srv?.sesiones_previas || 0); if (previas) hechas.unshift(...Array.from({ length: previas }, (_, i) => ({ id: null, previa: true, estado: 'dada', n: i + 1 })));
-  /* Valoraciones (no cuentan como sesión): la inicial es el lanzamiento presencial; la final compara con la inicial */
+  /* Valoraciones incluidas de regalo: van aparte (V0 / VF) y no cuentan como sesión */
   const vDe = re => { const l = todas.filter(p => esValPres(p) && re.test(p.tipo) && p.estado !== 'cancelada').sort(ordPres); return l.find(p => p.estado !== 'programada' || (p.fecha && p.fecha < hoyISO())) || l[0] || null; };
-  const val = { ini: srv?.valoracion_inicial || todas.some(p => esValPres(p) && /inicial/i.test(p.tipo)) ? { p: vDe(/inicial/i) } : null, fin: srv?.valoracion_final || todas.some(p => esValPres(p) && /final/i.test(p.tipo)) ? { p: vDe(/final/i) } : null };
+  const val = { ini: srv?.valoracion_inicial ? { p: vDe(/inicial/i) } : null, fin: srv?.valoracion_final ? { p: vDe(/final/i) } : null };
   return { total, hechas, prox, val, antes, quedan: Math.max(0, total - hechas.length - prox.length) }; // quedan = sin usar ni reservar
 }
 /* De dónde salen sus entrenamientos contigo: el programa + cada ampliación o bono con sesiones */
@@ -10586,7 +10591,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v609';
+const APP_VER = 'v610';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
