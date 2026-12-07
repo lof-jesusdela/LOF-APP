@@ -6550,7 +6550,7 @@ function vFichaSub(f, a) {
     ${vLineaTiempo(srv, 'Ciclos de entrenamiento', true, progDeCiclo(f, P))}
     <section class="section"><div class="card stack chart"><h3>Entrenamientos por semana</h3>${barrasSemanas(f.todas, l => dpwEn(f.id, l, f.prog?.dias_semana || 0))}</div></section>
     ${vRevision(f)}
-    <section class="section"><h2>Todos los entrenamientos</h2><div class="card">${f.previas ? `<div class="line"><span class="pill gold">✓ ${f.previas}</span><div class="grow small">entrenos hechos antes de la app (marcados en Plan → Editar)</div></div>` : ''}${f.ses.map(linea).join('') || (f.previas ? '' : '<div class="empty">Sin entrenamientos registrados.</div>')}</div></section>`;
+    <section class="section"><div class="section-head"><h2>Todos los entrenamientos</h2><button class="btn sm ghost" data-act="entrenoManual">＋ Apuntar entreno hecho</button></div>${(() => { const sin = sinRegistrar(f); return sin.length ? `<div class="aprox small row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><span class="grow">⚠️ Entrenaste con ${esc((S.c.perfiles.find(p => p.id === f.id)?.nombre || '').split(' ')[0])} el <b>${sin.map(p => esc(fCorta(p.fecha))).join(', ')}</b> y no está apuntado en la app.</span><button class="btn sm" data-act="entrenoManual" data-f="${sin[0].fecha}">Apuntarlo</button></div>` : ''; })()}<div class="card">${f.previas ? `<div class="line"><span class="pill gold">✓ ${f.previas}</span><div class="grow small">entrenos hechos antes de la app (marcados en Plan → Editar)</div></div>` : ''}${f.ses.map(linea).join('') || (f.previas ? '' : '<div class="empty">Sin entrenamientos registrados.</div>')}</div></section>`;
   }
   if (sub === 'temperamento') return cab('Perfil de temperamento') + Temperamento.vSub(f, a);
   if (sub === 'plan') return cab('Planificación') + vPlanificacion(f, a);
@@ -8828,6 +8828,31 @@ function formEntrenarCon(alumnoId) {
     cerrarSheet(); await entrenarAhora(alumnoId, { fecha: f, presencial: canjea, presProg: pg?.id || null });
   });
 }
+/* Citas contigo que cuentan como entreno hecho pero sin sesión registrada en la app (se entrenó sin abrirla) */
+const sinRegistrar = f => (f?.pres || []).filter(p => cuentaPres(p) && !p.sesion_id && p.fecha && !(f.ses || []).some(x => x.fecha === p.fecha)).sort(ordPres);
+/* Apuntar a mano un entreno ya hecho (sin series): cuenta en su historial y en su semana, y deja la cita de ese día como hecha */
+function formEntrenoManual(f0) {
+  const f = S.ficha; if (!f) return;
+  const dias = (f.progFull?.dias || f.prog?.dias || []).slice().sort((a, b) => (a.orden ?? a.numero ?? 0) - (b.orden ?? b.numero ?? 0)), sin = sinRegistrar(f);
+  abrirSheet(`<form class="stack" id="f-em"><h2>Apuntar entreno hecho</h2>
+    <p class="small muted" style="margin:0">Para un entreno que hicisteis sin registrarlo en la app. Se guarda sin series y cuenta en su historial.</p>
+    ${sin.length ? `<div class="chips">${sin.map(p => `<button type="button" data-em="${p.fecha}">${esc(fCorta(p.fecha))} · cita contigo</button>`).join('')}</div>` : ''}
+    <label class="f">Fecha<input type="date" id="em-f" value="${f0 || sin[0]?.fecha || hoyISO()}" max="${hoyISO()}" required></label>
+    <label class="f">Qué día del programa hizo<select id="em-d">${dias.map(d => `<option value="${d.id}">${esc(d.nombre || 'Día')}</option>`).join('') || '<option value="">Sin programa</option>'}</select></label>
+    <label class="f">Duración (min, opcional)<input type="number" id="em-m" min="10" max="240" placeholder="60"></label>
+    <button class="btn full" type="submit">Guardar entreno</button></form>`);
+  $('#f-em').addEventListener('click', e => { const b = e.target.closest('[data-em]'); if (b) { e.preventDefault(); $('#em-f').value = b.dataset.em; } });
+  $('#f-em').addEventListener('submit', async e => {
+    e.preventDefault(); const fe = $('#em-f').value, di = +$('#em-d').value || null; if (!fe) return; if (!di) return toast('Este alumno no tiene días de programa a los que asignarlo');
+    const row = { alumno_id: f.id, dia_id: di, fecha: fe, estado: 'completa', series_hechas: 0, series_total: 0 }, m = +$('#em-m').value; if (m) row.duracion_min = m;
+    let r = await sb.from('sesiones_hechas').insert(row).select('id').single();
+    if (r.error && /duracion_min/.test(r.error.message || '')) { delete row.duracion_min; r = await sb.from('sesiones_hechas').insert(row).select('id').single(); }
+    if (r.error) return fallo(r.error);
+    const cita = (f.pres || []).find(p => p.fecha === fe && !p.sesion_id && !esValPres(p) && !esCitaPres(p) && p.estado !== 'cancelada');
+    if (cita) await sb.from('presenciales').update({ estado: 'dada', sesion_id: r.data.id }).eq('id', cita.id);
+    cerrarSheet(); toast(`Entreno del ${fCorta(fe)} apuntado`); await abrirFicha(f.id);
+  });
+}
 async function registrarPresencial(sesId) {
   const o = S.obj; if (!o) return;
   try { localStorage.removeItem(`lof-pres-${o.id}-${o.fecha}`); } catch (e) { }
@@ -10561,7 +10586,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v608';
+const APP_VER = 'v609';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10909,6 +10934,7 @@ document.addEventListener('click', async e => {
     case 'isoParar': isoCerrar(true); break;
     case 'isoCerrar': isoCerrar(false); break;
     case 'terminarProc': formTerminar(); break;
+    case 'entrenoManual': formEntrenoManual(b.dataset.f || null); break;
     case 'pdfCierre': PDF.cierreBono(b.dataset.id || null, b); break;
     case 'ecoTab': S.ecoTab = b.dataset.t; try { localStorage.setItem('lof-eco-tab', S.ecoTab); } catch (e) { } render(); window.scrollTo(0, 0); break;
     case 'extEditar': formExtEditar(+b.dataset.i); break;
