@@ -3914,15 +3914,44 @@ function bonoDe(aid, srv) {
   if (!srv?.sesiones_incluidas || !S.c?.presenciales) return null;
   return datosPres(srv, S.c.presenciales.filter(p => p.alumno_id === aid));
 }
-/* Cierre del bono: un bono sin seguimiento ni alimentación que ya ha usado todas sus sesiones.
-   La app del alumno pasa a modo cierre (resumen en PDF + cómo seguir) durante DIAS_CIERRE días; después se archiva solo */
-const DIAS_CIERRE = 30;
+/* Cierre del proceso (Jesús, 7 dic): un bono que ya ha usado todas sus sesiones, o cualquier proceso que terminas a mano («🏁 Terminar proceso»).
+   Desde su último día la app del alumno pasa a modo cierre (resumen en PDF + cómo seguir) y puede entrar hasta el DOMINGO de esa semana;
+   el lunes siguiente pasa sola a antiguos alumnos y pierde el acceso. */
+const domingoDe = f => sumaDias(lunesDe(f), 6);
 function cierreBono(srv, lista) {
-  if (!srv || !esBono(srv) || conSeguimiento(srv) || srv.modulo_nutricion || srv.tarifa === 'familia') return null;
-  const d = datosPres(srv, lista || []); if (!d.total || d.hechas.length < d.total || d.prox.length) return null;
-  const fin = d.hechas.map(p => p.fecha).filter(Boolean).sort().pop() || srv.inicio || hoyISO();
-  const dias = Math.max(0, Math.round((fecha(hoyISO()) - fecha(fin)) / 864e5)), limite = sumaDias(fin, DIAS_CIERRE);
-  return { fin, dias, limite, quedan: Math.max(0, DIAS_CIERRE - dias), cerrado: dias > DIAS_CIERRE, total: d.total, hechas: d.hechas.length };
+  if (!srv) return null;
+  const bono = esBono(srv), d = bono ? datosPres(srv, lista || []) : null, hoy = hoyISO(); let fin;
+  if (srv.estado === 'terminado' && srv.estado_desde) fin = srv.estado_desde;
+  else { if (!bono || conSeguimiento(srv) || srv.modulo_nutricion || srv.tarifa === 'familia') return null;
+    if (!d.total || d.hechas.length < d.total || d.prox.length) return null;
+    fin = d.hechas.map(p => p.fecha).filter(Boolean).sort().pop() || srv.inicio || hoy; }
+  if (hoy < fin) return null;
+  const limite = domingoDe(fin), dias = Math.max(0, Math.round((fecha(hoy) - fecha(fin)) / 864e5));
+  return { fin, dias, limite, quedan: Math.max(0, Math.round((fecha(limite) - fecha(hoy)) / 864e5)), cerrado: hoy > limite, bono, total: d?.total || 0, hechas: d?.hechas.length || 0 };
+}
+/* Terminar un proceso a mano (programa o bono): elige el último día; puede entrar hasta el domingo de esa semana */
+function formTerminar() {
+  const f = S.ficha, s = f?.srv; if (!s?.id) return toast('Primero crea su servicio');
+  const pend = (S.c.pagos || []).filter(x => x.alumno_id === f.id && !x.pagado_at), ya = s.estado === 'terminado';
+  abrirSheet(`<form class="stack" id="f-term"><h2>🏁 Terminar proceso</h2>
+    <p class="small muted" style="margin:0">Desde su último día, su app le enseña su resumen en PDF y cómo seguir contigo. Puede entrar hasta el domingo de esa semana; el lunes pasa a antiguos alumnos y pierde el acceso. Tú puedes descargar su PDF siempre desde su ficha.</p>
+    <label class="f">Último día del proceso<input type="date" id="tm-f" value="${ya ? s.estado_desde : hoyISO()}"></label>
+    <div class="aprox small" id="tm-t"></div>
+    ${pend.length ? `<label class="row small" style="gap:8px;align-items:flex-start"><input type="checkbox" id="tm-p" style="width:20px;height:20px;flex:none"> <span>Borrar sus ${pend.length} cuota${pend.length === 1 ? '' : 's'} pendiente${pend.length === 1 ? '' : 's'} (${pend.map(x => Tarifas.eur(x.importe)).join(' + ')}). Si no lo marcas, se quedan para cobrarlas.</span></label>` : ''}
+    <button class="btn full" type="submit">${ya ? 'Guardar' : 'Terminar proceso'}</button>
+    ${ya ? '<button type="button" class="btn ghost full" id="tm-undo">Deshacer: sigue activo</button>' : ''}</form>`);
+  const pinta = () => { const v = $('#tm-f').value || hoyISO(); $('#tm-t').innerHTML = `Su app pasa a modo cierre el <b>${esc(fLarga(v))}</b> y puede entrar hasta el <b>${esc(fLarga(domingoDe(v)))}</b>.`; };
+  $('#tm-f').addEventListener('change', pinta); pinta();
+  const fin = async (up) => { const { error } = await sb.from('servicios').update(up).eq('id', s.id);
+    if (error) { fallo(error, /estado/.test(error.message || '') ? 'Falta ejecutar el Bloque 125 en Supabase.' : undefined); return false; }
+    Object.assign(s, up); const sv = S.c.servicios.find(x => x.id === s.id); if (sv && sv !== s) Object.assign(sv, up); return true; };
+  $('#f-term').addEventListener('submit', async e => { e.preventDefault(); const v = $('#tm-f').value || hoyISO();
+    if (!await fin({ estado: 'terminado', estado_desde: v, estado_hasta: domingoDe(v) })) return;
+    if ($('#tm-p')?.checked) { const ids = pend.map(x => x.id), r = await sb.from('pagos').delete().in('id', ids).is('pagado_at', null); if (!r.error) S.c.pagos = S.c.pagos.filter(x => !ids.includes(x.id)); }
+    cerrarSheet(); toast(`Proceso terminado · acceso hasta el ${fLarga(domingoDe(v))}`); render(); });
+  $('#tm-undo')?.addEventListener('click', async () => { if (!await fin({ estado: 'activo', estado_desde: null, estado_hasta: null })) return;
+    const pf = S.c.perfiles.find(p => p.id === f.id); if (pf && (pf.activo === false || pf.acceso_pausado)) { await sb.from('perfiles').update({ activo: true, acceso_pausado: false }).eq('id', f.id); pf.activo = true; pf.acceso_pausado = false; }
+    cerrarSheet(); toast('Sigue activo'); render(); });
 }
 const cierreAlumno = () => S.modo !== 'coach' || S.vista ? cierreBono(S.d?.servicio, S.d?.presenciales) : null;
 const cierreDe = aid => cierreBono(srvDe(aid), (S.c?.presenciales || []).filter(p => p.alumno_id === aid));
@@ -3938,11 +3967,11 @@ async function archivarBonosCerrados() {
 }
 /* Lo que ve el alumno al terminar el bono: su resumen y cómo seguir */
 function vCierreBono(c) {
-  const nom = (S.perfil.nombre || '').split(' ')[0], wa = t => esc(waJesus(`Hola Jesús, soy ${nom}. He terminado mi bono y ${t}`));
+  const nom = (S.perfil.nombre || '').split(' ')[0], wa = t => esc(waJesus(`Hola Jesús, soy ${nom}. He terminado mi ${c.bono ? 'bono' : 'proceso'} y ${t}`));
   const op = (ico, t, d, txt) => `<a class="line" href="${wa(txt)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><div class="ico gold">${ico}</div><div class="grow"><h3>${t}</h3><div class="small muted">${d}</div></div><span class="small" style="color:var(--blue-text)">Me interesa ›</span></a>`;
   return `<section class="card hero stack">
-    <span class="eyebrow">Bono completado</span><h1 style="margin:0">¡Enhorabuena, ${esc(nom)}! 🎉</h1>
-    <p class="frase-hoy">Has completado tus ${c.total} sesiones. Aquí tienes tu resumen: lo que has entrenado y cómo has progresado.</p>
+    <span class="eyebrow">${c.bono ? 'Bono completado' : 'Proceso completado'}</span><h1 style="margin:0">¡Enhorabuena, ${esc(nom)}! 🎉</h1>
+    <p class="frase-hoy">${c.bono && c.total ? `Has completado tus ${c.total} sesiones.` : 'Has terminado tu proceso conmigo.'} Aquí tienes tu resumen: lo que has entrenado y cómo has progresado.</p>
     <button class="btn gold full" data-act="pdfCierre">📄 Descargar mi resumen (PDF)</button>
   </section>
   <section class="section"><h2>¿Cómo seguimos?</h2><div class="card">
@@ -3950,7 +3979,7 @@ function vCierreBono(c) {
     ${op('📱', 'Entrenamiento online', 'Tu programa en la app, ajustado a ti, para entrenar por tu cuenta con mi supervisión.', 'me interesa el entrenamiento online.')}
     ${op('🏋️', 'Renovar el bono', 'Más sesiones de entrenamiento personal conmigo.', 'quiero renovar el bono.')}
   </div></section>
-  <section class="section"><div class="aprox small"><span>${c.cerrado ? `Tu acceso a la app terminó el ${esc(fCorta(c.limite))}. Guarda tu resumen y escríbeme cuando quieras volver.` : `Tu app sigue disponible hasta el <b>${esc(fCorta(c.limite))}</b>. Descarga antes tu resumen para tenerlo siempre.`}</span></div></section>`;
+  <section class="section"><div class="aprox small"><span>${c.cerrado ? `Tu acceso a la app terminó el ${esc(fCorta(c.limite))}. Guarda tu resumen y escríbeme cuando quieras volver.` : `Tu app sigue disponible hasta el <b>${esc(fLarga(c.limite))}</b>. Descarga antes tu resumen para tenerlo siempre.`}</span></div></section>`;
 }
 function coincideAl(d) {
   const f = S.alF, q = normaliza(f.q);
@@ -6338,7 +6367,8 @@ function vFichaBase() {
       return `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><span class="grow">Su servicio dice <b>${dur} semanas</b>${srv.duracion_semanas ? '' : ` (${srv.meses} meses)`}, pero sus bloques terminan en la semana <b>${fb}</b>. ${fb < dur ? 'La fecha de fin sale con la duración contratada; las semanas que faltan quedan «sin planificar».' : 'La fecha de fin sale con los bloques.'}</span><button class="btn sm" data-act="ajBloques">Ajustar bloques a ${dur} semanas</button></div>`; })()}
     ${extensionesDe(srv).length ? `<div class="small row" style="flex-wrap:wrap;gap:6px">${extensionesDe(srv).map((x, i) => `<button class="pill gold" data-act="extEditar" data-i="${i}" title="Editar ampliación">${esc(x.nombre || 'Extensión')} · ${x.tipo === 'bono' || x.tipo === 'regalo' ? `${x.sesiones} sesiones${x.tipo === 'regalo' ? ' de regalo' : ''} · ${esc(fCorta(x.fecha))}` : `${x.semanas} sem${x.sesiones ? ` · ${x.sesiones} personales` : ''} · desde ${esc(fCorta(x.desde))}`} ✎</button>`).join('')}</div>` : ''}
     ${srv?.inicio ? `<div class="small row" style="flex-wrap:wrap;gap:6px;align-items:center">${pausasDe(srv).map((p, i) => `<button class="pill blue" ${p.enCurso ? 'data-act="estadoAl"' : `data-act="pausaEditar" data-i="${(srv.pausas || []).findIndex(q => q.desde === p.desde)}"`} title="${p.enCurso ? 'Pausa en curso' : 'Editar pausa'}">⏸ ${esc(fCorta(p.desde))} – ${esc(fCorta(p.hasta))} · ${Math.round(diasPausa(p) / 7 * 10) / 10} sem ✎</button>`).join('')}<button class="linkbtn small" data-act="pausaEditar" data-i="-1">＋ Pausa pasada</button>${pausasDe(srv).length ? `<span class="muted">Las pausas alargan su proceso: termina el ${esc(fCorta(finProceso(proceso(srv)) || ''))}.</span>` : ''}</div>` : ''}
-    ${(() => { const ci = srv && cierreDe(a.id); return ci ? `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><div class="grow"><b>Bono terminado el ${esc(fCorta(ci.fin))}.</b> Su app muestra su resumen y cómo seguir; ${a.activo === false ? 'ya está archivado.' : `pasa a antiguos alumnos y pierde el acceso el ${esc(fCorta(ci.limite))}. Si renueva o cambia de programa, se reactiva solo al guardar su servicio.`}</div><button class="btn sm" data-act="pdfCierre" data-id="${a.id}">📄 Resumen PDF</button></div>` : ''; })()}
+    ${(() => { const ci = srv && cierreDe(a.id); return ci ? `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><div class="grow"><b>${ci.bono ? 'Bono' : 'Proceso'} terminado el ${esc(fCorta(ci.fin))}.</b> Su app muestra su resumen y cómo seguir; ${a.activo === false ? 'ya está archivado.' : `puede entrar hasta el ${esc(fLarga(ci.limite))} y el lunes pasa a antiguos alumnos. Si renueva o cambia de programa, se reactiva al guardar su servicio.`}</div><button class="btn sm" data-act="pdfCierre" data-id="${a.id}">📄 Resumen PDF</button>${srv.estado === 'terminado' ? '<button class="btn sm ghost" data-act="terminarProc">✎</button>' : ''}</div>`
+      : srv?.estado === 'terminado' && srv.estado_desde ? `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><div class="grow"><b>🏁 Termina el ${esc(fLarga(srv.estado_desde))}.</b> Ese día su app pasa a su resumen y puede entrar hasta el ${esc(fLarga(domingoDe(srv.estado_desde)))}.</div><button class="btn sm ghost" data-act="pdfCierre" data-id="${a.id}">📄 PDF</button><button class="btn sm ghost" data-act="terminarProc">✎ Cambiar</button></div>` : ''; })()}
     ${srv ? (() => { const h = Array.isArray(srv.historial) ? srv.historial : []; return `<div class="small row" style="flex-wrap:wrap;gap:6px;align-items:center">${h.map((x, i) => `<button class="pill" data-act="histEditar" data-i="${i}" title="Editar programa anterior">Antes: ${esc(x.producto || x.linea || 'Programa')} · ${esc(fCorta(x.desde))}–${esc(fCorta(x.hasta))} ✎</button>`).join('')}<button class="linkbtn small" data-act="histEditar" data-i="-1">＋ Programa anterior</button><button class="linkbtn small" data-act="srvExtra">＋ Servicio extra</button></div>`; })() : ''}
     ${(() => { const af = avisoFin(srv); return af ? `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><div class="grow"><b>${af.terminado ? `Su proceso terminó el ${esc(fCorta(af.fin))}` : `Le quedan ${af.dias} días de proceso`}</b> (final ${esc(fF(af.fin))}). Si sigue contigo, añádele una extensión: continúa con sus bloques y su historial.</div><button class="btn sm gold" data-act="extension">＋ Añadir extensión</button><button class="btn sm ghost" data-act="entExtra">＋ Entrenamientos sueltos</button></div>` : srv?.inicio ? '<span class="row" style="gap:12px;flex-wrap:wrap"><button class="linkbtn small" data-act="extension">＋ Añadir extensión del proceso</button><button class="linkbtn small" data-act="entExtra">＋ Entrenamientos sueltos</button></span>' : ''; })()}
     ${srv?.modulo_futbol ? '' : (() => { const B = (f.contextos || []).filter(esBloqueP), c = ctxEnSemana(B, lunesDe(hoyISO())); return `<div class="row small" style="gap:8px;flex-wrap:wrap"><span class="grow">🧱 ${c ? `<b>${esc(c.contexto_nombre)}</b> · ${esc(fCtx(c))}` : B.length ? 'Ahora sin bloque con fechas (programa base)' : 'Sin bloques con fechas'}</span>${c ? `<button class="btn sm gold" data-act="bloqueSig" data-id="${c.id}">Terminar y empezar el siguiente</button>` : ''}<button class="btn sm ghost" data-act="bloqueEnt">＋ Nuevo bloque</button></div>`; })()}
@@ -6369,7 +6399,7 @@ function vFichaBase() {
       <div class="row" style="gap:6px;flex-wrap:wrap"><span class="pill ${e.nivel}">${nivTxt}</span>${srv?.producto ? `<span class="pill blue">${esc(srv.producto)}</span>` : ''}${P && !P.antes && !P.fuera ? `<span class="pill">Semana ${P.semana}${P.sinFin ? '' : ' de ' + P.total}</span>` : ''}${a.acceso_pausado ? '<span class="pill bad">Acceso pausado</span>' : ''}</div></div></div>
     <div class="fh-kpis"><div><b class="num">${dpw ? `${cur.entrenos}/${dpw}` : cur.entrenos}</b><small>entrenos semana</small></div><div><b class="num">${pasos7 != null ? fmtNum(pasos7, 0) : '—'}</b><small>pasos · 7 días</small></div><div><b class="num">${!srv?.modulo_nutricion ? '—' : !midoCoach(a.id) ? '—' : ing7.pct != null ? ing7.pct + ' %' : ing7.dias ? ing7.dias + '/7 d' : '—'}</b><small>${!srv?.modulo_nutricion ? 'sin nutrición' : !midoCoach(a.id) ? esc((Nutricion.FASES[Nutricion.faseCoach(a.id)]?.[0] || '').toLowerCase()) : ing7.pct != null ? 'alimentación · 7 días' : 'días registrados'}</small></div><div><b class="num">${ultM?.peso != null ? fmtNum(ultM.peso, 1) : '—'}</b><small>kg · ${ultM ? esc(fCorta(ultM.fecha)) : 'sin medir'}</small></div></div>
     <div class="row fh-acc" style="flex-wrap:wrap;gap:8px"><button class="btn sm gold" data-act="entrenarAhora" data-id="${a.id}">▶ Entrenar con ${esc(nom)}</button><button class="btn sm" data-act="verComoAlumno" data-id="${a.id}">👁 Ver como ${esc(nom)}</button><button class="btn sm" data-act="abrirReporte" data-id="${a.id}">📋 Reporting</button></div>
-    <details class="fh-mas"><summary class="small">Más acciones · ${esc(a.email || '')} · alta ${esc(fCorta(a.fecha_alta))}</summary><div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${botonFoto(a.id, !!a.foto_url)}<button class="btn sm ghost" data-act="datosAlumno" data-id="${a.id}">✎ Datos del alumno</button><button class="btn sm ghost" data-act="accesoAl" data-id="${a.id}">🔑 Acceso y contraseña</button>${(S.c.servicios || []).find(x => x.alumno_id === a.id)?.modulo_futbol ? `<button class="btn sm ghost" data-act="clubAl" data-id="${a.id}">🛡️ Su club y escudo</button>` : ''}${a.activo === false ? `<button class="btn sm gold" data-act="reactivarAlumno" data-id="${a.id}">Reactivar</button>` : `<button class="btn sm ghost" data-act="archivarAlumno" data-id="${a.id}">Pasar a antiguos alumnos</button>`}<button class="btn sm ghost" data-act="pausarAcceso" data-id="${a.id}" data-on="${a.acceso_pausado ? 0 : 1}">${a.acceso_pausado ? '🔓 Devolver el acceso' : '🔒 Quitar el acceso (conserva el perfil)'}</button></div></details>
+    <details class="fh-mas"><summary class="small">Más acciones · ${esc(a.email || '')} · alta ${esc(fCorta(a.fecha_alta))}</summary><div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${botonFoto(a.id, !!a.foto_url)}<button class="btn sm ghost" data-act="datosAlumno" data-id="${a.id}">✎ Datos del alumno</button>${srvDe(a.id) ? `<button class="btn sm ghost" data-act="terminarProc">🏁 Terminar proceso</button><button class="btn sm ghost" data-act="pdfCierre" data-id="${a.id}">📄 Resumen PDF</button>` : ''}<button class="btn sm ghost" data-act="accesoAl" data-id="${a.id}">🔑 Acceso y contraseña</button>${(S.c.servicios || []).find(x => x.alumno_id === a.id)?.modulo_futbol ? `<button class="btn sm ghost" data-act="clubAl" data-id="${a.id}">🛡️ Su club y escudo</button>` : ''}${a.activo === false ? `<button class="btn sm gold" data-act="reactivarAlumno" data-id="${a.id}">Reactivar</button>` : `<button class="btn sm ghost" data-act="archivarAlumno" data-id="${a.id}">Pasar a antiguos alumnos</button>`}<button class="btn sm ghost" data-act="pausarAcceso" data-id="${a.id}" data-on="${a.acceso_pausado ? 0 : 1}">${a.acceso_pausado ? '🔓 Devolver el acceso' : '🔒 Quitar el acceso (conserva el perfil)'}</button></div></details>
     ${a.activo === false ? '<div class="aprox small">Antiguo alumno: no le llegan avisos de seguimiento al coach. Sus datos siguen guardados y puede seguir usando la app. Reactívalo si vuelve a empezar un proceso.</div>' : ''}</section>`}
   ${(() => {
     /* Las mismas secciones se ven como acordeón en el móvil y como pestañas con un panel de inicio en el ordenador */
@@ -6397,7 +6427,7 @@ function vFichaBase() {
       <div class="fx-acc fx-acc-mov"><button class="btn sm" data-act="entrenarAhora" data-id="${a.id}">▶ Entrenar</button><button class="btn sm ghost" data-act="verComoAlumno" data-id="${a.id}">👁 Ver como</button><button class="btn sm ghost" data-act="abrirReporte" data-id="${a.id}">📋 Reporting</button></div>
       <div class="fx-datos">${filaP('Plan', esc(srv?.producto || 'Sin plan'))}${waNum(a.id) ? filaP('WhatsApp', `<a href="https://wa.me/${waNum(a.id)}" target="_blank" rel="noopener">+${waNum(a.id)}</a>`) : ''}${srv ? filaP('Tipo', esc(modalidadDe(a.id)) + (conSeguimiento(srv) ? '' : ' · sin seguimiento')) : ''}${filaP('Bloque', P && !P.antes && !P.fuera ? esc(nomCiclo(P.cc)) : '')}${filaP('Semana', P && !P.antes && !P.fuera ? `${P.semana}${P.sinFin ? '' : ' de ' + P.total}` : P?.antes ? 'Empieza ' + esc(fCorta(srv.inicio)) : '')}${filaP('Programa', f.prog ? esc(f.prog.nombre) : '')}${filaP('Alta', esc(fF(a.fecha_alta || srv?.inicio || hoy)))}${filaP('Email', esc(a.email || ''))}<button class="fx-dato fx-pago" data-act="fTab" data-t="pagos"><span>Pagos</span><b style="${pagV.length ? 'color:var(--bad)' : ''}">${pagaPor(a.id) ? `Con ${esc((S.c.perfiles.find(x => x.id === pagaPor(a.id))?.nombre || '').split(' ')[0])}` : pagV.length ? `${pagV.length} vencida${pagV.length === 1 ? '' : 's'}` : pagP.length ? `Próxima ${esc(fCorta(pagP.slice().sort((x, y) => x.vence.localeCompare(y.vence))[0].vence))}` : pagos.length ? 'Al día' : 'Sin cuotas'} ›</b></button></div>
       <div class="fx-acc"><button class="btn sm" data-act="entrenarAhora" data-id="${a.id}">▶ Entrenar con ${esc(nom)}</button><button class="btn sm ghost" data-act="verComoAlumno" data-id="${a.id}">👁 Ver como ${esc(nom)}</button><button class="btn sm ghost" data-act="abrirReporte" data-id="${a.id}">📋 Reporting</button></div>
-      <details class="fx-mas"><summary>Más acciones</summary><div class="stack" style="gap:6px;margin-top:8px"><button class="btn sm ghost" data-act="ctAsignar">🧭 Check-in temporal</button>${botonFoto(a.id, !!a.foto_url)}<button class="btn sm ghost" data-act="datosAlumno" data-id="${a.id}">✎ Datos del alumno</button><button class="btn sm ghost" data-act="accesoAl" data-id="${a.id}">🔑 Acceso y contraseña</button>${(S.c.servicios || []).find(x => x.alumno_id === a.id)?.modulo_futbol ? `<button class="btn sm ghost" data-act="clubAl" data-id="${a.id}">🛡️ Su club y escudo</button>` : ''}${a.activo === false ? `<button class="btn sm gold" data-act="reactivarAlumno" data-id="${a.id}">Reactivar</button>` : `<button class="btn sm ghost" data-act="archivarAlumno" data-id="${a.id}">Pasar a antiguos alumnos</button>`}<button class="btn sm ghost" data-act="pausarAcceso" data-id="${a.id}" data-on="${a.acceso_pausado ? 0 : 1}">${a.acceso_pausado ? '🔓 Devolver el acceso' : '🔒 Quitar el acceso'}</button></div></details>
+      <details class="fx-mas"><summary>Más acciones</summary><div class="stack" style="gap:6px;margin-top:8px"><button class="btn sm ghost" data-act="ctAsignar">🧭 Check-in temporal</button>${botonFoto(a.id, !!a.foto_url)}<button class="btn sm ghost" data-act="datosAlumno" data-id="${a.id}">✎ Datos del alumno</button>${srvDe(a.id) ? `<button class="btn sm ghost" data-act="terminarProc">🏁 Terminar proceso</button><button class="btn sm ghost" data-act="pdfCierre" data-id="${a.id}">📄 Resumen PDF</button>` : ''}<button class="btn sm ghost" data-act="accesoAl" data-id="${a.id}">🔑 Acceso y contraseña</button>${(S.c.servicios || []).find(x => x.alumno_id === a.id)?.modulo_futbol ? `<button class="btn sm ghost" data-act="clubAl" data-id="${a.id}">🛡️ Su club y escudo</button>` : ''}${a.activo === false ? `<button class="btn sm gold" data-act="reactivarAlumno" data-id="${a.id}">Reactivar</button>` : `<button class="btn sm ghost" data-act="archivarAlumno" data-id="${a.id}">Pasar a antiguos alumnos</button>`}<button class="btn sm ghost" data-act="pausarAcceso" data-id="${a.id}" data-on="${a.acceso_pausado ? 0 : 1}">${a.acceso_pausado ? '🔓 Devolver el acceso' : '🔒 Quitar el acceso'}</button></div></details>
       ${a.activo === false ? '<p class="small muted" style="margin:0">Antiguo alumno: no genera avisos.</p>' : ''}</aside>`;
     /* Todas las secciones en la barra horizontal (se desliza en el móvil), en orden de uso: resumen y seguimiento primero */
     const ORD = ['resumen', 'checkins', 'oposicion', 'entreno', 'nutri', 'habitos', 'progreso', 'medidas'];
@@ -10526,7 +10556,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v606';
+const APP_VER = 'v607';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10873,6 +10903,7 @@ document.addEventListener('click', async e => {
     case 'isoCrono': isoCrono(b); break;
     case 'isoParar': isoCerrar(true); break;
     case 'isoCerrar': isoCerrar(false); break;
+    case 'terminarProc': formTerminar(); break;
     case 'pdfCierre': PDF.cierreBono(b.dataset.id || null, b); break;
     case 'ecoTab': S.ecoTab = b.dataset.t; try { localStorage.setItem('lof-eco-tab', S.ecoTab); } catch (e) { } render(); window.scrollTo(0, 0); break;
     case 'extEditar': formExtEditar(+b.dataset.i); break;
