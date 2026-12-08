@@ -3020,6 +3020,21 @@ async function invitarTodosGcal() {
   toast(err.length ? `Google Calendar: ${ok} sesiones enviadas. Fallo: ${err[0]}` : `Invitaciones enviadas: ${ok} sesiones${sin.length ? `. ${sin.length} alumnos sin email` : ''}`);
 }
 const gcalIdsDe = l => [...new Set((l || []).map(x => x.gcal_id).filter(Boolean))];
+/* Red de seguridad: citas de hoy en adelante que aún no están en tu Google Calendar (creadas por un camino que no sincronizaba,
+   o cuando falló la conexión con Google) → se mandan solas al abrir la agenda, sin enviar invitaciones a los alumnos */
+const gcalFaltan = () => (S.c.presenciales || []).filter(x => x.fecha >= hoyISO() && x.estado !== 'cancelada' && !x.gcal_id && !x.calendly_uri && x.origen !== 'calendly');   /* las de Calendly ya las mete Calendly en tu calendario */
+async function gcalPendientes(avisar) {
+  if (!gcalOn()) { if (avisar) toast('Activa antes «Sincronizar al instante con mi Google Calendar»'); return; }
+  const l = gcalFaltan(); if (!l.length) { if (avisar) toast('Todo está ya en tu Google Calendar'); return; }
+  let ok = 0, err = '';
+  for (let i = 0; i < l.length; i += 15) {
+    try { const { data, error } = await sb.functions.invoke('gcal-sync', { body: { ids: l.slice(i, i + 15).map(x => x.id), borrar: [], avisar: false } });
+      if (error || data?.error) { err = data?.error || error.message || 'error'; break; } ok += data?.ok || 0; if (data?.errores?.length) err = data.errores[0]; } catch (e) { err = 'sin conexión'; break; }
+  }
+  await cargarPresCoach();
+  if (avisar || err) toast(err ? `Google Calendar: ${ok} citas subidas · fallo: ${err}` : `${ok} cita${ok === 1 ? '' : 's'} subida${ok === 1 ? '' : 's'} a tu Google Calendar`);
+  if (!$('#sheet').hidden && $('#ag-grid')) verAgenda();
+}
 /* Qué número de entrenamiento del bono es esta sesión (cuenta las de antes de la app); null si no es un entreno con bono */
 function numSesion(p) {
   if (!p?.alumno_id || noCuentaPres(p) || ['cancelada', 'falta'].includes(p.estado)) return null; const srv = srvDe(p.alumno_id); if (!srv) return null;
@@ -3285,6 +3300,7 @@ function agendaEvento(pid) {
 const AG_VISTAS = [['semana', 'Semana'], ['3dias', '3 días'], ['lista', 'Lista']];
 function verAgenda(desplaza = 0) {
   if (S.agTd) { S.agTd = false; cerrarSheet(); render(); return; }
+  if (gcalOn() && !S._gcalRev && gcalFaltan().length) { S._gcalRev = true; setTimeout(() => gcalPendientes(false), 800); }
   let vista = 'semana'; try { vista = localStorage.getItem('lof-ag-vista') || 'semana'; } catch (e) { }
   const hoy = hoyISO(), nDias = vista === 'semana' ? 7 : vista === '3dias' ? 3 : 14;
   if (!S.agIni) S.agIni = vista === '3dias' ? hoy : lunesDe(hoy);
@@ -3303,7 +3319,7 @@ function verAgenda(desplaza = 0) {
     <div class="row" style="gap:6px"><button class="btn sm ghost" data-act="agendaMover" data-d="-1" aria-label="Anterior">‹</button><b class="small grow" style="text-align:center">${esc(rango)}</b>${ini <= hoy && hoy <= fin ? '' : '<button class="btn sm ghost" data-act="agendaHoy">Hoy</button>'}<button class="btn sm ghost" data-act="agendaMover" data-d="1" aria-label="Siguiente">›</button></div>
     ${cuerpo}
     <div class="card stack" style="gap:6px"><b class="small">📲 Tus sesiones en Google Calendar</b><span class="small muted">${S.c.fiscal?.agenda_token ? 'Ya tienes tu enlace de suscripción.' : 'Suscríbete una vez y te llegan solas todas las sesiones (las tuyas y las de Calendly).'}</span><button class="btn sm ghost" data-act="agendaSuscribir" style="align-self:flex-start">${S.c.fiscal?.agenda_token ? 'Ver enlace y pasos' : 'Configurar'}</button>${gcalOn() ? '<button class="btn sm" data-act="invitarTodosGcal" style="align-self:flex-start">✉️ Invitar a los alumnos a sus sesiones (desde mañana)</button>' : ''}
-      <label class="row small" style="gap:8px;margin-top:6px"><input type="checkbox" data-act="gcalToggle" ${gcalOn() ? 'checked' : ''} style="width:20px;height:20px"> <span><b>Sincronizar al instante con mi Google Calendar</b> (crear, mover y borrar se ve en segundos; necesita la función gcal-sync)</span></label></div></div>`);
+      <label class="row small" style="gap:8px;margin-top:6px"><input type="checkbox" data-act="gcalToggle" ${gcalOn() ? 'checked' : ''} style="width:20px;height:20px"> <span><b>Sincronizar al instante con mi Google Calendar</b> (crear, mover y borrar se ve en segundos; necesita la función gcal-sync)</span></label>${gcalOn() ? (() => { const n = gcalFaltan().length; return `<button type="button" class="btn sm ghost" data-act="gcalPend" style="margin-top:6px">↻ Subir a Google Calendar lo que falte${n ? ` (${n})` : ''}</button>`; })() : ''}</div></div>`);
   if (S.proponer) document.querySelector('.ag-vistas')?.insertAdjacentHTML('beforebegin', `<div class="aprox row small" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="grow">📅 <b>Elige el hueco</b> para la revisión de <b>${esc((S.c.perfiles.find(x => x.id === S.proponer.aid)?.nombre || '').split(' ')[0])}</b>: toca un día y una hora libres.</span><button class="btn sm ghost" data-act="agendaPropCancelar">Cancelar</button></div>`);
   const g = $('#ag-grid'); if (!g) return;
   const H = +g.dataset.h, h0 = +g.dataset.h0, hs = l.filter(p => p.hora).map(p => parseInt(p.hora));
@@ -10591,7 +10607,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v611';
+const APP_VER = 'v612';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11047,6 +11063,7 @@ document.addEventListener('click', async e => {
     case 'verRadar': Radar.ver(); break;
     case 'pagaPor': break;
     case 'invitarTodosGcal': await invitarTodosGcal(); break;
+    case 'gcalPend': S._gcalRev = true; await gcalPendientes(true); break;
     case 'gcalToggle': { const v = b.checked ? '1' : '0', { error } = await sb.from('ajustes_privados').upsert({ clave: 'gcal_sync', valor: v }, { onConflict: 'clave' }); if (error) { b.checked = !b.checked; fallo(error); break; } (S.c.fiscal ||= {}).gcal_sync = v; toast(v === '1' ? 'Sincronización con Google Calendar activada' : 'Sincronización desactivada'); if (v === '1') { const fut = (S.c.presenciales || []).filter(p => p.fecha >= hoyISO() && p.estado !== 'cancelada' && !p.gcal_id).map(p => p.id); if (fut.length && confirm(`¿Paso ya a tu Google Calendar las ${fut.length} citas que tienes desde hoy? (sin enviar correos)`)) { toast('Pasando citas a Google Calendar…'); await gcalSync(fut, [], false); await cargarPresCoach(); toast('Citas pasadas a Google Calendar'); } } break; }
     case 'radarOk': await Radar.atendido(b.dataset.id); break;
     case 'radarAviso': await Radar.avisar([b.dataset.id], b.dataset.n); break;
