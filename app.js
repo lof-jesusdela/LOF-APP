@@ -3000,9 +3000,10 @@ const cubreA = aid => (S.c?.servicios || []).filter(x => x.paga_id === aid && x.
 const conceptoDe = (aid, c) => pagaPor(aid) ? `${c} · ${(S.c.perfiles.find(p => p.id === aid)?.nombre || '').split(' ')[0]}` : c;
 /* Sincronización instantánea con tu Google Calendar (función gcal-sync). Se activa en la agenda; si falla no bloquea nada */
 const gcalOn = () => S.c?.fiscal?.gcal_sync === '1';
-async function gcalSync(ids = [], borrar = [], avisar = false) {
+async function gcalSync(ids = [], borrar = [], avisar = false, alumnos = []) {
   if (!gcalOn() || (!ids.length && !borrar.length)) return;
-  try { const { data, error } = await sb.functions.invoke('gcal-sync', { body: { ids: ids.filter(Boolean), borrar: borrar.filter(Boolean), avisar } });
+  /* alumnos: al borrar, sus citas futuras se renumeran en silencio en Google Calendar (sin correos) */
+  try { const { data, error } = await sb.functions.invoke('gcal-sync', { body: { ids: ids.filter(Boolean), borrar: borrar.filter(Boolean), avisar, alumnos: [...new Set(alumnos.filter(Boolean))] } });
     if (error || data?.error) return toast('Google Calendar no se ha actualizado: ' + (data?.error || error.message || 'error'));
     if (data?.errores?.length) toast('Google Calendar: ' + data.errores[0]); } catch (e) { toast('Google Calendar no se ha actualizado'); }
 }
@@ -3184,10 +3185,10 @@ function formProgramar(aid, fechaIni, horaIni, pid) {
     else if (!x.dataset.ok) { x.dataset.ok = 1; x.textContent = G0.length > 1 ? `Pulsa otra vez: se borra para los ${G0.length}` : 'Pulsa otra vez para eliminarla'; return; }
     if (modo === 'esta') {
       for (const r of G0) { const { error } = await sb.from('presenciales').delete().eq('id', r.id); if (error) return fallo(error); }
-      gcalSync([], gcalIdsDe(G0)); await cargarPresCoach(); if (S.ficha) await cargarPres(); toast('Cita eliminada'); verAgenda(); return; }
+      gcalSync([], gcalIdsDe(G0), false, G0.map(x => x.alumno_id)); await cargarPresCoach(); if (S.ficha) await cargarPres(); toast('Cita eliminada'); verAgenda(); return; }
     const l = (S.c.presenciales || []).filter(r => r.serie === P0.serie && (modo === 'todas' || r.fecha >= P0.fecha)), q = sb.from('presenciales').delete().eq('serie', P0.serie);
     const { error } = await (modo === 'todas' ? q : q.gte('fecha', P0.fecha)); if (error) return fallo(error);
-    gcalSync([], gcalIdsDe(l)); await cargarPresCoach(); if (S.ficha) await cargarPres(); toast(modo === 'todas' ? 'Toda la serie eliminada' : 'Serie eliminada desde esta fecha'); verAgenda(); });
+    gcalSync([], gcalIdsDe(l), false, l.map(x => x.alumno_id)); await cargarPresCoach(); if (S.ficha) await cargarPres(); toast(modo === 'todas' ? 'Toda la serie eliminada' : 'Serie eliminada desde esta fecha'); verAgenda(); });
   $('#pg-mas-b').addEventListener('click', () => masAlumno());
   bono(); $('#pg-a').addEventListener('change', bono); $('#pg-f').addEventListener('change', bono);
   $('#pg-t').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; tipo = b.dataset.t; document.querySelectorAll('#pg-t .pill').forEach(x => x.classList.toggle('blue', x === b)); ponDef(); bono(); });
@@ -3295,7 +3296,7 @@ function agendaEvento(pid) {
     gcalSync((data || []).map(x => x.id)); await cargarPresCoach(); toast('Duplicada: cámbiale el día o la hora'); formProgramar(null, null, null, (data || [])[0]?.id); };
   $('#ae-del').onclick = async ev => { const x = ev.currentTarget; if (!x.dataset.ok) { x.dataset.ok = 1; x.textContent = grp.length > 1 ? `Pulsa otra vez: se borra para los ${grp.length}` : 'Pulsa otra vez para eliminarla'; return; }
     for (const r of grp) { const { error } = await sb.from('presenciales').delete().eq('id', r.id); if (error) return fallo(error); }
-    gcalSync([], gcalIdsDe(grp)); await cargarPresCoach(); if (S.ficha) await cargarPres(); toast('Cita eliminada'); verAgenda(); };
+    gcalSync([], gcalIdsDe(grp), false, grp.map(x => x.alumno_id)); await cargarPresCoach(); if (S.ficha) await cargarPres(); toast('Cita eliminada'); verAgenda(); };
   document.querySelectorAll('[data-fi]').forEach(b => b.onclick = () => { const aid = b.dataset.fi, mid = grp.find(x => x.alumno_id === aid)?.id; cerrarSheet(); irA(aid, { tab: 'calendario', fn: () => { if ((S.ficha.pres || []).some(x => x.id === mid)) formPres(mid); } }); });
   $('#ae-vv').onclick = () => { S.agTd = false; verAgenda(); }; $('#ae-ed').onclick = () => formProgramar(null, null, null, pid);
 }
@@ -10621,7 +10622,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v616';
+const APP_VER = 'v617';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}

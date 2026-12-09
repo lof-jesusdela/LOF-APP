@@ -35,13 +35,13 @@ Deno.serve(async (req) => {
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: { user } } = await admin.auth.getUser(jwt); if (!user) return json({ error: "No autorizado" }, 401);
     const { data: pf } = await admin.from("perfiles").select("rol").eq("id", user.id).maybeSingle(); if (pf?.rol !== "coach") return json({ error: "Solo el coach" }, 403);
-    const { ids = [], borrar = [], avisar = false } = await req.json();
+    const { ids = [], borrar = [], avisar = false, alumnos = [] } = await req.json();
     const cal = encodeURIComponent(Deno.env.get("GOOGLE_CALENDAR_ID") || "primary"), at = await token(), H = { Authorization: `Bearer ${at}`, "Content-Type": "application/json" };
     const su = `sendUpdates=${avisar ? "all" : "none"}`, base = `https://www.googleapis.com/calendar/v3/calendars/${cal}/events`;
     const out: Record<string, unknown> = { ok: 0, borrados: 0, errores: [] as string[] };
 
     for (const g of borrar) { const r = await fetch(`${base}/${encodeURIComponent(g)}?${su}`, { method: "DELETE", headers: H }); if (r.ok || r.status === 404 || r.status === 410) (out.borrados as number)++; else (out.errores as string[]).push(`borrar ${g}: ${r.status}`); }
-    if (!ids.length) return json(out);
+    if (!ids.length && !(alumnos as string[]).length) return json(out);
 
     const { data: aj } = await admin.from("ajustes_privados").select("clave,valor").eq("clave", "agenda_min").maybeSingle();
     const minDef = Math.max(15, Math.min(240, parseInt(aj?.valor) || 60));
@@ -53,10 +53,10 @@ Deno.serve(async (req) => {
     // Género: {hombre|mujer} o {hombre|mujer|grupo}; un alumno según su sexo, varios en plural (o masculino)
     const generoTxt = (t: string, k: string) => String(t || "").replace(/\{([^{}]*)\}/g, (a: string, b: string) => { const q = b.split("|"); return q.length < 2 ? a : k === "g" ? (q[2] ?? q[0]) : k === "m" ? q[1] : q[0]; });
     const notaDe = (n: string, k: string) => { for (const t of Object.values(DEF)) if (t && /\{[^{}]*\|/.test(t) && (n === generoTxt(t, "h") || n === t)) return generoTxt(t, k); return generoTxt(n, k); };
-    let { data: rows } = await admin.from("presenciales").select("*").in("id", ids);
+    let { data: rows } = ids.length ? await admin.from("presenciales").select("*").in("id", ids) : { data: [] as any[] };
     const grupos = [...new Set((rows || []).map((r: any) => r.grupo).filter(Boolean))];
     if (grupos.length) { const { data: gr } = await admin.from("presenciales").select("*").in("grupo", grupos); rows = [...(rows || []), ...(gr || []).filter((x: any) => !(rows || []).some((y: any) => y.id === x.id))]; }
-    const aids = [...new Set((rows || []).map((r: any) => r.alumno_id).filter(Boolean))];
+    const aids = [...new Set([...(rows || []).map((r: any) => r.alumno_id), ...(alumnos as string[])].filter(Boolean))];
     const [{ data: per }, { data: todas }, { data: srvs }] = await Promise.all([
       admin.from("perfiles").select("id,nombre,email,sexo").in("id", aids.length ? aids : ["00000000-0000-0000-0000-000000000000"]),
       admin.from("presenciales").select("id,alumno_id,fecha,hora,estado,tipo").in("alumno_id", aids.length ? aids : ["00000000-0000-0000-0000-000000000000"]).order("fecha").order("hora"),
@@ -64,16 +64,19 @@ Deno.serve(async (req) => {
     ]);
     const P = Object.fromEntries((per || []).map((p: any) => [p.id, p]));
     // Nº de entrenamiento del bono (igual que en la app)
-    const noCuenta = (x: any) => /valoraci|revisi|^pti|primera|entrevista|reuni|^tarea/i.test(/^(Revisión mensual|Valoración)( \+ |$)/.test(String(x.tipo || "")) ? "" : String(x.tipo || "").split(" + ")[0]) || ["cancelada", "falta"].includes(x.estado);
+    // Igual que la app (v610): una valoración cuenta como sesión del bono salvo que en su servicio esté marcada como incluida (regalo)
+    const t0 = (x: any) => /^(Revisión mensual|Valoración)( \+ |$)/.test(String(x.tipo || "")) ? "" : String(x.tipo || "").split(" + ")[0];
+    const regalo = (x: any, s: any) => /valoraci/i.test(t0(x)) && (/final/i.test(String(x.tipo || "")) ? !!s?.valoracion_final : !!s?.valoracion_inicial);
+    const noCuenta = (x: any, s?: any) => /revisi|^pti|primera|entrevista|reuni|^tarea/i.test(t0(x)) || regalo(x, s) || ["cancelada", "falta"].includes(x.estado);
     const sv: Record<string, any> = Object.fromEntries((srvs || []).map((x: any) => [x.alumno_id, x])), num: Record<string, string> = {}, cu: Record<string, number> = {};
-    for (const x of todas || []) { const s = sv[x.alumno_id]; if (!s || noCuenta(x) || (s.inicio && x.fecha < s.inicio)) continue; cu[x.alumno_id] ??= Math.max(0, +s.sesiones_previas || 0); const n = ++cu[x.alumno_id]; num[x.id] = `entrenamiento ${n}${s.sesiones_incluidas ? `/${s.sesiones_incluidas}` : ""}`; }
+    for (const x of todas || []) { const s = sv[x.alumno_id]; if (!s || noCuenta(x, s) || (s.inicio && x.fecha < s.inicio)) continue; cu[x.alumno_id] ??= Math.max(0, +s.sesiones_previas || 0); const n = ++cu[x.alumno_id]; num[x.id] = `entrenamiento ${n}${s.sesiones_incluidas ? `/${s.sesiones_incluidas}` : ""}`; }
 
     const hechos = new Set<string>();
-    for (const r of rows || []) {
-      const clave = r.grupo || String(r.id); if (hechos.has(clave)) continue; hechos.add(clave);
-      const g = r.grupo ? (rows || []).filter((x: any) => x.grupo === r.grupo) : [r], als = g.map((x: any) => P[x.alumno_id]).filter(Boolean);
+    const sync = async (r: any, pool: any[], suX: string) => {
+      const clave = r.grupo || String(r.id); if (hechos.has(clave)) return; hechos.add(clave);
+      const g = r.grupo ? pool.filter((x: any) => x.grupo === r.grupo) : [r], als = g.map((x: any) => P[x.alumno_id]).filter(Boolean);
       const gid = g.map((x: any) => x.gcal_id).find(Boolean);
-      if (r.estado === "cancelada") { if (gid) await fetch(`${base}/${encodeURIComponent(gid)}?${su}`, { method: "DELETE", headers: H }); await admin.from("presenciales").update({ gcal_id: null }).in("id", g.map((x: any) => x.id)); continue; }
+      if (r.estado === "cancelada") { if (gid) await fetch(`${base}/${encodeURIComponent(gid)}?${suX}`, { method: "DELETE", headers: H }); await admin.from("presenciales").update({ gcal_id: null }).in("id", g.map((x: any) => x.id)); return; }
       const tipo = r.tipo || "Entrenamiento", quien = als.length ? als.map((a: any) => a.nombre).join(" + ") : r.persona || "";
       const lineas = g.map((x: any) => num[x.id] && (g.length > 1 ? (P[x.alumno_id]?.nombre || "").split(" ")[0] + ": " : "") + num[x.id]).filter(Boolean).join("\n");
       const meet = /^https?:\/\//i.test(r.lugar || "") ? r.lugar : null;
@@ -90,11 +93,22 @@ Deno.serve(async (req) => {
         colorId: r.color || colorDe(r, hoyMadrid()),   // color elegido a mano en la cita; si no, el del tipo
         extendedProperties: { private: { lof_id: String(r.id) } },
       };
-      let res = gid ? await fetch(`${base}/${encodeURIComponent(gid)}?${su}`, { method: "PATCH", headers: H, body: JSON.stringify(ev) }) : null;
-      if (!res || res.status === 404 || res.status === 410) res = await fetch(`${base}?${su}`, { method: "POST", headers: H, body: JSON.stringify(ev) });
-      const j = await res.json(); if (!res.ok) { (out.errores as string[]).push(`${r.id}: ${j.error?.message || res.status}`); continue; }
+      let res = gid ? await fetch(`${base}/${encodeURIComponent(gid)}?${suX}`, { method: "PATCH", headers: H, body: JSON.stringify(ev) }) : null;
+      if (!res || res.status === 404 || res.status === 410) res = await fetch(`${base}?${suX}`, { method: "POST", headers: H, body: JSON.stringify(ev) });
+      const j = await res.json(); if (!res.ok) { (out.errores as string[]).push(`${r.id}: ${j.error?.message || res.status}`); return; }
       if (j.id !== gid) await admin.from("presenciales").update({ gcal_id: j.id }).in("id", g.map((x: any) => x.id));
       (out.ok as number)++;
+    };
+    for (const r of rows || []) await sync(r, rows || [], su);
+    /* Renumerar en silencio (Jesús, 9 dic): al crear, mover, cancelar o borrar una cita, el nº de entrenamiento de sus citas futuras
+       puede cambiar → se actualizan también, siempre sin avisar a nadie (sendUpdates=none: sin correos al alumno) */
+    if (aids.length) {
+      const { data: fut } = await admin.from("presenciales").select("*").in("alumno_id", aids).gte("fecha", hoyMadrid()).not("gcal_id", "is", null);
+      const gf = [...new Set((fut || []).map((x: any) => x.grupo).filter(Boolean))];
+      let pool = fut || []; if (gf.length) { const { data: gr2 } = await admin.from("presenciales").select("*").in("grupo", gf); pool = [...pool, ...(gr2 || []).filter((x: any) => !pool.some((y: any) => y.id === x.id))]; }
+      /* grupos con algún alumno de fuera de esta tanda: se dejan como están (no tenemos su número calculado) */
+      for (const r of (fut || []).filter((x: any) => x.estado !== "cancelada" && (!x.grupo || pool.filter((y: any) => y.grupo === x.grupo).every((y: any) => !y.alumno_id || aids.includes(y.alumno_id))))) await sync(r, pool, "sendUpdates=none");
+      out.renumeradas = hechos.size;
     }
     return json(out);
   } catch (e) { return json({ error: String((e as Error).message || e) }, 500); }
