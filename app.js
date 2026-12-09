@@ -1032,6 +1032,10 @@ const ritmoTxt = kmh => { const t = Math.round(3600 / kmh), m = Math.floor(t / 6
 /* Objetivo de un tramo de carrera: ritmo o FC de una zona (con su test / FC máxima) o escrito a mano */
 const ritmoZ = (n, vam) => { const v = ZONAS_VAM.find(z => z[0] === n); return v && vam ? `${ritmoTxt(vam * v[1])}–${ritmoTxt(vam * v[2])} min/km` : ''; };
 const fcZona = (n, mx) => { const f = ZONAS_FC5.find(z => z.n === n), r = f && rangoZona(f, mx, S.modo === 'coach' && S.editor ? fcEditor().srv : S.modo === 'coach' && S.ficha ? S.ficha.srv : S.d?.servicio, true); return r ? `${r[0]}–${r[1]} ppm` : ''; };
+/* Un paso de carrera puede indicar a la vez ritmo, pulsaciones y tiempo (Jesús, 9 dic): t.objs; t.obj queda como el primero (compatibilidad) */
+const objsDe = t => (t?.objs?.length ? t.objs : t?.obj?.tipo ? [t.obj] : []).filter(o => o?.tipo);
+const setObjs = (t, l) => { l = (l || []).filter(o => o?.tipo); if (l.length) { t.objs = l; t.obj = l[0]; } else { delete t.objs; delete t.obj; } };
+const objsTxt = (t, vam, mx) => objsDe(t).map(o => objTramo(o, vam, mx)).filter(Boolean).join(' · ');
 const objTramo = (o, vam, mx) => { if (!o?.tipo) return ''; if (o.tipo === 'tiempo') return o.valor ? `Hazlo en ${o.valor}${/^\d+:\d\d$/.test(o.valor) ? ' min' : ''}` : 'Tiempo objetivo'; const z = +o.zona || 0, auto = z ? (o.tipo === 'ritmo' ? ritmoZ(z, vam) : fcZona(z, mx)) : '';
   return o.tipo === 'ritmo' ? `Ritmo ${auto || o.valor || (z ? 'Zona ' + z : '')}`.trim() : auto ? `FC ${auto}` : o.valor ? `FC ${o.valor}` : z ? `Zona de FC ${z}` : ''; };
 function zonaCarrera(n, vam, mx) {
@@ -1064,7 +1068,7 @@ function vCarrera(c, o = {}) {
   const ICO = { calentamiento: '↗', enfriamiento: '↘' }, rit = v => /^\d+:\d\d$/.test(v || '') ? v + ' min/km' : v;
   const paso = (t, fase, solo) => { const I = t.ind || {}, z = zonaN(t.tipo), zt = z ? zonaCarrera(z, vam, mx) : '', rec = /recuper/i.test(t.tipo || '');
     const obj = [I.distancia, I.tiempo].filter(Boolean).join(' · ') || I.reps || I.series && `${I.series} series` || '';
-    const meta = t.obj?.tipo ? objTramo(t.obj, vam, mx) : I.ritmo ? `Ritmo ${rit(I.ritmo)}` : z ? `Zona ${z}` : I.zonas ? I.zonas : I.fc ? `${I.fc}` : '';
+    const meta = objsDe(t).length ? objsTxt(t, vam, mx) : I.ritmo ? `Ritmo ${rit(I.ritmo)}` : z ? `Zona ${z}` : I.zonas ? I.zonas : I.fc ? `${I.fc}` : '';
     const sub = [z && zt && t.obj?.tipo !== 'tiempo' && !(t.obj?.tipo && +t.obj.zona === z), I.ritmo && z && `Zona ${z}`, I.fc && (I.ritmo || z || I.zonas) && `FC ${I.fc}`, I.reps && obj !== I.reps && I.reps, I.series && !obj.includes('series') && `${I.series} series`, I.rec && `Recuperación: ${I.rec}`, I.zonas && meta !== I.zonas && I.zonas].filter(Boolean);
     const nom = solo && fase !== 'principal' ? FASES.find(x => x[0] === fase)?.[1] : t.tipo || 'Tramo', ico = solo && ICO[fase] ? ICO[fase] : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${rec ? '<path d="M6 6l6 6 6-6M6 12l6 6 6-6"/>' : '<path d="M6 18l6-6 6 6M6 12l6-6 6 6"/>'}</svg>`;
     return `<div class="row" style="gap:12px;align-items:flex-start;padding:10px 0"><span style="font-size:18px;line-height:1.3;color:var(--blue-text, #2f6df6)">${ico}</span>
@@ -9866,9 +9870,9 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
   const leerRun = () => {};
   const icoR = (t, fase) => fase === 'calentamiento' ? '↗' : fase === 'enfriamiento' ? '↘' : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${/recuper/i.test(t.tipo || '') ? '<path d="M6 6l6 6 6-6M6 12l6 6 6-6"/>' : '<path d="M6 18l6-6 6 6M6 12l6-6 6 6"/>'}</svg>`;
   const objR = t => { const I = t.ind || {}; return I.distancia ? I.distancia : I.tiempo ? I.tiempo : I.distancia != null ? 'Distancia: sin poner' : I.tiempo != null ? 'Tiempo: sin poner' : I.reps || 'Libre'; };
-  const aleR = t => { if (!t.obj && (t.ind?.ritmo || t.ind?.fc)) t.obj = t.ind.ritmo ? { tipo: 'ritmo', zona: null, valor: t.ind.ritmo } : { tipo: 'fc', zona: null, valor: t.ind.fc };
-    if (t.obj && t.ind) { if (t.obj.tipo === 'ritmo') delete t.ind.ritmo; else if (t.obj.tipo === 'fc') delete t.ind.fc; }
-    return t.obj?.tipo ? objTramo(t.obj, FC.vam, FC.mx) || (t.obj.tipo === 'ritmo' ? 'Ritmo' : 'FC') : ''; };
+  const aleR = t => { if (!objsDe(t).length && (t.ind?.ritmo || t.ind?.fc)) setObjs(t, [t.ind.ritmo && { tipo: 'ritmo', zona: null, valor: t.ind.ritmo }, t.ind.fc && { tipo: 'fc', zona: null, valor: t.ind.fc }]);
+    if (t.ind) objsDe(t).forEach(o => { if (o.tipo === 'ritmo') delete t.ind.ritmo; else if (o.tipo === 'fc') delete t.ind.fc; });
+    return objsDe(t).map(o => objTramo(o, FC.vam, FC.mx) || (o.tipo === 'ritmo' ? 'Ritmo' : o.tipo === 'fc' ? 'FC' : 'Tiempo')).join(' · '); };
   const OTROS = INDICADORES.filter(([k]) => !['tiempo', 'distancia', 'ritmo', 'fc'].includes(k));
   const fila = (t, fi, i, fase) => { const key = `${fi}-${i}`, ale = aleR(t), nom = (fase !== 'principal' && RUN.fases[fi].tramos.length === 1) ? FASES[fi][1] : t.tipo || 'Paso';
     const cab = `<button type="button" class="row" data-r="abre" data-f="${fi}" data-i="${i}" style="gap:12px;align-items:flex-start;padding:12px 0;width:100%;background:none;border:0;text-align:left;cursor:pointer;color:inherit">
@@ -9881,9 +9885,12 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
       <label class="f">Tipo de paso<select data-k="tipo" data-f="${fi}" data-i="${i}">${[...new Set([t.tipo, ...TIPOS_TRAMO].filter(Boolean))].map(x => `<option ${x === t.tipo ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label class="f">Tipo de objetivo<select data-k="otipo" data-f="${fi}" data-i="${i}">${[['libre', 'Libre'], ['distancia', 'Distancia'], ['tiempo', 'Tiempo']].map(([v, l]) => `<option value="${v}" ${v === ot ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         ${ot !== 'libre' ? `<label class="f">Objetivo<input type="text" data-k="oval" data-f="${fi}" data-i="${i}" value="${esc(I[ot] || '')}" placeholder="${ot === 'distancia' ? 'Ej. 200 m · 3 km' : 'Ej. 5 min · 30 s'}"></label>` : '<span></span>'}</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label class="f">Ritmo, pulsaciones o tiempo<select data-k="atipo" data-f="${fi}" data-i="${i}"><option value="">Ningún objetivo</option><option value="ritmo" ${o.tipo === 'ritmo' ? 'selected' : ''}>Ritmo</option><option value="fc" ${o.tipo === 'fc' ? 'selected' : ''}>Frecuencia cardiaca</option><option value="tiempo" ${o.tipo === 'tiempo' ? 'selected' : ''}>Tiempo objetivo</option></select></label>
-        ${o.tipo === 'tiempo' ? `<label class="f">Tiempo objetivo<input type="text" data-k="aval" data-f="${fi}" data-i="${i}" value="${esc(o.valor || '')}" placeholder="Ej. 1:20"></label>` : o.tipo ? `<label class="f">${o.tipo === 'ritmo' ? 'Ritmo según su test de 5 min' : 'Pulsaciones según su FC máx.'}<select data-k="azona" data-f="${fi}" data-i="${i}"><option value="">A mano (escribo yo)</option>${[1, 2, 3, 4, 5].map(n => { const vz = o.tipo === 'ritmo' ? ritmoZ(n, FC.vam) : fcZona(n, FC.mx); return `<option value="${n}" ${zz === n ? 'selected' : ''}>Su zona ${n}${vz ? ' · ' + vz : ''}</option>`; }).join('')}</select></label>` : '<span></span>'}</div>
-      ${o.tipo === 'tiempo' ? '<span class="small muted">El alumno ve «Hazlo en 1:20 min»: sin ritmo por km ni pulsaciones, solo el tiempo del tramo.</span>' : o.tipo && !auto ? `<label class="f">${o.tipo === 'ritmo' ? 'Ritmo (valor o intervalo)' : 'Pulsaciones (valor o intervalo)'}<input type="text" data-k="aval" data-f="${fi}" data-i="${i}" value="${esc(o.valor || '')}" placeholder="${o.tipo === 'ritmo' ? 'Ej. 4:30 o 4:20–4:40 min/km' : 'Ej. 150 o 150–165 ppm'}"></label>${zz ? `<span class="small muted">${o.tipo === 'ritmo' ? 'Sin test de carrera: escribe el ritmo a mano (o hazle el test de 5 minutos).' : 'Sin FC máxima: escribe las pulsaciones a mano.'}</span>` : ''}` : auto ? `<span class="small muted">Se le pone solo: <b>${esc(auto)}</b>. Si cambia su test, se actualiza.</span>` : ''}
+      <span class="small"><b>Qué le indicas</b> <span class="muted">(puedes marcar varios: verá todos)</span></span>
+      <div class="chips">${[['ritmo', 'Ritmo'], ['fc', 'Pulsaciones'], ['tiempo', 'Tiempo objetivo']].map(([v, l]) => `<button type="button" data-r="otog" data-v="${v}" data-f="${fi}" data-i="${i}" aria-pressed="${objsDe(t).some(x => x.tipo === v)}">${l}</button>`).join('')}</div>
+      ${objsDe(t).map(o => { const zz = +(o.zona ?? 0), auto = o.tipo !== 'tiempo' && zz ? (o.tipo === 'ritmo' ? ritmoZ(zz, FC.vam) : fcZona(zz, FC.mx)) : '', at = `data-f="${fi}" data-i="${i}" data-t="${o.tipo}"`;
+        if (o.tipo === 'tiempo') return `<label class="f">Tiempo objetivo<input type="text" data-k="aval" ${at} value="${esc(o.valor || '')}" placeholder="Ej. 1:20"></label>`;
+        return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label class="f">${o.tipo === 'ritmo' ? 'Ritmo según su test de 5 min' : 'Pulsaciones según su FC máx.'}<select data-k="azona" ${at}><option value="">A mano (escribo yo)</option>${[1, 2, 3, 4, 5].map(n => { const vz = o.tipo === 'ritmo' ? ritmoZ(n, FC.vam) : fcZona(n, FC.mx); return `<option value="${n}" ${zz === n ? 'selected' : ''}>Su zona ${n}${vz ? ' · ' + vz : ''}</option>`; }).join('')}</select></label>
+          ${!auto ? `<label class="f">${o.tipo === 'ritmo' ? 'Ritmo (valor o intervalo)' : 'Pulsaciones (valor o intervalo)'}<input type="text" data-k="aval" ${at} value="${esc(o.valor || '')}" placeholder="${o.tipo === 'ritmo' ? 'Ej. 4:30 o 4:20–4:40' : 'Ej. 150 o 150–165'}"></label>` : `<span class="small muted" style="align-self:end">Se le pone solo: <b>${esc(auto)}</b></span>`}</div>`; }).join('')}
       <details${OTROS.some(([k]) => I[k] != null) ? ' open' : ''}><summary class="small muted">Más datos (series, repeticiones, recuperación, zonas)</summary><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${OTROS.map(([k, l, ph]) => `<label class="f">${l}<input type="text" data-k="ind" data-n="${k}" data-f="${fi}" data-i="${i}" value="${esc(I[k] || '')}" placeholder="${esc(ph)}"></label>`).join('')}</div></details>
       <label class="f">Observaciones<textarea data-k="obs" data-f="${fi}" data-i="${i}" rows="2" placeholder="${t.tipo === 'Escaleras' ? 'Ej. 3 series de cada: skipping de 1 en 1…' : 'Qué tiene que hacer y cómo'}">${esc(t.obs || '')}</textarea></label>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm ghost" data-r="sube" data-f="${fi}" data-i="${i}" aria-label="Subir">↑</button><button type="button" class="btn sm ghost" data-r="baja" data-f="${fi}" data-i="${i}" aria-label="Bajar">↓</button><span class="grow"></span>
@@ -9908,21 +9915,22 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
   const runT = el => RUN.fases[+el.dataset.f]?.tramos[+el.dataset.i];
   $('#b-run').addEventListener('input', ev => { const el = ev.target, t = el.dataset.k && runT(el); if (!t) return; t.ind ||= {};
     if (el.dataset.k === 'oval') { const k = t.ind.distancia != null ? 'distancia' : 'tiempo'; t.ind[k] = el.value.trim(); }
-    else if (el.dataset.k === 'aval') { (t.obj ||= {}).valor = el.value.trim() || null; }
+    else if (el.dataset.k === 'aval') { const o = objsDe(t).find(x => x.tipo === el.dataset.t); if (o) { o.valor = el.value.trim() || null; setObjs(t, objsDe(t)); } }
     else if (el.dataset.k === 'ind') { const v = el.value.trim(); if (v) t.ind[el.dataset.n] = v; else delete t.ind[el.dataset.n]; }
     else if (el.dataset.k === 'obs') t.obs = el.value; });
   $('#b-run').addEventListener('change', ev => { const el = ev.target, t = el.dataset.k && runT(el); if (!t) return; t.ind ||= {}; const k = el.dataset.k;
-    if (k === 'tipo') { const zp = zonaN(t.tipo); t.tipo = el.value; const zn = zonaN(t.tipo); if (t.obj?.tipo && (!t.obj.zona || t.obj.zona === zp) && zn) t.obj.zona = zn; }
+    if (k === 'tipo') { const zp = zonaN(t.tipo); t.tipo = el.value; const zn = zonaN(t.tipo); objsDe(t).forEach(o => { if (o.tipo !== 'tiempo' && (!o.zona || o.zona === zp) && zn) o.zona = zn; }); }
     else if (k === 'otipo') { const v = t.ind.distancia || t.ind.tiempo || ''; delete t.ind.distancia; delete t.ind.tiempo; if (el.value !== 'libre') t.ind[el.value] = v; }
-    else if (k === 'atipo') { if (!el.value) delete t.obj; else t.obj = { tipo: el.value, zona: el.value === 'tiempo' ? null : t.obj?.zona ?? (zonaN(t.tipo) || null), valor: t.obj?.tipo === el.value ? t.obj.valor : null }; }
-    else if (k === 'azona') { (t.obj ||= {}).zona = +el.value || null; }
+    else if (k === 'azona') { const o = objsDe(t).find(x => x.tipo === el.dataset.t); if (o) { o.zona = +el.value || null; setObjs(t, objsDe(t)); } }
     else return; pintarRun(); });
   $('#b-run').addEventListener('click', ev => {
     const x = ev.target.closest('[data-r]'); if (!x) return; ev.preventDefault(); ev.stopPropagation();
     const r = x.dataset.r, fi = +x.dataset.f, F = RUN.fases[fi], i = +x.dataset.i, nuevo = (fase, rec) => ({ tipo: rec ? 'Recuperación activa' : fase === 'principal' ? 'Series' : fase === 'calentamiento' ? 'Zona 2' : 'Zona 1', ind: { [fase === 'principal' && !rec ? 'distancia' : 'tiempo']: '' }, obs: '' });
-    const swap = (a, b) => { const K = ['tipo', 'ind', 'obs', 'obj'], A = F.tramos[a], B = F.tramos[b]; if (!A || !B) return; K.forEach(k => { const v = A[k]; A[k] = B[k]; B[k] = v; if (A[k] === undefined) delete A[k]; if (B[k] === undefined) delete B[k]; }); abierto = `${fi}-${b}`; };
+    const swap = (a, b) => { const K = ['tipo', 'ind', 'obs', 'obj', 'objs'], A = F.tramos[a], B = F.tramos[b]; if (!A || !B) return; K.forEach(k => { const v = A[k]; A[k] = B[k]; B[k] = v; if (A[k] === undefined) delete A[k]; if (B[k] === undefined) delete B[k]; }); abierto = `${fi}-${b}`; };
     if (r === 'abre') abierto = abierto === `${fi}-${i}` ? null : `${fi}-${i}`;
     else if (r === 'cierra') abierto = null;
+    else if (r === 'otog') { const t = F.tramos[i], l = objsDe(t), v = x.dataset.v;   /* ritmo, pulsaciones y tiempo se pueden combinar */
+      setObjs(t, l.some(o => o.tipo === v) ? l.filter(o => o.tipo !== v) : [...l, { tipo: v, zona: v === 'tiempo' ? null : (zonaN(t.tipo) || null), valor: null }].sort((a, b) => ['ritmo', 'fc', 'tiempo'].indexOf(a.tipo) - ['ritmo', 'fc', 'tiempo'].indexOf(b.tipo))); }
     else if (r === 'add') { F.tramos.push(nuevo(F.fase)); abierto = `${fi}-${F.tramos.length - 1}`; }
     else if (r === 'addg') { F.tramos.splice(i + 1, 0, { ...nuevo(F.fase, true), con: true }); abierto = `${fi}-${i + 1}`; }
     else if (r === 'rep') { F.tramos.push({ ...nuevo('principal'), vueltas: 4 }, { ...nuevo('principal', true), con: true }); abierto = `${fi}-${F.tramos.length - 2}`; }
@@ -10613,7 +10621,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v613';
+const APP_VER = 'v614';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
