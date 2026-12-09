@@ -21,7 +21,7 @@ const Nutricion = (() => {
   const MOMENTOS = ['Desayuno', 'Media mañana', 'Comida', 'Merienda', 'Cena', 'Otro'];
   const ENCAJA = [[2, 'Sí, de mi plan', 'ok'], [1, 'Más o menos', 'warn'], [0, 'No', 'bad']];
   const GRUPOS = [
-    ['Proteínas', [['Pechuga de pollo o pavo', '1 palma'], ['Ternera magra', '1 palma'], ['Cerdo magro / lomo', '1 palma'], ['Salmón', '1 palma'], ['Merluza / pescado blanco', '1–2 palmas'], ['Atún al natural', '1 lata'], ['Gambas / marisco', '1 plato pequeño'], ['Huevos', '2 unidades'], ['Claras de huevo', '4 claras'], ['Yogur griego natural', '1 envase'], ['Queso fresco batido', '1 envase'], ['Queso fresco', '1 tarrina'], ['Jamón serrano o cocido', '4 lonchas'], ['Tofu', '1 palma'], ['Proteína en polvo', '1 cacito']]],
+    ['Proteínas', [['Pechuga de pollo o pavo', '1 palma'], ['Ternera magra', '1 palma'], ['Cerdo magro / lomo', '1 palma'], ['Salmón', '1 palma'], ['Merluza / pescado blanco', '1–2 palmas'], ['Atún al natural', '1 lata'], ['Gambas / marisco', '1 plato pequeño'], ['Huevos', '2 unidades'], ['Claras de huevo', '4 claras'], ['Yogur griego natural', '1 envase'], ['Queso fresco batido', '1 envase'], ['Queso cottage', '1 tarrina'], ['Queso fresco', '1 tarrina'], ['Jamón serrano o cocido', '4 lonchas'], ['Tofu', '1 palma'], ['Proteína en polvo', '1 cacito']]],
     ['Hidratos', [['Arroz cocido', '½ taza'], ['Pasta cocida', '1 taza'], ['Patata o boniato', '1 mediana'], ['Pan integral', '2 rebanadas'], ['Copos de avena', '½ taza'], ['Quinoa o cuscús cocido', '½ taza'], ['Arroz o cuscús crudos', '¼ de taza (≈ 45 g)'], ['Pasta corta cruda (macarrones…)', '½ taza (≈ 50 g)'], ['Espaguetis crudos', '1 manojo del grosor de una moneda de 2 € (≈ 60 g)'], ['Lentejas cocidas', '½ taza'], ['Garbanzos cocidos', '½ taza'], ['Alubias cocidas', '½ taza'], ['Tortitas de arroz o maíz', '3 unidades'], ['Fruta', '1 pieza'], ['Plátano', '1 unidad'], ['Frutos rojos', '1 taza']]],
     ['Grasas', [['Aceite de oliva virgen extra', '1 cucharada'], ['Aguacate', '½ unidad'], ['Frutos secos', '1 puñado'], ['Crema de cacahuete', '1 cucharada'], ['Aceitunas', '10 unidades'], ['Queso curado', '2 lonchas'], ['Chocolate negro 85 %', '2 onzas'], ['Semillas', '1 cucharada']]],
     ['Verduras y lácteos', [['Ensalada', '1 plato'], ['Verdura cocinada', '1 plato'], ['Gazpacho o crema de verduras', '1 vaso'], ['Leche', '1 vaso'], ['Kéfir', '1 vaso'], ['Bebida vegetal', '1 vaso'], ['Café o infusión', '1 taza']]],
@@ -898,6 +898,8 @@ const Nutricion = (() => {
     ['Claras de huevo', 50, 11, 0.7, 0.2, 'P', ['clara', 'claras', 33]],
     ['Jamón serrano', 240, 31, 0, 13, 'P', ['loncha fina', 'lonchas finas', 10]],
     ['Queso fresco batido 0 %', 46, 8, 3.5, 0.2, 'P', ['tarrina', 'tarrinas', 250]],
+    ['Queso cottage 0 % MG', 70, 12.4, 3.4, 0.4, 'P', ['tarrina', 'tarrinas', 200]],
+    ['Queso cottage (leche entera)', 98, 11, 3.4, 4.3, 'P', ['tarrina', 'tarrinas', 200]],
     ['Yogur alto en proteína', 60, 10, 4, 0.2, 'P', ['envase', 'envases', 200]],
     ['Tofu firme', 120, 13, 2, 7, 'P', ['taza en dados', 'tazas en dados', 150]],
     ['Proteína en polvo (whey)', 380, 78, 6, 6, 'P', ['cacito', 'cacitos', 30]],
@@ -1072,7 +1074,7 @@ const Nutricion = (() => {
     'Ternera magra en crudo': [90, 250], 'Ternera magra cocinada': [70, 200], 'Lomo de cerdo en crudo': [90, 250],
     'Salmón en crudo': [100, 220], 'Pescado blanco en crudo (merluza, bacalao…)': [100, 300], 'Gambas o langostinos pelados': [80, 250],
     'Atún al natural (escurrido)': [1, 3, 1, 'ud'], 'Huevo entero': [1, 3, 1, 'ud', 0.35], 'Claras de huevo': [2, 8, 1, 'ud'],
-    'Jamón serrano': [20, 80, 10], 'Queso fresco batido 0 %': [100, 350, 25], 'Yogur alto en proteína': [1, 2, 1, 'ud'],
+    'Jamón serrano': [20, 80, 10], 'Queso fresco batido 0 %': [100, 350, 25], 'Queso cottage 0 % MG': [100, 300, 25], 'Queso cottage (leche entera)': [100, 250, 25], 'Yogur alto en proteína': [1, 2, 1, 'ud'],
     'Tofu firme': [80, 250], 'Proteína en polvo (whey)': [15, 45, 5],
     'Patata cocida': [80, 500], 'Boniato cocido': [80, 450], 'Patata cruda (pelada)': [80, 500], 'Boniato crudo (pelado)': [80, 450], 'Yuca cocida': [80, 350], 'Quinoa cocida': [60, 300], 'Cuscús cocido': [60, 300],
     'Ñoquis cocidos': [80, 300], 'Pan integral': [1, 4, 1, 'ud'], 'Pan blanco': [1, 4, 1, 'ud'], 'Copos de avena': [20, 120, 5], 'Lentejas secas (sin cocer)': [20, 130, 5], 'Garbanzos secos (sin cocer)': [20, 130, 5], 'Alubias secas (sin cocer)': [20, 130, 5], 'Guisantes cocidos': [40, 250], 'Pasta integral cocida': [60, 350], 'Tortilla de trigo (wrap)': [1, 3, 1, 'ud'],

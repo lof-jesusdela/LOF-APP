@@ -12,7 +12,7 @@ const MenuSemana = (() => {
     [/atun|bonito|caballa|sardina/, 'Atún al natural (escurrido)'], [/gamba|langostino|marisco/, 'Gambas o langostinos pelados'],
     [/huevo|tortilla|revuelto|omelet/, 'Huevo entero'], [/clara/, 'Claras de huevo'], [/jamon/, 'Jamón serrano'], [/tofu|soja/, 'Tofu firme'],
     [/whey|proteina en polvo|batido de proteina/, 'Proteína en polvo (whey)'],
-    [/queso fresco|requeson|cottage/, 'Queso fresco batido 0 %'], [/skyr|yogur proteico|yogur alto/, 'Yogur alto en proteína'], [/yogur griego/, 'Yogur griego natural'],
+    [/cottage.*(entera|normal|enter)/, 'Queso cottage (leche entera)'], [/cottage/, 'Queso cottage 0 % MG'], [/queso fresco|requeson/, 'Queso fresco batido 0 %'], [/skyr|yogur proteico|yogur alto/, 'Yogur alto en proteína'], [/yogur griego/, 'Yogur griego natural'],
     [/kefir/, 'Kéfir natural'], [/leche/, 'Leche semidesnatada'], [/queso(?! fresco)/, 'Queso curado'],
     [/arroz integral/, 'Arroz integral cocido'], [/arroz|paella|risotto|sushi/, 'Arroz blanco cocido'],
     [/pasta|macarron|espagueti|fideo|tallarin|lasana|penne|raviol|canelon/, 'Pasta cocida'], [/patata|papas/, 'Patata cocida'], [/boniato|batata/, 'Boniato cocido'],
