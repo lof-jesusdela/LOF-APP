@@ -2969,7 +2969,7 @@ async function cargarCoach() {
     (async () => { try { await Nutricion.cargarCoach(S.c); } catch (err) { S.c.creacionesNuevas = []; } })(),
     (async () => { const cx = await sb.from('programas').select('id,alumno_id,nombre,dias_semana,' + CTX_COLS.slice(0, -1)).gte('contexto_hasta', sumaDias(hoyISO(), -70)).order('contexto_desde');
       S.c.contextos = cx.error ? [] : (cx.data || []).filter(esContexto); })(),
-    (async () => { const pc = await sb.from('programas').select('id,alumno_id,ciclo,activo'); S.c.progCiclos = pc.error ? null : (pc.data || []); })(),
+    (async () => { let pc = await sb.from('programas').select('id,alumno_id,ciclo,activo,contexto_desde'); if (pc.error) pc = await sb.from('programas').select('id,alumno_id,ciclo,activo'); S.c.progCiclos = pc.error ? null : (pc.data || []); })(),
     (async () => { const [mt, [, ap2]] = await Promise.all([sb.from('metodos').select('*').order('nombre'), pFaAp]); S.c.metodos = mt.data || []; metInfo(S.c.metodos);
       /* Métodos de la app que aún no están en tu lista (p. ej. «Series mixtas»): se crean solos para poder elegirlos en el editor */
       let borr = []; try { borr = JSON.parse((ap2.data || []).find(x => x.clave === 'metodos_borrados')?.valor || '[]'); } catch (e) { /* nada */ }
@@ -4984,9 +4984,12 @@ function alertaBloque(aid, srv) {
   const hoy = hoyISO(), dd = f => Math.round((fecha(f) - fecha(hoy)) / 864e5);
   if (srv?._bloques?.length && S.c.progCiclos) {
     const P = proceso(srv); if (!P || P.antes || P.fuera) return null;
-    const pr = S.c.progCiclos.filter(p => p.alumno_id === aid), tiene = n => pr.some(p => p.ciclo === n) || (n === P.ciclo && pr.some(p => p.ciclo == null && p.activo !== false));
+    /* Tiene entreno para un bloque si hay un programa con ese nº de ciclo, o (para el bloque en curso) su programa activo
+       no lleva nº o lleva uno igual o posterior. Los contextos temporales no cuentan. */
+    const pr = S.c.progCiclos.filter(p => p.alumno_id === aid && !p.contexto_desde), act = pr.filter(p => p.activo !== false);
+    const tiene = (n, enCurso) => pr.some(p => p.ciclo === n) || (enCurso && act.some(p => p.ciclo == null || p.ciclo >= n));
     const cur = P.ciclos.find(c => c.ini <= hoy && c.fin >= hoy); if (!cur) return null;
-    if (!tiene(cur.n)) return `🧱 Empezó el ${nomCiclo(cur)} y no tiene su entreno: sigue con el del anterior. Prepáralo ya`;
+    if (!tiene(cur.n, true)) return act.length ? `🧱 Empezó el ${nomCiclo(cur)} y no tiene su entreno: sigue con el del anterior. Prepáralo ya` : `🧱 Está en el ${nomCiclo(cur)} y no tiene ningún entreno activo. Prepáralo ya`;
     const sig = P.ciclos.find(c => c.n === cur.n + 1), q = dd(cur.fin);
     if (sig && q <= 7 && !tiene(sig.n)) return `🧱 Su ${nomCiclo(cur)} acaba ${q <= 0 ? 'hoy' : q === 1 ? 'mañana' : 'el ' + fCorta(cur.fin)}: prepara el ${nomCiclo(sig)}`;
     return null;
@@ -10622,7 +10625,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v617';
+const APP_VER = 'v618';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
