@@ -4468,16 +4468,17 @@ const tocaDiario = (f, partidos, w) => chkToca(f, partidos) === 'diario' && !(w 
 const NOM_CHK = { diario: 'Check-in diario', lunes: 'Check-in · cierre de semana', partido: 'Check-in · post-partido', semana: 'Semana del equipo' };
 function pendientesFutbol() {
   const s = S.d?.servicio; if (!s?.modulo_futbol || S.d.futbolErr) return [];
-  const w = S.d.wellness || [], hoy = hoyISO(), dow = (fecha(hoy).getDay() + 6) % 7, out = [];
+  const w = S.d.wellness || [], hoy = hoyISO(), dow = (fecha(hoy).getDay() + 6) % 7, out = [], corte = corteChk(s);
+  if (corte > CORTE_CHK && hoy < corte) return [];
   if (hoy < CORTE_CHK) return excPend(w, S.d.partidos).map(([f, t]) => { const pt = (S.d.partidos || []).find(x => x.fecha === f); return { t, f, atr: 1, exc: 1, txt: `${NOM_CHK[t]}${t === 'partido' && pt?.rival ? ' contra ' + pt.rival : ''} · ${fecha(f).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' })}`, sub: '' }; });
-  const jugados = (S.d.partidos || []).filter(p => ptCuenta(p) && p.fecha <= hoy && p.fecha >= sumaDias(hoy, -2) && p.fecha >= CORTE_CHK && !wDe(w, p.fecha, 'partido'));
+  const jugados = (S.d.partidos || []).filter(p => ptCuenta(p) && p.fecha <= hoy && p.fecha >= sumaDias(hoy, -2) && p.fecha >= corte && !wDe(w, p.fecha, 'partido'));
   jugados.forEach(p => out.push({ t: 'partido', f: p.fecha, txt: `${NOM_CHK.partido}${p.rival ? ' contra ' + p.rival : ''}`, sub: p.fecha === hoy ? 'Rellénalo al terminar: antes, durante y después.' : 'Te falta contarle a Jesús cómo fue.' }));
   if (chkToca(hoy, S.d.partidos) === 'lunes' && !wDe(w, hoy, 'lunes')) out.push({ t: 'lunes', f: hoy, txt: NOM_CHK.lunes, sub: 'Tu fatiga después del partido y tu semana con el equipo. 2 minutos.' });
   const dom = dow === 6 ? hoy : dow === 0 ? sumaDias(hoy, -1) : null;
   if (false && dom && !wDe(w, dom, 'semana')) out.push({ t: 'semana', f: dom, txt: 'Cierre de semana', sub: 'La semana que viene del club (entrenos, horarios, partido). Escríbela o sube una foto o PDF. Así Jesús te deja tu semana lista el lunes.' });
   if (!wDe(w, hoy, 'diario') && tocaDiario(hoy, S.d.partidos, w)) out.push({ t: 'diario', f: hoy, txt: NOM_CHK.diario, sub: 'Al levantarte: carga, sueño y fatiga. 30 segundos. Sin él no podrás entrenar hoy.' });
   /* Atrasados: todos los que falten desde que empezó a usar los check-ins, sin límite; no se van hasta que los rellena */
-  const ini = [CORTE_CHK, s.inicio].filter(Boolean).sort().pop();
+  const ini = [corte, s.inicio].filter(Boolean).sort().pop();
   /* Atrasados: el diario solo el de ayer (24 h); post-partido y cierre, hasta 2 días. Lo anterior ya no se reclama */
   for (let d = sumaDias(hoy, -1); d >= ini && d >= sumaDias(hoy, -2); d = sumaDias(d, -1)) {
     const t = chkToca(d, S.d.partidos), pt = (S.d.partidos || []).find(x => x.fecha === d), DL = fecha(d).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -4487,6 +4488,8 @@ function pendientesFutbol() {
   return out;
 }
 const CORTE_CHK = '2026-11-28';
+/* Fecha desde la que se le piden los check-ins de futbolista (al activarle el módulo Fútbol: desde el día siguiente). Antes no se reclama nada */
+const corteChk = srv => [CORTE_CHK, (srv?.avisos_alumno || {}).futbol_desde].filter(Boolean).sort().pop();
 /* Excepción (23 nov, tras el toque de Jesús): el post-partido y el cierre de semana de ESTE fin de semana sí se piden
    ya, sin bloquear nada. Todo lo demás anterior al 28 se pierde. A partir del 28 deja de aplicarse sola. */
 const EXC_CHK = ['2026-11-21', '2026-11-22', '2026-11-23'];
@@ -4495,7 +4498,7 @@ const excPend = (w, p) => EXC_CHK.map(d => [d, chkToca(d, p)]).filter(([d, t]) =
    la app queda bloqueada hasta rellenarlo. No durante un entreno en curso. El chat con Jesús sigue abierto. */
 function chkBloqueaApp() {
   const s = S.d?.servicio; if (!s?.modulo_futbol || S.d.futbolErr || S.modo === 'coach' || S.vista || S.prueba || S.obj || enCurso()) return null;
-  const hoy = hoyISO(), n = new Date(), min = n.getHours() * 60 + n.getMinutes(); if (hoy < CORTE_CHK) return null;
+  const hoy = hoyISO(), n = new Date(), min = n.getHours() * 60 + n.getMinutes(); if (hoy < corteChk(s)) return null;
   return pendientesFutbol().filter(x => x.t === 'lunes' || x.t === 'partido').filter(x => {
     if (x.t !== 'partido' || x.f < hoy) return true;
     const pt = (S.d.partidos || []).find(p => p.fecha === x.f), [h, m] = (pt?.hora ? String(pt.hora).slice(0, 5) : '19:00').split(':').map(Number);
@@ -4514,7 +4517,7 @@ function vBloqueoChk(x) {
 /* Futbolistas: sin el check-in de la mañana (diario o de lunes) no se puede empezar a entrenar */
 function chkBloqueaEntreno(op) {
   const s = S.d?.servicio; if (!s?.modulo_futbol || S.obj || op.editar || S.prueba) return null;
-  const hoy = hoyISO(), w = S.d.wellness || [], fS = op.fecha || hoy; if (fS !== hoy || hoy < CORTE_CHK) return null;
+  const hoy = hoyISO(), w = S.d.wellness || [], fS = op.fecha || hoy; if (fS !== hoy || hoy < corteChk(s)) return null;
   return tocaDiario(hoy, S.d.partidos, w) && !wDe(w, hoy, 'diario') ? 'diario' : null;   /* solo el diario bloquea el entreno */
 }
 /* Fatiga del día: del diario; si no hay, del de lunes o del post-partido (así no quedan huecos) */
@@ -4817,7 +4820,7 @@ function alertasFutbol(aid) {
   const { w } = futDe(aid), out = [], hoy = hoyISO(), dow = (fecha(hoy).getDay() + 6) % 7;
   const uf = ultimaFatiga(w); if (uf && uf.f >= sumaDias(hoy, -1) && uf.v === 7) out.push(['bad', `Fatiga ${uf.v}/10 (${fCorta(uf.f)})`]);   /* 8 o más y las molestias van en «salud» (🩹) */
   const C = cargasSemana(w); if (C.acwr != null && C.acwr > 1.5) out.push(['warn', `Subida fuerte de carga (${fmtNum(C.acwr)} veces su media de 4 semanas): mírala junto a molestias y recuperación`]);
-  { const { p } = futDe(aid); [0, 1].map(k => sumaDias(hoy, -k)).filter(d => d >= CORTE_CHK && chkToca(d, p) === 'lunes' && !wDe(w, d, 'lunes')).slice(0, 1).forEach(d => out.push(['warn', `Sin check-in de cierre de semana (${fCorta(d)})`])); }
+  { const { p } = futDe(aid); [0, 1].map(k => sumaDias(hoy, -k)).filter(d => d >= corteChk(srvDe(aid)) && chkToca(d, p) === 'lunes' && !wDe(w, d, 'lunes')).slice(0, 1).forEach(d => out.push(['warn', `Sin check-in de cierre de semana (${fCorta(d)})`])); }
   return out;
 }
 /* Check-in de los futbolistas: de un día (todos) o los últimos días de uno */
@@ -5553,7 +5556,7 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
   const fut0 = fut, srvC = alumno ? S.d?.servicio : (S.c?.servicios || []).find(x => x.alumno_id === aid);
   const chipPX = x => `<button type="button" data-act="partido" ${alumno ? '' : `data-al="${aid}"`} data-id="${x.id}" class="pxl-btn">${vPartidoXL(x, srvC, true)}</button>`;
   const banChk = d => { if (alumno || !fut0) return ''; const t = chkTipoDia(d, p); if (!t) return '<span class="chk-ban nt">—</span>'; const hecho = wDe(w, d, t), nom = { diario: 'Diario', lunes: 'Cierre', partido: 'Partido' }[t];
-    return d > hoy ? `<span class="chk-ban nt">${nom}</span>` : `<button type="button" class="chk-ban ${hecho ? 'ok' : d < CORTE_CHK ? 'nt' : 'pe'}" data-act="verChkDia" data-al="${aid}" data-f="${d}" data-t="${t}">${hecho ? '✓' : '!'} ${nom}</button>`; };
+    return d > hoy ? `<span class="chk-ban nt">${nom}</span>` : `<button type="button" class="chk-ban ${hecho ? 'ok' : d < corteChk(srvDe(aid)) ? 'nt' : 'pe'}" data-act="verChkDia" data-al="${aid}" data-f="${d}" data-t="${t}">${hecho ? '✓' : '!'} ${nom}</button>`; };
   const col = [...Array(7)].map((_, i) => { const d = sumaDias(lunes, i), M = mdDe(p, d), fut = d > hoy, out = [], antes = [], despues = [];
     const conPt = p.some(x => x.fecha === d), sitio = dia => !conPt ? out : fase(dia) === 0 ? antes : fase(dia) === 2 ? despues : out;
     p.filter(x => x.fecha === d).forEach(x => out.push(fut0 ? chipPX(x) : chipP(x)));
@@ -5695,7 +5698,9 @@ function vFutbolFicha(a) {
   const srv = S.c.servicios.find(x => x.alumno_id === a.id), nC = S.cargaN || 14, G = graficaSueno(w, srv, 14), al = resumenAliW(w, sumaDias(hoyISO(), -13), hoyISO());
   const aliDots = [...Array(14)].map((_, i) => sumaDias(hoyISO(), i - 13)).map(f => { const v = al.por[f]; return `<span class="fchk-dot" title="${esc(fCorta(f))}: ${v === 'si' ? 'cumplida' : v === 'parcial' ? 'a medias' : v === 'no' ? 'no cumplida' : 'sin dato'}" style="background:${v === 'si' ? 'var(--ok)' : v === 'parcial' ? 'var(--gold)' : v === 'no' ? 'var(--bad)' : 'var(--line)'}"></span>`; }).join('');
   const kpi = (t, v, sub, vis, col) => `<div class="card fchk-kpi"><span class="fx-l">${t}</span><b style="${col ? `color:var(--${col})` : ''}">${v}</b><span class="small muted">${sub}</span>${vis ? `<div class="fchk-vis">${vis}</div>` : ''}</div>`;
+  const desde = (srv?.avisos_alumno || {}).futbol_desde;
   return `<div class="fx-ent fchk">
+    <div class="row small" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="grow muted">⚽ Check-ins de futbolista ${desde ? `desde el <b>${esc(fCorta(desde))}</b>` : 'activos'}${desde && desde > hoyISO() ? ': hasta entonces no se le pide ninguno' : ''}.</span><button class="btn sm ghost" data-act="futDesde" data-id="${a.id}">✎ Desde cuándo</button></div>
     ${vSemanaCal(a)}
     ${vCalFut(a)}
     <div class="fchk-kpis">
@@ -7298,6 +7303,7 @@ function formServicio() {
     if (tipo) Object.assign(row, tipo);
     if ($('#sv-habitos').checked || s.modulo_habitos) row.modulo_habitos = $('#sv-habitos').checked;
     if ($('#sv-futbol').checked || s.modulo_futbol) row.modulo_futbol = $('#sv-futbol').checked;
+    if ($('#sv-futbol').checked && !s.modulo_futbol && s.id) row.avisos_alumno = { ...(s.avisos_alumno || {}), futbol_desde: sumaDias(hoyISO(), 1) };   /* empieza a rellenar check-ins mañana: nada atrasado */
     if ($('#sv-oposicion').checked || s.oposicion) row.oposicion = $('#sv-oposicion').checked ? (s.oposicion || 'policia_nacional') : null;
     const op = numero($('#sv-pasos').value); if (op) row.objetivo_pasos = op;
     if (!$('#sv-pasoson').checked || s.pasos_activo === false) row.pasos_activo = $('#sv-pasoson').checked;
@@ -10607,7 +10613,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v612';
+const APP_VER = 'v613';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -10955,6 +10961,10 @@ document.addEventListener('click', async e => {
     case 'isoParar': isoCerrar(true); break;
     case 'isoCerrar': isoCerrar(false); break;
     case 'terminarProc': formTerminar(); break;
+    case 'futDesde': { const sv = srvDe(b.dataset.id); if (!sv?.id) break; const v0 = (sv.avisos_alumno || {}).futbol_desde || sumaDias(hoyISO(), 1);
+      abrirSheet(`<form class="stack" id="f-fd"><h2>Check-ins de futbolista desde…</h2><p class="small muted" style="margin:0">Antes de esa fecha no se le pide ni se le reclama ningún check-in (diario, post-partido ni cierre).</p><label class="f">Primer día<input type="date" id="fd-f" value="${v0}"></label><button class="btn full" type="submit">Guardar</button></form>`);
+      $('#f-fd').addEventListener('submit', async e => { e.preventDefault(); const va = { ...(sv.avisos_alumno || {}), futbol_desde: $('#fd-f').value || null };
+        const { error } = await sb.from('servicios').update({ avisos_alumno: va }).eq('id', sv.id); if (error) return fallo(error); sv.avisos_alumno = va; if (S.ficha?.srv?.id === sv.id) S.ficha.srv.avisos_alumno = va; cerrarSheet(); toast('Guardado'); render(); }); break; }
     case 'entrenoManual': formEntrenoManual(b.dataset.f || null); break;
     case 'pdfCierre': PDF.cierreBono(b.dataset.id || null, b); break;
     case 'ecoTab': S.ecoTab = b.dataset.t; try { localStorage.setItem('lof-eco-tab', S.ecoTab); } catch (e) { } render(); window.scrollTo(0, 0); break;
