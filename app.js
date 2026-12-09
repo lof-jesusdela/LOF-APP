@@ -3841,7 +3841,7 @@ function estadoAlumno0(a) {
   const st = Alertas.de(a.id), items = esFamilia(a.id) ? [] : motivos.map((m, i) => ({ m, n: niveles[i], k: Alertas.clave(m), t: tipoAlerta(m) })).map(x => ({ ...x, comp: T_COMPROMISO.includes(x.t) })).filter(x => (seg || ['pago', 'bono', 'salud', 'foco'].includes(x.t)) && (x.comp ? !(Alertas.cfg(a.id).off || []).includes(x.t) : Alertas.activa(a.id, x.m))).map(x => ({ ...x, ok: !x.comp && st.resueltas.includes(x.k), nueva: !st.vistas.includes(x.k) }));
   const pend = items.filter(x => !x.ok);
   pend.forEach(x => { const n = est.k === 'regreso' && x.n === 'bad' ? 'warn' : x.n; if (n === 'bad' || nivel === 'ok') nivel = n; });
-  return { nivel, motivos: pend.map(x => x.m), items, nuevas: items.filter(x => x.nueva && !x.ok).length, ult, ultSes: ses[0], dpw, dpw4, ctx: ctxDe(a.id), semana, mes, control, ses7: semana };
+  return { nivel, motivos: pend.map(x => x.m), items, nuevas: items.filter(x => x.nueva && !x.ok && !x.comp).length,   /* el número rojo cuenta lo mismo que enseña «Avisos» al tocarlo */ ult, ultSes: ses[0], dpw, dpw4, ctx: ctxDe(a.id), semana, mes, control, ses7: semana };
 }
 /* Lista de incidencias con su botón de solventado (las solventadas, tachadas y con deshacer) */
 /* Avisos parecidos juntos: dos o más del mismo tipo salen en una sola línea (p. ej. «Cambios de peso en 10 ejercicios») */
@@ -3873,6 +3873,8 @@ function verAlertas(id) {
     <b class="small">Pendiente de ti</b>${Compromisos.vFicha(a.id, false)}
     <b class="small">Avisos</b>${e.items.some(x => !x.ok && !x.comp) ? vListaAlertas(a.id, { ...e, items: e.items.filter(x => !x.comp) }) : '<p class="small muted" style="margin:0">Sin avisos.</p>'}
     <div class="row" style="gap:8px"><button class="btn ghost" data-act="alConfig" data-id="${a.id}">🔔 Ajustes de avisos</button><button class="btn grow" data-act="ficha" data-id="${a.id}">Abrir su ficha</button></div></div>`);
+  /* Al verlas, dejan de ser nuevas: se apaga el número rojo del lateral (siguen en la lista hasta que las resuelvas) */
+  if (e.nuevas) Alertas.verTodas(a.id, e.items.map(x => x.m)).then(() => { if ($('#lat-al')) { const tmp = document.createElement('div'); tmp.innerHTML = vLateral(S.ctab); const n = tmp.querySelector('#lat-al'); if (n) $('#lat-al').replaceWith(n); } }).catch(() => { });
 }
 function vAntiguos() {
   const ant = S.c.perfiles.filter(p => p.activo === false && p.rol !== 'coach');
@@ -10625,7 +10627,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v618';
+const APP_VER = 'v619';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
