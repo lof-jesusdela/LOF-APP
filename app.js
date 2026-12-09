@@ -3690,19 +3690,26 @@ const Foco = {
 };
 /* ---------- Salud: dolor, molestias, lesión, sobrecarga o fatiga alta en los últimos 7 días (siempre en rojo y urgente) ---------- */
 const RX_SALUD = /dolor|duel[eo]n?\b|lesi[oó]n|lesionad|sobrecarg|molesti|pinchazo|contractur|esguince|tendin|rotura|tir[oó]n|inflamad|calambre|lumbalgia|ci[aá]tic/i;
+/* «No», «ninguna», «sin molestias», «no me duele nada»… NO son una molestia: ni avisan ni salen en Salud */
+const RX_NO_MOL = /^(no+|nop|nope|na|nada|ningun[ao]?s?|cero|0|x|ok|bien|muy bien|perfecto|genial|estoy bien|todo (bien|ok|perfecto|correcto|genial)|sin (molestias?|dolor(es)?|nada)|ninguna molestia|nada que destacar|no (tengo|noto|siento|hay)( (ningun[ao]?|nada|molestias?|dolor(es)?))*|no me duele( nada)?)( (hoy|gracias|jesus|de momento|por ahora|ahora))*$/;
+const sinMolestia = t => { const x = norm(t).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); return !x || RX_NO_MOL.test(x); };
+const molTxt = t => sinMolestia(t) ? null : String(t).trim();
+const RX_NEG_SALUD = /\b(sin|ning[uú]n[ao]?|nada de|no (?:tengo|noto|siento|hay|tuve|he tenido|me duele)(?: (?:ning[uú]n[ao]?|nada))?)\s+(?:\S+\s+)?(dolor(es)?|molestias?|lesi[oó]n(es)?|sobrecargas?|nada)\b/gi;
+const esSalud = t => RX_SALUD.test(String(t || '').replace(RX_NEG_SALUD, ' '));
 function saludDe(aid) {
   const desde = sumaDias(hoyISO(), -7), out = [], nd = x => { const n = x.dias ? nomDia(x.dias) : ''; return n ? ` (${n})` : ''; }, corta = t => { t = String(t || '').trim(); return t.length > 90 ? t.slice(0, 87) + '…' : t; };
   (S.c.wellness || []).filter(x => x.alumno_id === aid && x.fecha >= desde).forEach(x => { const d = x.datos || {};
-    if (d.molestias?.length) out.push({ f: x.fecha, m: `Molestia: ${d.molestias.join(', ')}${d.molestia_txt ? ' («' + corta(d.molestia_txt) + '»)' : ''}` });
-    else if (d.molestia_txt) out.push({ f: x.fecha, m: `Molestia: «${corta(d.molestia_txt)}»` });
+    const mt = molTxt(d.molestia_txt);
+    if (d.molestias?.length) out.push({ f: x.fecha, m: `Molestia: ${d.molestias.join(', ')}${mt ? ' («' + corta(mt) + '»)' : ''}` });
+    else if (mt) out.push({ f: x.fecha, m: `Molestia: «${corta(mt)}»` });
     if (d.fatiga >= 8) out.push({ f: x.fecha, m: `Fatiga ${d.fatiga}/10` });
     if (d.dolor >= 7) out.push({ f: x.fecha, m: `Dolor muscular ${d.dolor}/10` });
-    if (RX_SALUD.test(d.nota || '')) out.push({ f: x.fecha, m: `«${corta(d.nota)}»` }); });
+    if (esSalud(d.nota)) out.push({ f: x.fecha, m: `«${corta(d.nota)}»` }); });
   (S.c.sesiones || []).filter(x => x.alumno_id === aid && x.fecha >= desde).forEach(x => {
-    [x.nota, x.nota_revision, ...(x.comentarios || []).map(o => o?.texto)].filter(t => RX_SALUD.test(t || '')).forEach(t => out.push({ f: x.fecha, s: x.id, m: `En su entreno${nd(x)}: «${corta(t)}»` }));
+    [x.nota, x.nota_revision, ...(x.comentarios || []).map(o => o?.texto)].filter(t => esSalud(t)).forEach(t => out.push({ f: x.fecha, s: x.id, m: `En su entreno${nd(x)}: «${corta(t)}»` }));
     (x.omitidos || []).filter(o => /dolor|molest/i.test(o?.motivo || '')).forEach(o => out.push({ f: x.fecha, s: x.id, m: `No hizo ${o.nombre || 'un ejercicio'} por dolor o molestia${nd(x)}` })); });
-  (S.c.diario || []).filter(r => r.alumno_id === aid && r.fecha >= desde && RX_SALUD.test(r.observacion || '')).forEach(r => out.push({ f: r.fecha, m: `En su día: «${corta(r.observacion)}»` }));
-  (S.c.checkins || []).filter(k => k.alumno_id === aid && (k.created_at || k.semana_inicio || '') >= desde).forEach(k => Object.entries(k).forEach(([c, v]) => { if (typeof v === 'string' && !/_at$|^id$|alumno/.test(c) && RX_SALUD.test(v)) out.push({ f: (k.created_at || k.semana_inicio).slice(0, 10), m: `En su check-in: «${corta(v)}»` }); }));
+  (S.c.diario || []).filter(r => r.alumno_id === aid && r.fecha >= desde && esSalud(r.observacion)).forEach(r => out.push({ f: r.fecha, m: `En su día: «${corta(r.observacion)}»` }));
+  (S.c.checkins || []).filter(k => k.alumno_id === aid && (k.created_at || k.semana_inicio || '') >= desde).forEach(k => Object.entries(k).forEach(([c, v]) => { if (typeof v === 'string' && !/_at$|^id$|alumno/.test(c) && esSalud(v)) out.push({ f: (k.created_at || k.semana_inicio).slice(0, 10), m: `En su check-in: «${corta(v)}»` }); }));
   return out.sort((a, b) => b.f.localeCompare(a.f));
 }
 /* ---------- Radar de adherencia: cumplimiento semana a semana de cada alumno, tendencia y nivel de alerta ---------- */
@@ -4641,7 +4648,8 @@ function formWellness(tipo, f, alumnoId) {
   const ay = sumaDias(f, -1), sesLof = (D.sesiones || []).find(x => x.fecha === ay), pt = (D.partidos || []).find(x => x.fecha === f);
   const q = (t, h) => `<div class="stack" style="gap:6px"><b class="small">${t}</b>${h}</div>`;
   /* Molestias: zonas (varias) + cómo lo nota, justo debajo de la fatiga */
-  const qMol = () => q('¿Alguna molestia en concreto? (opcional)', `${chipsZonas(d.molestias)}<textarea id="w-mol-txt" rows="2" placeholder="Cuéntame dónde y cómo lo notas (opcional)">${esc(d.molestia_txt || '')}</textarea>`);
+  const molPrev = !!((d.molestias || []).length || molTxt(d.molestia_txt));
+  const qMol = () => q('¿Tienes alguna molestia o dolor?', `${siNo('w-mol', prev ? (molPrev ? 'si' : 'no') : '')}<div id="w-mol-x" class="stack" style="gap:6px" ${molPrev ? '' : 'hidden'}><span class="small">¿Dónde? (puedes marcar varias)</span>${chipsZonas(d.molestias)}<textarea id="w-mol-txt" rows="2" placeholder="Cuéntame cómo lo notas y desde cuándo">${esc(molTxt(d.molestia_txt) || '')}</textarea></div>`);
   let cuerpo = '';
   /* Diario: se rellena al levantarse → el entreno es el de AYER; el sueño, el de esta noche */
   const DA = fecha(ay).toLocaleDateString('es-ES', { weekday: 'long' });
@@ -4690,11 +4698,12 @@ function formWellness(tipo, f, alumnoId) {
   F.addEventListener('click', ev => { const q = ev.target.closest('[data-act="quitarCapW"]'); if (!q) return; ev.preventDefault(); ev.stopPropagation(); (d.reloj ||= []).splice(+q.dataset.i, 1); $('#w-gal').innerHTML = d.reloj.length ? `<b class="small">Ya subidas (${d.reloj.length}):</b>${miniW(d.reloj, true)}` : ''; firmarMini(); });
   F.addEventListener('click', ev => {
     const z = ev.target.closest('[data-zona]'); if (z) z.setAttribute('aria-pressed', z.getAttribute('aria-pressed') !== 'true');
-    const sn = ev.target.closest('#w-eq [data-v], #w-lof [data-v]'); if (sn) { const g = sn.parentElement; g.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-pressed', x === sn)); $(`#${g.id}-x`).hidden = sn.dataset.v !== 'si'; }
+    const sn = ev.target.closest('#w-eq [data-v], #w-lof [data-v], #w-mol [data-v]'); if (sn) { const g = sn.parentElement; g.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-pressed', x === sn)); $(`#${g.id}-x`).hidden = sn.dataset.v !== 'si'; }
   });
   F.addEventListener('submit', async e => {
     e.preventDefault();
-    const datos = { molestias: [...F.querySelectorAll('[data-zona][aria-pressed="true"]')].map(x => x.dataset.zona), nota: $('#w-nota').value.trim() || null, molestia_txt: $('#w-mol-txt')?.value.trim() || null };
+    const molSi = F.querySelector('#w-mol [aria-pressed="true"]')?.dataset.v === 'si';   /* «No» = sin molestia, aunque quedara algo escrito */
+    const datos = { molestias: molSi ? [...F.querySelectorAll('[data-zona][aria-pressed="true"]')].map(x => x.dataset.zona) : [], nota: $('#w-nota').value.trim() || null, molestia_txt: molSi ? molTxt($('#w-mol-txt')?.value) : null };
     if (tipo === 'diario') {
       datos.ayer = true;   /* el entreno que cuenta es el de ayer (la carga se apunta en ese día) */
       const eq = F.querySelector('#w-eq [aria-pressed="true"]')?.dataset.v, lf = F.querySelector('#w-lof [aria-pressed="true"]')?.dataset.v;
@@ -4734,7 +4743,7 @@ function formWellness(tipo, f, alumnoId) {
     const r = prev?.id ? await sb.from('wellness').update({ datos }).eq('id', prev.id) : await sb.from('wellness').insert(row);
     if (r.error) { btn.disabled = false; btn.textContent = 'Enviar a Jesús'; return fallo(r.error, /wellness/.test(r.error.message || '') ? 'Falta ejecutar el Bloque 21 en Supabase.' : 'No se ha podido enviar.'); }
     if (pt && tipo === 'partido') await sb.from('partidos').update({ minutos: datos.minutos }).eq('id', pt.id);
-    const mol = (datos.molestias || []).length || datos.molestia_txt || RX_SALUD.test(datos.nota || '');
+    const mol = (datos.molestias || []).length || datos.molestia_txt || esSalud(datos.nota);
     /* Cierre de semana sin planificación del equipo o sin GPS: queda enviado, y que se lo pase a Jesús por WhatsApp en cuanto lo tenga */
     const faltan = tipo === 'lunes' && !alumnoId ? [!datos.semana && !(datos.archivos || []).length && 'la planificación del equipo', !(datos.gps || []).length && 'los datos del GPS'].filter(Boolean) : [];
     const pFaltan = faltan.length ? `<div class="aprox small" style="text-align:left;border-left:4px solid #C9A227">📎 Tus datos quedan actualizados, a falta de <b>${faltan.join(' y ')}</b>. En cuanto los tengas, mándaselos directamente a Jesús por WhatsApp y él los sube.</div>` : '';
@@ -4744,7 +4753,7 @@ function formWellness(tipo, f, alumnoId) {
       $('#w-wa')?.addEventListener('click', () => setTimeout(cerrarSheet, 400)); return;
     }
     if (mol && !alumnoId && !S.vista && !S.prueba) {   /* molestia: aviso al móvil de Jesús y al alumno, que se lo cuente por WhatsApp */
-      const txtM = [(datos.molestias || []).join(', '), datos.molestia_txt || (RX_SALUD.test(datos.nota || '') ? datos.nota : '')].filter(Boolean).join(' · ');
+      const txtM = [(datos.molestias || []).join(', '), datos.molestia_txt || (esSalud(datos.nota) ? datos.nota : '')].filter(Boolean).join(' · ');
       sb.functions.invoke('enviar-aviso-enviar-aviso', { body: { a_coach: true, motivo: 'molestia', cuerpo: `🩹 Molestia en su ${NOM_CHK[tipo].toLowerCase()}: ${txtM}` } }).catch(() => { });
       cerrarSheet(); if (alumnoId) await cargarFutbolCoach(); else await cargarFutbol(S.user.id, S.d); render();
       abrirSheet(`<div class="stack chk-bloq"><div class="chk-bloq-ic">🩹</div><h2 style="margin:0;color:#A32D2D">Has marcado una molestia</h2><p style="margin:0;font-size:17px">Queda guardada en tu check-in, pero <b>escríbele a Jesús por WhatsApp ahora</b> para que lo vea cuanto antes y ajuste tu entreno.</p><span class="small" style="color:#5F5E5A">${esc(txtM)}</span>${pFaltan}<a class="btn full chk-bloq-b" href="${esc(waJesus(`Hola Jesús, en mi ${NOM_CHK[tipo].toLowerCase()} he marcado una molestia: ${txtM}. `))}" target="_blank" rel="noopener" id="w-wa">💬 Escribir a Jesús por WhatsApp</a><button class="btn ghost full" data-act="cerrarSheet">Ya se lo he dicho</button></div>`);
@@ -4767,6 +4776,7 @@ function pasosW(F) {
   const valido = () => { const w = W[i], vis = el => !el.closest('[hidden]');
     if ([...w.querySelectorAll('.choice[id]')].some(c => vis(c) && !c.querySelector('[aria-pressed="true"]'))) return 'Elige Sí o No para seguir.';
     if ([...w.querySelectorAll('.escala10')].some(e => vis(e) && REQ.includes(e.id) && !e.querySelector('[aria-pressed="true"]'))) return 'Elige un número del 1 al 10.';
+    const wm = w.querySelector('#w-mol [aria-pressed="true"]'); if (wm?.dataset.v === 'si' && !w.querySelector('[data-zona][aria-pressed="true"]') && !molTxt($('#w-mol-txt')?.value)) return 'Marca dónde lo notas o cuéntamelo.';
     const mi = w.querySelector('#w-eq-min, #w-min'); if (mi && vis(mi) && mi.value.trim() === '') return mi.id === 'w-min' ? 'Pon los minutos que jugaste (0 si no jugaste).' : 'Pon los minutos del entreno.';
     return ''; };
   const sig = () => { const e = valido(); if (e) return err.textContent = e; if (i < W.length - 1) { i++; ver(); } };
@@ -4953,7 +4963,7 @@ var RevChk = {
   },
   abrir(aid, tipo, row) {
     const a = S.c.perfiles.find(p => p.id === aid), nom = a?.nombre || 'Alumno', d = row.datos || {};
-    const mol = [(d.molestias || []).join(', '), d.molestia_txt ? '«' + d.molestia_txt + '»' : ''].filter(Boolean).join(' · ');
+    const mol = [(d.molestias || []).join(', '), molTxt(d.molestia_txt) ? '«' + molTxt(d.molestia_txt) + '»' : ''].filter(Boolean).join(' · ');
     const qMol = this.q('¿Alguna molestia en concreto?', this.ops([['si', 'Sí'], ['no', 'No']], mol ? 'si' : 'no') + (mol ? `<div class="rv-ans">${esc(mol)}</div>` : ''));
     let titulo = NOM_CHK[tipo] || 'Check-in', fecha = row.fecha ? fLarga(row.fecha) : '', c = '';
     if (tipo === 'diario') c = this.q('¿Entrenó ayer con el equipo?', this.ops([['si', 'Sí'], ['no', 'No']], d.eq_min ? 'si' : 'no') + (d.eq_min ? `<div class="rv-ans">${d.eq_min} min</div>` + this.esc10(d.eq_rpe, '1 · Suave', '10 · Durísimo') : ''))
@@ -5447,7 +5457,7 @@ function detalleW(x) {
   else if (x.tipo === 'partido') c = fila('Minutos', d.minutos) + fila('Cansancio antes / después', `${d.antes ?? '—'} / ${d.despues ?? '—'}`) + fila('Rendimiento', d.durante != null ? d.durante + '/10' : '') + fila('Dureza competitiva', d.rpe != null ? d.rpe + '/10' : '');
   else if (x.tipo === 'lunes') c = fila('Fatiga', d.fatiga != null ? d.fatiga + '/10' : '') + fila('Dolor', d.dolor) + fila('Sueño', d.sueno) + fila('Semana', esc(d.semana || ''));
   else c = d.texto ? `<div class="small pre">${esc(d.texto)}</div>` : '';
-  return `<div class="card stack" style="gap:4px"><b>${cab}</b>${c}${(d.molestias || []).length || d.molestia_txt ? fila('Molestias', esc([(d.molestias || []).join(', '), d.molestia_txt ? '«' + d.molestia_txt + '»' : ''].filter(Boolean).join(' · '))) : ''}${d.nota ? `<div class="small muted">"${esc(d.nota)}"</div>` : ''}${(d.reloj || []).length ? `<div class="small muted">Capturas del reloj (${d.reloj.length})</div>${miniW(d.reloj)}` : ''}${botonesArchivos(x)}${verC}</div>`;
+  return `<div class="card stack" style="gap:4px"><b>${cab}</b>${c}${(d.molestias || []).length || molTxt(d.molestia_txt) ? fila('Molestias', esc([(d.molestias || []).join(', '), molTxt(d.molestia_txt) ? '«' + molTxt(d.molestia_txt) + '»' : ''].filter(Boolean).join(' · '))) : ''}${d.nota ? `<div class="small muted">"${esc(d.nota)}"</div>` : ''}${(d.reloj || []).length ? `<div class="small muted">Capturas del reloj (${d.reloj.length})</div>${miniW(d.reloj)}` : ''}${botonesArchivos(x)}${verC}</div>`;
 }
 function vSemanaCal(a) {
   const f = S.ficha, hoy = hoyISO(), lunes = f.semFut || lunesDe(hoy), { w } = futDe(a.id), L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'], sel = f.diaFut;
@@ -10629,7 +10639,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v621';
+const APP_VER = 'v622';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
