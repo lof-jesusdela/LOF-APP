@@ -726,7 +726,13 @@ Tandas.ed = {
       cont.innerHTML = this.html(met, pauta, cambio); const panel = cont.querySelector('.as-panel'); if (!panel) return; this.rellenaRM(cont, rmDe, cambio); this.previa(panel);
     };
     cont.lofRM = forzar => { if (this.rellenaRM(cont, rmDe, forzar)) volcar(); };
-    const volcar = () => { const panel = cont.querySelector('.as-panel'); if (!panel) return; const p = this.pauta(panel); filas.innerHTML = p.map((t, i) => filaTramo(t, i === 0)).join(''); this.previa(panel); };
+    /* Pesos escritos a mano en la pauta (p. ej. la 2ª tanda de un dropset): se respetan aunque el asistente recalcule el resto con su % */
+    const volcar = () => { const panel = cont.querySelector('.as-panel'); if (!panel) return; const p = this.pauta(panel);
+      const man = [...filas.querySelectorAll('[data-tramo]')].map(f => { const i = f.querySelector('[data-k="kg"]'); return i?.dataset.man === '1' && i.value.trim() ? i.value : null; });
+      filas.innerHTML = p.map((t, i) => filaTramo(man[i] != null ? { ...t, kg: man[i] } : t, i === 0)).join('');
+      [...filas.querySelectorAll('[data-tramo]')].forEach((f, i) => { if (man[i] != null) { const k = f.querySelector('[data-k="kg"]'); if (k) { k.dataset.man = '1'; k.style.borderColor = '#C9A227'; k.title = 'Peso puesto a mano: el asistente no lo cambia'; } } });
+      this.previa(panel); };
+    if (!filas.dataset.manKg) { filas.dataset.manKg = '1'; filas.addEventListener('input', ev => { const i = ev.target; if (i?.dataset?.k !== 'kg') return; i.dataset.man = i.value.trim() ? '1' : ''; i.style.borderColor = i.value.trim() ? '#C9A227' : ''; }); }
     metSel.addEventListener('change', () => { pintar(true); volcar(); });
     cont.addEventListener('input', ev => {
       const panel = cont.querySelector('.as-panel'); if (!panel) return;
