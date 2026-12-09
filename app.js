@@ -6372,7 +6372,7 @@ function vFichaBase() {
     <section class="section"><div class="section-head"><h2>Notas y tareas</h2></div><div class="card stack" style="gap:16px">${vTareasFicha(a, true)}
     <div class="stack" style="gap:6px"><div class="row"><b class="grow">Notas privadas</b><button class="btn sm ghost" data-act="nuevaNota">＋ Nota</button></div>${f.notas.map(n => `<div class="line" style="align-items:flex-start"><span class="small muted num" style="width:64px;flex:none">${esc(fCorta(n.fecha))}</span><div class="small grow">${esc(n.texto)}</div></div>`).join('') || '<div class="small muted">Solo tú ves estas notas.</div>'}</div>
     ${(S.c.recordatorios || []).some(x => !x.hecho_at && x.alumno_id === a.id) ? Negocio.vRecordatorios(a.id, true) : ''}</div></section>
-    <section class="section" id="ac-pend"><div class="section-head"><h2>Próximos y avisos</h2></div><div class="stack" style="gap:12px">
+    <section class="section" id="ac-pend"><div class="section-head"><h2>Próximos y avisos</h2><button class="btn sm ghost" data-act="alConfig" data-id="${a.id}">🔔 Ajustes de avisos</button></div><div class="stack" style="gap:12px">
     ${`<div class="card stack"><b class="small">Próximos</b><!--PROX--><div class="fx-lista">${cmYa.map(x => Compromisos.fila(x, false, false)).join('')}${cmFut.length ? `<div class="small muted" style="margin-top:6px">Más adelante: ${cmFut.map(x => `${esc(Compromisos.T[x.tipo].uno)} (${esc(fCorta(x.vence))})`).join(' · ')}</div>` : ''}</div></div>`}
     <div class="card stack"><div class="row"><b class="grow">Avisos</b>${pend.filter(x => !x.comp).length ? `<span class="pill ${e.nivel}">${pend.filter(x => !x.comp).length}</span>` : '<span class="pill">Sin avisos</span>'}</div>
       ${pend.filter(x => !x.comp).length ? vListaAlertas(a.id, { ...e, items: e.items.filter(x => !x.comp) }, false) : '<p class="small muted" style="margin:0">Señales de su semana (pasos, motivación, cambios de peso…). Las que marcas como vistas pasan al historial.</p>'}
@@ -10621,7 +10621,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v614';
+const APP_VER = 'v615';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
