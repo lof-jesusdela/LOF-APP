@@ -6682,7 +6682,7 @@ async function verSesionLista(id) {
   abrirSheet(`<div class="stack"><h2>Series registradas</h2>${Object.keys(g).sort().map(k => `<div class="stack" style="gap:4px"><h3>${esc(g[k].n)}</h3>${porSerie(g[k].s).map(l => `<div class="small num">Serie ${l[0].serie}: ${l.length > 1 ? l.map((r, i) => `<span class="muted">T${i + 1}</span> ${txtR(r)}`).join(' · ') + ` <span class="muted">(${l.length} tandas)</span>` : txtR(l[0])}</div>`).join('')}</div>`).join('') || '<p class="muted">No hay series registradas.</p>'}<button class="btn ghost full" data-act="cerrarSheet">Cerrar</button></div>`);
 }
 /* El alumno online se mide él mismo una vez al mes */
-const MEDIDAS_ALUMNO = [['cuello', 'Cuello', 'incluida la nuez'], ['cintura', 'Cintura', 'bajo la última costilla'], ['abd_bajo', 'Abdomen bajo', 'a la altura del ombligo'], ['cadera', 'Cadera', 'parte más ancha del glúteo'], ['muslo_d', 'Muslo derecho', 'parte más ancha'], ['muslo_i', 'Muslo izquierdo', 'parte más ancha'], ['gemelo_d', 'Gemelo derecho', 'parte más ancha'], ['gemelo_i', 'Gemelo izquierdo', 'parte más ancha'], ['hombros', 'Anchura de hombros', 'medición más ancha'], ['brazo_d', 'Brazo contraído', 'parte más ancha']];
+const MEDIDAS_ALUMNO = [['cuello', 'Cuello', 'incluida la nuez'], ['pectoral', 'Contorno de pecho', 'a la altura de los pezones'], ['cintura', 'Cintura', 'bajo la última costilla'], ['abd_bajo', 'Abdomen bajo', 'a la altura del ombligo'], ['cadera', 'Cadera', 'parte más ancha del glúteo'], ['muslo_d', 'Muslo derecho', 'parte más ancha'], ['muslo_i', 'Muslo izquierdo', 'parte más ancha'], ['gemelo_d', 'Gemelo derecho', 'parte más ancha'], ['gemelo_i', 'Gemelo izquierdo', 'parte más ancha'], ['hombros', 'Anchura de hombros', 'medición más ancha'], ['brazo_d', 'Brazo contraído', 'parte más ancha']];
 /* Una medición por alumno y día: si ya existe ese día, se actualiza en vez de duplicarla */
 async function guardarMedicion(row) {
   const r = await guardarMedicion0(row);
@@ -6701,11 +6701,12 @@ function formMisMedidas() {
   abrirSheet(`<form class="stack" id="f-mm"><h2>Mis medidas</h2><p class="small">Mídete con una cinta métrica, en cm, a primera hora y antes de comer. Deja vacío lo que no puedas medir.</p>
     <label class="f">Fecha<input type="date" id="mm-f" value="${hoyISO()}" max="${hoyISO()}"></label>
     ${camposPerfil(S.perfil)}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${MEDIDAS_ALUMNO.map(([k, l, h]) => `<label class="f">${l} <span class="muted" style="font-weight:400">· ${h}</span><input type="text" inputmode="decimal" data-campo="${k}" placeholder="cm"></label>`).join('')}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${MEDIDAS_ALUMNO.map(([k, l, h]) => `<label class="f" data-mk="${k}">${l} <span class="muted" style="font-weight:400">· ${h}</span><input type="text" inputmode="decimal" data-campo="${k}" placeholder="cm"></label>`).join('')}</div>
     <label class="f">Peso (si tienes báscula)<input type="text" inputmode="decimal" data-campo="peso" placeholder="kg"></label>
     ${grasaMano ? '' : '<div class="calc-grasa card" style="padding:12px"></div>'}
     ${S.d?.casosErr ? '' : Casos.camposFotos() + Casos.campoTestimonio()}
     <button class="btn full" type="submit">Guardar mis medidas</button></form>`);
+  pechoSegunSexo($('#f-mm'), S.perfil);
   if (!grasaMano) enganchaCalcGrasa($('#f-mm'), S.perfil);
   $('#f-mm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -6736,19 +6737,25 @@ function cambioMed(k, ant, nue, obj) {
   const juicio = !dir || Math.abs(d) < 0.05 ? 'neutro' : d * dir > 0 ? 'mejor' : 'peor';
   return { d, juicio, txt: (d > 0 ? '+' : d < 0 ? '−' : '') + fmtNum(Math.abs(d)) + uMed(k), col: juicio === 'mejor' ? 'ok' : juicio === 'peor' ? 'warn' : 'muted' };
 }
+/* Contorno de pecho: sale siempre, salvo que esté marcada como mujer (en su perfil o en el desplegable del propio formulario) */
+function pechoSegunSexo(form, perfil) {
+  const lb = form?.querySelector('[data-mk="pectoral"]'); if (!lb) return;
+  const sel = form.querySelector('[data-perfil="sexo"]'), ver = () => { lb.hidden = (sel?.value || perfil?.sexo) === 'mujer'; };
+  sel?.addEventListener('change', ver); ver();
+}
 const medAnterior = (lista, f, sinId) => (lista || []).filter(m => m.fecha < f && m.id !== sinId).sort((a, b) => a.fecha.localeCompare(b.fecha)).pop() || null;
 function formMedicion(editId, op = {}) {
   const per = S.c.perfiles.find(p => p.id === S.ficha.id) || {}, srvG = S.c.servicios.find(x => x.alumno_id === S.ficha.id), grasaMano = (srvG?.avisos_alumno || {}).grasa_auto === false, primera = !editId && !(S.ficha.med || []).length, ed = editId ? (S.ficha.med || []).find(m => m.id === +editId || m.id === editId) : null;
   const c = [['peso', 'Peso (kg)'], ['cuello', 'Cuello'], ['cintura', 'Cintura'], ['cadera', 'Cadera'], ['abd_bajo', 'Abdomen bajo'], ['pectoral', 'Pectoral'], ['hombros', 'Hombros'], ['brazo_d', 'Brazo contraído dcho.'], ['brazo_i', 'Brazo contraído izdo.'], ['muslo_d', 'Muslo dcho.'], ['muslo_i', 'Muslo izdo.'], ['gemelo_d', 'Gemelo dcho.'], ['gemelo_i', 'Gemelo izdo.']];
   abrirSheet(`<form class="stack" id="f-med"><h2>${ed ? 'Editar medición' : 'Nueva medición'}</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">Fecha<input type="date" id="m-fecha" value="${hoyISO()}"></label><label class="f">Método<select id="m-met">${METODOS_MED.map(x => `<option>${x}</option>`).join('')}</select></label></div>
     ${camposPerfil(per)}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${c.map(([k, l]) => `<label class="f">${l}<input type="text" inputmode="decimal" id="m-${k}" data-campo="${k}"><small class="m-cmp" data-cmp="${k}"></small></label>`).join('')}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${c.map(([k, l]) => `<label class="f" data-mk="${k}">${l}<input type="text" inputmode="decimal" id="m-${k}" data-campo="${k}"><small class="m-cmp" data-cmp="${k}"></small></label>`).join('')}</div>
     <div class="calc-grasa card" style="padding:12px"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">% de grasa <span class="muted" style="font-weight:400">· puedes cambiarlo</span><input type="text" inputmode="decimal" id="m-grasa_pct" data-campo="grasa_pct" placeholder="${grasaMano ? 'escríbelo tú' : 'se calcula solo'}"><small class="m-cmp" data-cmp="grasa_pct"></small></label><label class="f">Grasa (kg)<input type="text" inputmode="decimal" id="m-grasa_kg" data-campo="grasa_kg" placeholder="se calcula solo"><small class="m-cmp" data-cmp="grasa_kg"></small></label></div>
     ${srvG ? `<label class="row small" style="gap:10px;align-items:flex-start"><input type="checkbox" id="m-gmano" ${grasaMano ? 'checked' : ''} style="margin-top:3px"><span><b>% de grasa siempre a mano</b> con ${esc((per.nombre || 'este alumno').split(' ')[0])} (cirugía o contornos que alteran el cálculo). Ni sus medidas ni las tuyas lo calcularán solas.</span></label>` : ''}
     <div class="card small stack" id="m-resumen" style="padding:12px;gap:4px" hidden></div>
     <p class="small muted">Perímetros en cm. Deja vacío lo que no midas. Si usas báscula de bioimpedancia, puedes escribir su % de grasa encima del calculado.</p><button class="btn full" type="submit">Guardar ${ed ? 'cambios' : 'medición'}</button>${ed ? '<button class="btn ghost full" type="button" id="m-del" style="color:var(--bad)">Eliminar esta medición</button>' : ''}</form>`);
-  const fm = $('#f-med'); let manual = grasaMano, kgMano = false, ini = true;
+  const fm = $('#f-med'); let manual = grasaMano, kgMano = false, ini = true; pechoSegunSexo(fm, per);
   if (ed) {
     $('#m-fecha').value = ed.fecha; if ($('#m-met') && ed.metodo) $('#m-met').value = ed.metodo;
     fm.querySelectorAll('[data-campo]').forEach(i => { if (ed[i.dataset.campo] != null) i.value = String(ed[i.dataset.campo]).replace('.', ','); }); manual = grasaMano || ed.grasa_pct != null;
@@ -10639,7 +10646,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v622';
+const APP_VER = 'v623';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
