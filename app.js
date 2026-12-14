@@ -4272,33 +4272,23 @@ async function pegarSemana(l) {
     await Clip.pegarEn(c.dias, pid, null, fija); toast('Semana modificada y entreno pegado'); await refrescarEditor();
   } catch (err) { fallo(err, 'No se ha podido pegar.'); }
 }
+/* Debajo del calendario de la ficha: cómo está esa semana y qué puedes hacer con ella (la semana es la que muestra el calendario) */
 function vSemanasNav(f, a) {
-  const L0 = lunesDe(hoyISO()), l = (S.fsem?.aid === a.id && S.fsem.l) || L0, rel = Math.round((fecha(l) - fecha(L0)) / (7 * 864e5));
-  const et = rel === 0 ? 'Esta semana' : rel === -1 ? 'Semana anterior' : rel === 1 ? 'Semana próxima' : rel < 0 ? `Hace ${-rel} semanas` : `Dentro de ${rel} semanas`;
-  const { pr: pat, c: bl } = patronSemana(f, l), aj = ctxEnSemana(semanasAj(f), l), pr = aj || pat, pasada = rel < 0;
+  const L0 = lunesDe(hoyISO()), l = f.semFut || L0, rel = Math.round((fecha(l) - fecha(L0)) / (7 * 864e5));
+  const { pr: pat } = patronSemana(f, l), aj = ctxEnSemana(semanasAj(f), l), pasada = rel < 0;
   const ant = ctxEnSemana(semanasAj(f), sumaDias(l, -7)), nom = (a.nombre || '').split(' ')[0];
-  const semBl = bl ? Math.floor((fecha(l) - fecha(lunesDe(bl.ini))) / (7 * 864e5)) + 1 : null;
-  const dias = (pr?.dias || []).slice().sort((x, y) => (x.numero || 0) - (y.numero || 0));
   const fija = semanaFija(f.srv), tmp = aj && !/^Semana del /.test(aj.contexto_nombre || '');
-  const estado = tmp ? ['gold', `🌴 Contexto temporal${pasada ? ' · histórico' : ''}`] : aj ? (pasada ? ['', '📚 Histórico · esta semana se modificó'] : ['gold', '✏️ Modificada solo esta semana']) : pat ? (pasada ? ['', `📚 Histórico · ${fija ? 'se hizo la semana patrón' : 'su bloque de entonces'}`] : ['blue', fija ? '★ Semana patrón del bloque' : '🧱 Su bloque, sin cambios']) : ['', 'Sin programa'];
+  const estado = tmp ? ['gold', `🌴 Contexto temporal${pasada ? ' · histórico' : ''}`] : aj ? (pasada ? ['', '📚 Esta semana se modificó'] : ['gold', '✏️ Modificada solo esta semana']) : pat ? (pasada ? ['', `📚 ${fija ? 'Hizo la semana patrón' : 'Su bloque de entonces'}`] : ['blue', fija ? '★ Semana patrón del bloque' : '🧱 Su bloque, sin cambios']) : ['', 'Sin programa'];
+  const asg = (f.planes || []).find(x => x.semana_inicio === l)?.asig || {}, ajustes = fija && (Object.keys(asg).some(k => /^i\d+$/.test(k)) || (asg.extra || []).length || Object.keys(asg.hora || {}).length);
   const destinos = [[L0, 'esta semana'], [sumaDias(L0, 7), 'la próxima']].filter(([d]) => d !== l && !ctxEnSemana(semanasAj(f), d));
-  const acciones = pasada
-    ? (aj ? destinos.map(([d, t]) => `<button class="btn sm" data-act="semCopiar" data-src="${aj.id}" data-l="${d}">⧉ Copiar a ${t}</button>`).join('') + `${fija ? `<button class="btn sm ghost" data-act="hacerPatron" data-id="${aj.id}">★ Convertir en semana patrón del bloque</button>` : ''}` : '')
-    : aj ? `<button class="btn sm" data-act="sesionesContexto" data-id="${aj.id}">✎ Editar esta semana</button>${fija && !tmp ? `<button class="btn sm ghost" data-act="hacerPatron" data-id="${aj.id}">★ Convertir en semana patrón del bloque</button>` : ''}`
-      : `${pat ? `<button class="btn sm" data-act="semAjustar" data-l="${l}">✎ Modificar solo esta semana</button>` : ''}`;
-  const copiarAnt = !pasada && (ant || patronSemana(f, sumaDias(l, -7)).pr) ? `<button class="btn sm ghost" data-act="semCopiarAnt" data-l="${l}">⧉ Copiar la semana anterior</button>` : '';
-  return `<section class="section"><div class="section-head"><h2>Semanas de entreno</h2>${rel ? '<button class="btn sm ghost" data-act="fsem" data-d="0">Hoy</button>' : ''}</div>
-    <div class="card stack" style="gap:12px">
-      <div class="row" style="gap:8px;align-items:center"><button class="btn ghost sem-flecha" data-act="fsem" data-d="-1" aria-label="Semana anterior">‹</button>
-        <div class="grow" style="text-align:center"><b style="font-size:18px">${et}</b><div class="small muted">del ${esc(fCorta(l))} al ${esc(fCorta(sumaDias(l, 6)))}${bl ? ` · ${esc(nomCiclo(bl))}${semBl > 0 ? ` · semana ${semBl} de ${bl.sem}` : ''}` : ''}</div></div>
-        <button class="btn ghost sem-flecha" data-act="fsem" data-d="1" aria-label="Semana siguiente">›</button></div>
-      <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center"><span class="pill ${estado[0]}">${estado[1]}</span>${(() => { const a = (f.planes || []).find(x => x.semana_inicio === l)?.asig || {}, nm = Object.keys(a).filter(k => /^i\d+$/.test(k)).length, nr = (a.extra || []).length; return semanaFija(f.srv) && (nm || nr || Object.keys(a.hora || {}).length) ? `<span class="pill gold">📅 Días ajustados en el calendario${nr ? ` · ${nr} ${nr === 1 ? 'repetición' : 'repeticiones'}` : ''}</span><button class="btn sm ghost" data-act="semReset" data-l="${l}">↺ Recolocar como su semana patrón</button>` : ''; })()}${aj ? `<span class="small muted">${esc(aj.contexto_nombre || '')}</span>` : ''}</div>
-      ${dias.length ? tilesDias(pr, dias) : '<div class="empty">Sin entrenamientos en esta semana.</div>'}
-      ${acciones || copiarAnt || (!pasada && Clip.hay()) ? `<div class="row" style="gap:8px;flex-wrap:wrap">${acciones}${copiarAnt}${!pasada && Clip.hay() ? `<button class="btn sm gold" data-act="semPegar" data-l="${l}">📥 Pegar aquí «${esc(Clip.hay().tipo === 'dia' ? Clip.hay().nombre : Clip.hay().nombre)}»</button>` : ''}</div>` : ''}
-      ${fija && !pasada && rel <= 1 ? `<button class="btn sm gold" data-act="avisarSemana" data-al="${a.id}" data-l="${l}" style="align-self:flex-start">💬 Avisar a ${esc(nom)}: semana lista</button>` : ''}
-      <p class="note" style="margin:0">${pasada ? 'Semana pasada: se ve tal como la hizo. Para reutilizarla, cópiala a esta semana o a la próxima.' : aj ? 'Lo que cambies aquí solo afecta a esta semana. La semana patrón y las demás semanas no cambian.' : (fija ? 'Esta semana repite la semana patrón del bloque. Si algo cambia (partido, carga, mover un entreno), pulsa «Modificar solo esta semana».' : 'Esta semana entrena su bloque tal cual. Si algo cambia solo esta semana, pulsa «Modificar solo esta semana».')}</p>
-    </div>
-    </section>`;
+  const b = (cls, act, txt, extra = '') => `<button class="btn ${cls}" data-act="${act}" ${extra}>${txt}</button>`;
+  const prin = pasada ? '' : aj ? b('full', 'sesionesContexto', '✎ Editar esta semana', `data-id="${aj.id}"`) : pat ? b('full', 'semAjustar', '✎ Modificar solo esta semana', `data-l="${l}"`) : '';
+  const sec = (pasada ? (aj ? destinos.map(([d, t]) => b('sm ghost', 'semCopiar', `⧉ Copiar a ${t}`, `data-src="${aj.id}" data-l="${d}"`)) : [])
+    : [fija && aj && !tmp ? b('sm ghost', 'hacerPatron', '★ Hacerla patrón del bloque', `data-id="${aj.id}"`) : '', (ant || patronSemana(f, sumaDias(l, -7)).pr) ? b('sm ghost', 'semCopiarAnt', '⧉ Copiar semana anterior', `data-l="${l}"`) : '',
+      Clip.hay() ? b('sm gold', 'semPegar', `📥 Pegar «${esc(Clip.hay().nombre)}»`, `data-l="${l}"`) : '']).filter(Boolean);
+  return `<div class="sem-acc"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ${estado[0]}">${estado[1]}</span>${ajustes && !pasada ? `<button class="linkbtn small" data-act="semReset" data-l="${l}">↺ Recolocar como patrón</button>` : ''}</div>
+    ${prin}${sec.length ? `<div class="sem-acc-g">${sec.join('')}</div>` : ''}
+    ${fija && !pasada && rel <= 1 ? b('full gold', 'avisarSemana', `💬 Avisar a ${esc(nom)}: semana lista`, `data-al="${a.id}" data-l="${l}"`) : ''}</div>`;
 }
 /* Futbolistas: la semana en curso tal como la has ajustado (o la patrón si esta semana no se ha tocado) */
 function vSemanaEnCurso(f, a) {
@@ -5569,7 +5559,9 @@ function psDePlan(DP, lunes, ses, dDe, planDias, asig) {
   else if (asig && Object.keys(asig).some(k => k !== 'extra')) {   /* el alumno eligió qué día hace cada sesión (puede cambiar el orden) */
     const hechoN = new Set(ses.filter(x => x.fecha >= lunes && x.fecha <= fin).map(x => dDe(x.dia_id)?.numero));
     DP.filter(d => !hechoN.has(d.numero) && asig[d.numero] != null).forEach(d => { PS[d.numero] = +asig[d.numero]; }); }
-  else { const pl = (planDias || []).slice().sort((a, b) => a - b), hechoN = new Set(ses.filter(x => x.fecha >= lunes && x.fecha <= fin).map(x => dDe(x.dia_id)?.numero));
+  else { const oc0 = ocultosAlt(DP, lunes, ses, x => dDe(x.dia_id)?.numero), nAct = DP.filter(d => !oc0.has(d.numero) && d.tipo_dia !== 'descanso').length;
+    /* Sin días elegidos en su check-in: por defecto, repartidos de lunes a domingo según cuántos entrenos tiene (3 → L·X·V, 4 → L·M·J·S…). Él lo cambia en su check-in o en Entreno */
+    const pl = ((planDias || []).length ? planDias.slice() : [...Array(Math.min(7, nAct))].map((_, i) => Math.floor(i * 7 / nAct))).sort((a, b) => a - b), hechoN = new Set(ses.filter(x => x.fecha >= lunes && x.fecha <= fin).map(x => dDe(x.dia_id)?.numero));
     const conSes = new Set(ses.filter(x => x.fecha >= lunes && x.fecha <= fin).map(x => (fecha(x.fecha).getDay() + 6) % 7)), libres = pl.filter(k => !conSes.has(k));
     const oc = ocultosAlt(DP, lunes, ses, x => dDe(x.dia_id)?.numero);
     DP.filter(d => !hechoN.has(d.numero) && !oc.has(d.numero) && d.tipo_dia !== 'descanso').forEach((d, k) => { if (libres[k] != null) PS[d.numero] = libres[k]; }); }
@@ -5577,7 +5569,7 @@ function psDePlan(DP, lunes, ses, dDe, planDias, asig) {
 }
 /* El coach ve el calendario de la semana de quien marcó en su check-in los días que va a entrenar */
 function vCalPlanCoach(f, a) {
-  if (!(f.planes || []).length && !(f.progFull && esFlex(f.progFull))) return '';
+  if (!f.progFull && !(f.contextos || []).length) return '';
   const lunes = f.semFut || lunesDe(hoyISO()), pr = ctxEnSemana(f.contextos || [], lunes) || f.progFull; if (!pr?.dias?.length) return '';
   const DP = pr.dias.filter(d => !d.oculto).slice().sort((x, y) => (x.numero || 0) - (y.numero || 0)), todos = [f.progFull, ...(f.contextos || []), ...(f.guardados || [])].filter(Boolean).flatMap(q => q.dias || []), dDe = id => todos.find(d => d.id === id);
   const ses = (f.ses || []).filter(x => !x.previa), pl = f.planes.find(x => x.semana_inicio === lunes);
@@ -6633,7 +6625,7 @@ function vFichaBase() {
     ${srv?.modulo_futbol ? '' : (() => { const B = (f.contextos || []).filter(esBloqueP), c = ctxEnSemana(B, lunesDe(hoyISO())); return `<div class="row small" style="gap:8px;flex-wrap:wrap"><span class="grow">🧱 ${c ? `<b>${esc(c.contexto_nombre)}</b> · ${esc(fCtx(c))}` : B.length ? 'Ahora sin bloque con fechas (programa base)' : 'Sin bloques con fechas'}</span>${c ? `<button class="btn sm gold" data-act="bloqueSig" data-id="${c.id}">Terminar y empezar el siguiente</button>` : ''}<button class="btn sm ghost" data-act="bloqueEnt">＋ Nuevo bloque</button></div>`; })()}
     ${e.control && citaRev(a.id) ? `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><div class="grow">📅 <b>Revisión mensual ${e.control.n} reservada:</b> ${esc(fLarga(citaRev(a.id).fecha))}${citaRev(a.id).hora ? ' a las ' + esc(hhmm(citaRev(a.id).hora)) : ''}</div></div>` : e.control ? `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><div class="grow"><b>Toca su revisión mensual ${e.control.n}</b> (${esc(fCorta(e.control.fecha))}): llamada o videollamada de 10-15 minutos para ver cómo se siente, sus objetivos y su composición corporal.</div><button class="btn sm gold" data-act="revision" data-n="${e.control.n}">Registrar revisión</button></div>` : ''}
   </div></section>`;
-  const fb4 = `<div class="fx-ent">${vBloqueTop(f, a)}${srv?.modulo_futbol ? vCalFut(a) : vCalPlanCoach(f, a)}${vSemanasNav(f, a)}${vAltFicha(f)}<div style="padding:0 2px"><button class="btn ghost full" data-act="fichaSub" data-s="entreno">📚 Bloques, contextos y zonas de FC · histórico y planificación ›</button></div>${IA.vFicha(f, a)}${vPresenciales(srv, f.pres, true)}</div>`;   /* Presenciales al final de Entreno, con el histórico plegado */
+  const fb4 = `<div class="fx-ent">${vBloqueTop(f, a)}${(() => { const cal = srv?.modulo_futbol ? vCalFut(a) : vCalPlanCoach(f, a), acc = vSemanasNav(f, a), k = cal.lastIndexOf('</div></section>'); return k >= 0 ? cal.slice(0, k) + acc + cal.slice(k) : `<section class="section"><div class="card">${acc}</div></section>`; })()}${vAltFicha(f)}<div style="padding:0 2px"><button class="btn ghost full" data-act="fichaSub" data-s="entreno">📚 Bloques, contextos y zonas de FC · histórico y planificación ›</button></div>${IA.vFicha(f, a)}${vPresenciales(srv, f.pres, true)}</div>`;   /* Presenciales al final de Entreno, con el histórico plegado */
   /* Su diario de comidas (pestaña Nutrición, con fotos) también cuenta como días apuntados */
   const com7 = (f.comidas || []).filter(x => !x.compartido && x.fecha >= ult7 && x.fecha <= hoy), diasCom = new Set([...com7.map(x => x.fecha), ...S.c.diario.filter(r => r.alumno_id === a.id && r.fecha >= ult7 && r.fecha <= hoy && (r.ingestas != null || (r.fotos || []).length)).map(r => r.fecha)]).size;
   const fotos7 = com7.flatMap(x => fotosDe(x)); if (fotos7.length) pedirFotos(fotos7.slice(-6));
@@ -10995,7 +10987,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v637';
+const APP_VER = 'v638';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
