@@ -1528,7 +1528,7 @@ function vTusEntrenos(p, hechoSemana, hoyN) {
 function entrenoDeHoy() {
   const D = S.d, p = D.programa; if (!p?.dias?.length) return null;
   const hoy = hoyISO(), lunes = lunesDe(hoy), i = (new Date().getDay() + 6) % 7, DP = p.dias.filter(d => !d.oculto), k = d => norm(d?.titulo || d?.nombre || '');
-  const asg = planDe(lunes)?.asig || null, movido = x => semanaFija(D.servicio) && !!asg && asg['i' + x.id] != null;
+  const asg = planDe(lunes)?.asig || null, movido = x => semanaFija(D.servicio) && !!asg && asg['i' + x.id] != null && SemC.ixN(x) == null;
   let d = semanaFija(D.servicio) && asg ? DP.find(x => movido(x) && +asg['i' + x.id] === i) : null;
   if (!d) d = DP.find(x => !movido(x) && esDia(x, norm(DSEM_L[i])));
   if (!d && semanaFija(D.servicio)) { const pl = horarioDe(D.uid).plan || {}, PB = (D.programaBase?.dias || []);
@@ -5637,8 +5637,8 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
         así una semana modificada (con otros números) no coloca un entreno en el día de otro. */
   const esFut = fut, kDia = d => norm(d?.titulo || d?.nombre || ''), ixN = d => [0, 1, 2, 3, 4, 5, 6].find(k => esDia(d, norm(DSEM_L[k])));
   const wd = x => { if (!fut) return PS[x.numero] !== '' && PS[x.numero] != null ? +PS[x.numero] : null;
+    const n = ixN(x); if (n != null) return n;   /* su nombre (Lunes, Martes…) manda */
     if (OV && OV['i' + x.id] != null) return +OV['i' + x.id];   /* esta semana lo moviste tú a otro día */
-    const n = ixN(x); if (n != null) return n;
     const base = (PB || []).find(z => z.id === x.id) || (PB || []).find(z => kDia(z) && kDia(z) === kDia(x)) || (!(PB || []).length ? x : null);
     return base && PS[base.numero] !== '' && PS[base.numero] != null ? +PS[base.numero] : null; };
   const hr = x => { if (!fut) return ''; if (OV?.hora?.[x.id]) return OV.hora[x.id]; const b = (PB || []).find(z => z.id === x.id) || (PB || []).find(z => kDia(z) && kDia(z) === kDia(x)) || (!(PB || []).length ? x : null); return (b && HH?.[b.numero]) || ''; };
@@ -5771,8 +5771,30 @@ function formCopiarCal(d, nom, pid) {
       const nd = await copiarDiaA(dia, pid, pid, `${src?.titulo || src?.nombre || 'Entreno'} · copia`); cerrarSheet(); toast(`Duplicado como Día ${nd.numero}`);
       await abrirEditor(aid, pid); if (S.editor) { S.editor.dia = nd.id; render(); window.scrollTo(0, 0); } } catch (err) { ev.target.disabled = false; fallo(err, 'No se ha podido duplicar.'); } });
 }
+/* Un solo sitio para el día de un entreno de futbolista: su nombre en la semana de esas fechas.
+   Lo usan el calendario de la ficha, «Su semana» del editor y el selector de día: lo que cambias en uno sale igual en todos y en su app */
+async function renombrarDiaSem(d, k) {
+  const n = SemC.ixN(d), nom = n != null ? capD(k) + String(d.nombre || '').slice(DSEM_L[n].length) : capD(k), up = { nombre: nom };
+  if (n == null && !d.titulo && d.nombre && !/^d[ií]a \d+$/i.test(d.nombre)) up.titulo = d.nombre;
+  const { error } = await sb.from('dias').update(up).eq('id', d.id); if (error) throw error; Object.assign(d, up);
+}
+async function moverEntrenoSemana(f, lunes, diaId, k) {
+  try { toast('Guardando…'); let id = +diaId, c = ctxEnSemana(semanasAj(f), lunes);
+    if (!c || !(c.dias || []).some(d => d.id === id)) {
+      const org = progDeDia(id), base = patronSemana(f, lunes).pr; c = await asegurarSemana(f, lunes); if (!c) throw new Error('No se ha podido preparar su semana');
+      const [o, n] = await Promise.all([sb.from('dias').select('id,numero,nombre,titulo').eq('programa_id', org || base?.id), sb.from('dias').select('id,numero,nombre,titulo').eq('programa_id', c.id)]);
+      const vs = (o.data || []).sort((x, y) => x.numero - y.numero), ns = (n.data || []).sort((x, y) => x.numero - y.numero), kd = x => norm(x?.titulo || x?.nombre || '');
+      const i = vs.findIndex(x => x.id === id); id = (org === base?.id && ns[i]) ? ns[i].id : (ns.find(z => kd(z) === kd(vs[i])) || {}).id; if (!id) throw new Error('No encuentro ese entreno en su semana'); }
+    const d = c.dias.find(x => x.id === id) || (await sb.from('dias').select('*').eq('id', id).single()).data; await renombrarDiaSem(d, k);
+    const pl = (f.planes || []).find(x => x.semana_inicio === lunes); if (pl?.asig && pl.asig['i' + id] != null) { const a = { ...pl.asig }; delete a['i' + id]; const r = await sb.from('plan_semana').update({ asig: a }).eq('alumno_id', f.id).eq('semana_inicio', lunes).select().single(); if (r.data) f.planes = [r.data, ...f.planes.filter(x => x.semana_inicio !== lunes)]; }
+    await cargarProgramasFicha(f); await SemC.sincronizar(f, [lunes]);   /* el resto de ajustes sueltos de esa semana pasa también a su nombre, y se renumera */
+    const I = SemC.info({ prog: ctxEnSemana(semanasAj(f), lunes), alumnoId: f.id }); if (I) { await SemC.renumerar(I); await cargarProgramasFicha(f); }
+    toast(`Movido al ${DSEM_L[k]}`); if (S.editor && S.editor.alumnoId === f.id) await refrescarEditor(); else render();
+  } catch (err) { fallo(err, 'No se ha podido mover.'); }
+}
 async function moverSesionCal(aid, lunes, num, k) {
   const f = S.ficha; if (!f || f.id !== aid) return;
+  if (/^i\d+$/.test(String(num))) return moverEntrenoSemana(f, lunes, +String(num).slice(1), k);
   const asig = asigCal(aid, lunes);
   asig[num] = k;
   await guardarAsig(aid, lunes, asig, `Movido al ${DSEM_L[k]}`);
@@ -9982,15 +10004,18 @@ const SemC = {
   ixN: d => [0, 1, 2, 3, 4, 5, 6].find(k => esDia(d, norm(DSEM_L[k]))),
   base(I, d) { const kd = x => norm(x?.titulo || x?.nombre || ''); return I.PB.find(z => z.id === d.id) || I.PB.find(z => kd(z) && kd(z) === kd(d)) || (!I.PB.length ? d : null); },
   /* Al abrir la ficha: si su semana modificada no va numerada como su calendario (Día 1, 2, 3… de lunes a domingo), se corrige */
-  async sincronizar(f) {
+  async sincronizar(f, semanas) {
     if (!f || !semanaFija(f.srv)) return; const L0 = lunesDe(hoyISO());
-    for (const l of [L0, sumaDias(L0, 7)]) { const c = ctxEnSemana(semanasAj(f), l); if (!c?.dias?.length) continue;
-      const I = this.info({ prog: c, alumnoId: f.id }); if (!I) continue; const L = this.orden(I); if (!L.some((x, i) => x.d.numero !== i + 1)) continue;
+    for (const l of semanas || [L0, sumaDias(L0, 7)]) { const c = ctxEnSemana(semanasAj(f), l); if (!c?.dias?.length) continue;
+      const pl = (f.planes || []).find(x => x.semana_inicio === l), a = { ...(pl?.asig || {}) }; let cambio = false;
+      for (const d of c.dias) { const v = a['i' + d.id]; if (v == null) continue; if (this.ixN(d) !== +v) await renombrarDiaSem(d, +v); delete a['i' + d.id]; cambio = true; }
+      if (cambio) { const r = await sb.from('plan_semana').update({ asig: a }).eq('alumno_id', f.id).eq('semana_inicio', l).select().single(); if (r.data) f.planes = [r.data, ...(f.planes || []).filter(x => x.semana_inicio !== l)]; await cargarProgramasFicha(f); }
+      const c2 = ctxEnSemana(semanasAj(f), l), I = this.info({ prog: c2, alumnoId: f.id }); if (!I) continue; const L = this.orden(I); if (!L.some((x, i) => x.d.numero !== i + 1)) { if (cambio && S.ficha === f && !S.editor) render(); continue; }
       await this.renumerar(I); await cargarProgramasFicha(f); if (S.ficha === f && !S.editor) render(); }
   },
   dia(I, d) {
+    const n = this.ixN(d); if (n != null) return n;   /* el día de la semana del entreno (su nombre) manda, como en «Editar día» y en su app */
     if (I.ctx && I.asig['i' + d.id] != null) return +I.asig['i' + d.id];
-    const n = this.ixN(d); if (n != null) return n;
     const b = I.ctx ? this.base(I, d) : d, v = b ? I.H.plan[b.numero] : null; return v === '' || v == null ? null : +v;
   },
   hora(I, d) { if (I.ctx && (I.asig.hora || {})[d.id]) return I.asig.hora[d.id]; const b = I.ctx ? this.base(I, d) : d; return (b && (I.H.hora || {})[b.numero]) || ''; },
@@ -10027,7 +10052,9 @@ const SemC = {
     }
     try {
       if (I.ctx) { const a = { ...I.asig, hora: { ...(I.asig.hora || {}) } };
-        Object.entries(cambios).forEach(([id, c]) => { if ('k' in c) { if (c.k == null) delete a['i' + id]; else a['i' + id] = c.k; } if ('h' in c) { if (c.h) a.hora[id] = c.h; else delete a.hora[id]; } });
+        for (const [id, c] of Object.entries(cambios)) { const d = I.p.dias.find(x => x.id === +id);
+          if ('k' in c) { delete a['i' + id]; if (c.k != null && d) await renombrarDiaSem(d, c.k); }
+          if ('h' in c) { if (c.h) a.hora[id] = c.h; else delete a.hora[id]; } }
         if (!Object.keys(a.hora).length) delete a.hora;
         const fin = sumaDias(I.lunes, 6), hechos = (I.f?.ses || []).filter(x => x.fecha >= I.lunes && x.fecha <= fin && !x.previa).map(x => (fecha(x.fecha).getDay() + 6) % 7);
         const dias = [...new Set([...hechos, ...Object.entries(a).filter(([k]) => /^i\d+$/.test(k)).map(([, v]) => +v)])].sort((x, y) => x - y);
@@ -10950,7 +10977,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v634';
+const APP_VER = 'v635';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
