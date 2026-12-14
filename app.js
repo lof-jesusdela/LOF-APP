@@ -4245,6 +4245,7 @@ function vBloqueTop(f, a) {
   /* El bloque del proceso ya cambió pero aún no tiene su semana patrón: se sigue usando la del bloque anterior. Avisarlo claro */
   const hereda = fija && bl?.n && cur && cur.ciclo !== bl.n;
   const avisoHereda = hereda ? `<div class="card aprox" style="border:2px solid #C9A227;margin-bottom:10px"><b>⚠ ${esc(nomCiclo(bl))} todavía no tiene semana patrón</b><p class="small" style="margin:4px 0 8px">Por eso aquí y en su app sigue saliendo la de <b>${esc((cur.nombre || '').replace(/^Bloque · /, ''))}</b>. Crea la del bloque nuevo (copiando esta para editarla) o pega una que tengas copiada.</p><button class="btn sm" data-act="nuevoCicloDe" data-id="${a.id}" data-c="${bl.n}">＋ Crear la de ${esc(nomCiclo(bl))}</button></div>` : '';
+  return avisoHereda ? `<section class="section">${avisoHereda}</section>` : '';
   return `<section class="section">${avisoHereda}<details class="card fx-ban"><summary><span class="fx-ban-ic">${fija ? '★' : '🧱'}</span><span class="grow"><span class="eyebrow">${fija ? 'Bloque actual · semana patrón' : 'Bloque actual'}</span><br><b>${esc(cur ? (cur.contexto_nombre || cur.nombre || '').replace(/^Bloque · /, '') : 'Sin programa')}</b>${bl && semBl > 0 ? `<span class="small muted"> · semana ${semBl} de ${bl.sem}</span>` : ''}</span></summary><div class="fx-ban-in stack" style="gap:12px">
     <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-start"><div class="grow" style="min-width:220px">
       <div class="small muted">${[bl && semBl > 0 ? `${esc(bl.nombre || nomCiclo(bl))} · semana ${semBl} de ${bl.sem}` : '', bl ? `hasta el ${esc(fCorta(bl.fin))}` : '', cur ? `${dias.length} ${dias.length === 1 ? 'entrenamiento' : 'entrenamientos'}${cur.dias_semana ? ` · ${cur.dias_semana} días por semana` : ''}` : ''].filter(Boolean).join(' · ')}${fija ? '<br>Se repite cada semana del bloque que no hayas modificado.' : ''}</div></div>
@@ -4288,7 +4289,11 @@ function vSemanasNav(f, a) {
       Clip.hay() ? b('sm gold', 'semPegar', `📥 Pegar «${esc(Clip.hay().nombre)}»`, `data-l="${l}"`) : '']).filter(Boolean);
   return `<div class="sem-acc"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ${estado[0]}">${estado[1]}</span>${ajustes && !pasada ? `<button class="linkbtn small" data-act="semReset" data-l="${l}">↺ Recolocar como patrón</button>` : ''}</div>
     ${prin}${sec.length ? `<div class="sem-acc-g">${sec.join('')}</div>` : ''}
-    ${fija && !pasada && rel <= 1 ? b('full gold', 'avisarSemana', `💬 Avisar a ${esc(nom)}: semana lista`, `data-al="${a.id}" data-l="${l}"`) : ''}</div>`;
+    ${fija && !pasada && rel <= 1 ? b('full gold', 'avisarSemana', `💬 Avisar a ${esc(nom)}: semana lista`, `data-al="${a.id}" data-l="${l}"`) : ''}
+    ${(() => { const cur = fija ? pat : progActual(f), { c: bl } = patronSemana(f, L0), semBl = bl ? Math.floor((fecha(L0) - fecha(lunesDe(bl.ini))) / 6048e5) + 1 : null;
+      return `<details class="sem-mas"><summary class="small">${fija ? '★ Semana patrón' : '🧱 Bloque'}: ${esc(cur ? (cur.contexto_nombre || cur.nombre || '').replace(/^Bloque · /, '') : 'sin programa')}${bl && semBl > 0 ? ` · semana ${semBl} de ${bl.sem}` : ''}</summary><div class="sem-acc-g" style="margin-top:8px">
+        ${!cur ? b('sm', 'editarPrograma', `Crear ${fija ? 'semana patrón' : 'programa'}`, `data-id="${a.id}"`) : fija ? b('sm ghost', 'editarPatron', '✎ Editar semana patrón', `data-id="${a.id}"`) : cur.contexto_desde ? b('sm ghost', 'abrirProg', '✎ Editar bloque', `data-id="${cur.id}"`) : b('sm ghost', 'editarPrograma', '✎ Editar bloque', `data-id="${a.id}"`)}
+        ${b('sm ghost', 'asignarPlantilla', '＋ Plantilla', `data-al="${a.id}"`)}${cur ? b('sm ghost', 'guardarPlantilla', 'Guardar como plantilla', `data-id="${cur.id}"`) : ''}${fija ? b('sm ghost', 'editarBloques', '✎ Semanas de los bloques') : b('sm ghost', 'bloqueEnt', '＋ Nuevo bloque')}</div></details>`; })()}</div>`;
 }
 /* Futbolistas: la semana en curso tal como la has ajustado (o la patrón si esta semana no se ha tocado) */
 function vSemanaEnCurso(f, a) {
@@ -10987,7 +10992,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v638';
+const APP_VER = 'v639';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11540,8 +11545,9 @@ document.addEventListener('click', async e => {
     case 'importarImagenes': await importarImagenes(); break;
     case 'asignarLaminas': asignarLaminas(); break;
     case 'editarPrograma': await abrirEditor(b.dataset.id); break;
+    case 'editarPatron': S.semCModo = 'pat'; await abrirEditor(b.dataset.id); break;
     case 'cerrarEditor': if (S.editor?.plantilla) { S.editor = null; S.ctab = 'plantillas'; await cargarPlantillas(); render(); window.scrollTo(0, 0); break; }
-      S.editor = null; S.verPlan = null; if (S.ficha && !S.ficha.cargando) await cargarProgramasFicha(S.ficha); render(); window.scrollTo(0, 0); break;
+      S.editor = null; S.verPlan = null; S.semCModo = 'sem'; if (S.ficha && !S.ficha.cargando) await cargarProgramasFicha(S.ficha); render(); window.scrollTo(0, 0); break;
     case 'edDia': formDia(b.dataset.id ? +b.dataset.id : null); break;
     case 'nuevoContexto': formContexto(null); break;
     case 'bloqueEnt': formBloqueEnt(b.dataset.id ? +b.dataset.id : null); break;
