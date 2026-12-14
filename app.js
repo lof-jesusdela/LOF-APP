@@ -5415,6 +5415,26 @@ async function copiarSemanaAnterior(l) {
     await recargarContextosCoach(); await cargarProgramasFicha(f); }
   await ajustarSemana(l, false, null, src);
 }
+/* La semana modificada de ese lunes; si no existe, se crea como copia de su semana patrón (sin abrir el editor) */
+async function asegurarSemana(f, lunes) {
+  const ya = ctxEnSemana(semanasAj(f), lunes); if (ya) return ya;
+  const base = patronSemana(f, lunes).pr; if (!base) throw new Error('No tiene programa base');
+  const row = { nombre: `Semana del ${fCorta(lunes)}`, dias_semana: base.dias_semana || (base.dias || []).length || null, contexto_desde: lunes, contexto_hasta: sumaDias(lunes, 6), contexto_nombre: `Semana del ${fCorta(lunes)}` };
+  const { data: np, error } = await sb.from('programas').insert({ ...row, alumno_id: f.id, activo: false }).select().single(); if (error) throw error;
+  await copiarDiasPrograma(base.id, np.id); await migrarAsigSemana(f, lunes, base.id, np.id).catch(e => console.warn('asig', e));
+  await recargarContextosCoach(); await cargarProgramasFicha(f); return ctxEnSemana(semanasAj(f), lunes);
+}
+/* Futbolistas: en una semana modificada, el orden de sus entrenos (Día 1, 2, 3…) sigue el del calendario, de lunes a domingo */
+async function ordenarSemanaCal(f, lunes) {
+  if (!semanaFija(f.srv)) return; const c = ctxEnSemana(semanasAj(f), lunes); if (!c?.dias?.length) return;
+  const ids = new Set(c.dias.map(d => d.id)), orden = [];
+  document.querySelectorAll(`[data-dk]`).forEach(col => col.querySelectorAll(`.cal-drag[data-l="${lunes}"][data-dia]`).forEach(el => { const id = +el.dataset.dia; if (ids.has(id) && !orden.includes(id)) orden.push(id); }));
+  c.dias.slice().sort((a, b) => (a.numero || 0) - (b.numero || 0)).forEach(d => { if (!orden.includes(d.id)) orden.push(d.id); });
+  const cambios = orden.map((id, i) => [id, i + 1]).filter(([id, n]) => c.dias.find(d => d.id === id)?.numero !== n);
+  if (!cambios.length) return;
+  for (const [id, n] of cambios) { const { error } = await sb.from('dias').update({ numero: n }).eq('id', id); if (error) return console.warn('orden', error); }
+  await cargarProgramasFicha(f); render();
+}
 async function ajustarSemana(lunes, anterior, srcId, baseObj) {
   const f = S.ficha, base = baseObj ? baseObj : srcId ? (f.contextos || []).find(x => x.id === srcId) : anterior ? ctxEnSemana(semanasAj(f), sumaDias(lunes, -7)) : patronSemana(f, lunes).pr;
   if (!base) return toast('Este jugador no tiene programa base todavía');
@@ -5685,10 +5705,21 @@ async function guardarAsig(aid, lunes, asig, msg) {
   const { data, error } = await sb.from('plan_semana').upsert({ alumno_id: aid, semana_inicio: lunes, dias, asig }, { onConflict: 'alumno_id,semana_inicio' }).select().single();
   if (error) return fallo(error, /asig/.test(error.message || '') ? 'Falta ejecutar el Bloque 118 en Supabase.' : undefined);
   f.planes = [data, ...(f.planes || []).filter(x => x.semana_inicio !== lunes)]; toast(msg); render();
+  await ordenarSemanaCal(f, lunes).catch(e => console.warn(e));
 }
 async function moverCopiaCal(aid, lunes, j, k) { const a = asigCal(aid, lunes); if (!a.extra?.[j]) return; a.extra[j].k = k; await guardarAsig(aid, lunes, a, `Repetición movida al ${DSEM_L[k]}`); }
 async function quitarCopiaCal(aid, lunes, j) { const a = asigCal(aid, lunes); if (!a.extra?.[j]) return; a.extra.splice(j, 1); await guardarAsig(aid, lunes, a, 'Repetición quitada'); }
-async function repetirCal(aid, lunes, dia, k) { const a = asigCal(aid, lunes); (a.extra ||= []).push({ dia: +dia, k }); await guardarAsig(aid, lunes, a, `Repetido también el ${DSEM_L[k]}`); }
+async function repetirCal(aid, lunes, dia, k) {
+  const f = S.ficha; if (!f || f.id !== aid) return; const pos = asigCal(aid, lunes);   /* dónde está ahora cada entreno (antes de crear la semana) */
+  try { toast('Añadiendo a su semana…');
+    if (!ctxEnSemana(semanasAj(f), lunes) && Object.keys(pos).some(x => x !== 'extra')) await guardarAsig(aid, lunes, pos, 'Preparando su semana…');   /* así lo ya colocado se mantiene en la copia */
+    const c = await asegurarSemana(f, lunes), org = progDeDia(+dia); if (!c || !org) throw new Error('No encuentro el programa de este entreno');
+    const nd = await copiarDiaA(+dia, org, c.id); await cargarProgramasFicha(f);
+    const a = { ...((f.planes || []).find(x => x.semana_inicio === lunes)?.asig || {}) };
+    if (semanaFija(f.srv)) a['i' + nd.id] = k; else a[nd.numero] = k;
+    await guardarAsig(aid, lunes, a, `Añadido a su semana el ${DSEM_L[k]}`);
+  } catch (err) { fallo(err, 'No se ha podido repetir.'); }
+}
 /* Copiar un entreno (con sus bloques y ejercicios) como un día nuevo de otro programa: el de otro alumno o el suyo propio */
 async function copiarDiaA(diaId, origen, destino, titulo) {
   const { data: full, error: e0 } = await sb.from('programas').select(SEL_EDITOR).eq('id', origen).single(); if (e0) throw e0;
@@ -5707,7 +5738,7 @@ function formCopiarCal(d, nom, pid) {
   const aid = d.dataset.al, lun = d.dataset.l, dia = +d.dataset.dia, de = d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1;
   const L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   abrirSheet(`<div class="stack"><h2 style="margin:0">⧉ Copiar</h2><p class="small muted" style="margin:0">${esc(nom)}</p>
-    <details class="card" open><summary><b>Repetirlo otro día de esta semana</b></summary><p class="small muted">Le sale también ese día, a él y a ti. Solo esta semana.</p>
+    <details class="card" open><summary><b>Repetirlo otro día de esta semana</b></summary><p class="small muted">Se añade a su programa de esta semana (si la semana no estaba modificada, se crea su copia). Las demás semanas no cambian.</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">${L.map((l, k) => `<button type="button" class="btn ghost" data-cp="${k}" ${k === de ? 'disabled' : ''}>${l}</button>`).join('')}</div></details>
     <details class="card"><summary><b>Copiarlo a otro alumno</b></summary><p class="small muted">Se añade como un día nuevo en su programa activo, con todos sus bloques y ejercicios.</p>
       <input type="search" id="cp-q" placeholder="Buscar alumno…" autocomplete="off"><div class="stack" id="cp-l" style="gap:6px;max-height:260px;overflow:auto"></div></details>
@@ -5720,10 +5751,17 @@ function formCopiarCal(d, nom, pid) {
   $('#cp-q').addEventListener('input', pinta); pinta();
   $('#cp-l').addEventListener('click', async ev => { const b = ev.target.closest('[data-cpa]'); if (!b) return; const dest = S.c.perfiles.find(x => x.id === b.dataset.cpa);
     if (!pid) return toast('No encuentro el programa de este entreno');
-    const { data: pr } = await sb.from('programas').select('id,nombre').eq('alumno_id', dest.id).eq('activo', true).order('id', { ascending: false }).limit(1);
-    if (!pr?.[0]) return toast(`${(dest.nombre || '').split(' ')[0]} no tiene programa activo`);
-    if (!confirm(`¿Copiar «${nom}» a ${dest.nombre} (${pr[0].nombre})?`)) return;
-    b.disabled = true; try { const nd = await copiarDiaA(dia, pid, pr[0].id); cerrarSheet(); toast(`Copiado a ${(dest.nombre || '').split(' ')[0]} como Día ${nd.numero}`); } catch (err) { b.disabled = false; fallo(err, 'No se ha podido copiar.'); } });
+    const L0 = lunesDe(hoyISO()), n1 = (dest.nombre || '').split(' ')[0];
+    const [{ data: pr }, { data: cx }] = await Promise.all([sb.from('programas').select('id,nombre').eq('alumno_id', dest.id).eq('activo', true).is('contexto_desde', null).order('id', { ascending: false }).limit(1),
+      sb.from('programas').select('id,nombre,contexto_nombre,contexto_desde,contexto_hasta').eq('alumno_id', dest.id).lte('contexto_desde', L0).gte('contexto_hasta', L0)]);
+    const sem = ctxEnSemana((cx || []).filter(x => !esBloqueP(x)), L0);
+    if (!pr?.[0] && !sem) return toast(`${n1} no tiene programa activo`);
+    const ir = async destino => { try { const nd = await copiarDiaA(dia, pid, destino.id); cerrarSheet(); toast(`Copiado a ${n1} como Día ${nd.numero}${destino === sem ? ' (solo esta semana)' : ''}`); if (S.ficha?.id === dest.id) { await cargarProgramasFicha(S.ficha); render(); } } catch (err) { fallo(err, 'No se ha podido copiar.'); } };
+    abrirSheet(`<div class="stack"><h2 style="margin:0">¿Dónde se lo pones a ${esc(n1)}?</h2><p class="small muted" style="margin:0">«${esc(nom)}»</p>
+      ${sem ? `<button type="button" class="btn full" id="cp-sem">Solo en su semana actual <span class="small" style="opacity:.8">(${esc(sem.contexto_nombre || '')})</span></button>` : `<p class="small muted" style="margin:0">Su semana actual no está modificada. Si lo quieres solo para esta semana, abre su ficha → «Modificar solo esta semana» y cópialo después.</p>`}
+      ${pr?.[0] ? `<button type="button" class="btn ${sem ? 'ghost ' : ''}full" id="cp-pr">En su programa · todas las semanas <span class="small" style="opacity:.8">(${esc(pr[0].nombre)})</span></button>` : ''}
+      <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
+    $('#cp-sem')?.addEventListener('click', () => ir(sem)); $('#cp-pr')?.addEventListener('click', () => ir(pr[0])); });
   $('#cp-dup').addEventListener('click', async ev => { if (!pid) return toast('No encuentro el programa de este entreno'); ev.target.disabled = true;
     try { const src = [S.ficha.progFull, S.ficha.prog, ...(S.ficha.contextos || []), ...(S.ficha.programas || [])].filter(Boolean).flatMap(p => p.dias || []).find(x => x.id === dia);
       const nd = await copiarDiaA(dia, pid, pid, `${src?.titulo || src?.nombre || 'Entreno'} · copia`); cerrarSheet(); toast(`Duplicado como Día ${nd.numero}`);
@@ -10786,7 +10824,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v628';
+const APP_VER = 'v629';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
