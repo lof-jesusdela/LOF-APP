@@ -5685,7 +5685,7 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
 async function moverHechaCal(aid, id, f) {
   const fi = S.ficha, x = (fi?.ses || []).find(z => String(z.id) === String(id)) || (S.c?.sesiones || []).find(z => String(z.id) === String(id)); if (!x || x.fecha === f) return;
   if (f > hoyISO()) return toast('No puedes pasar una sesión hecha a un día que aún no ha llegado');
-  if (!confirm(`¿Pasar esta sesión hecha del ${fCorta(x.fecha)} al ${fCorta(f)}? Cambia la fecha en su historial.`)) return;
+  if (!await confirmarApp(`¿Pasar esta sesión hecha del ${fCorta(x.fecha)} al ${fCorta(f)}? Cambia la fecha en su historial.`)) return;
   const { error } = await sb.from('sesiones_hechas').update({ fecha: f }).eq('id', x.id); if (error) return fallo(error);
   [fi?.ses, S.c?.sesiones, S.d?.sesiones].forEach(l => (l || []).forEach(z => { if (z.id === x.id) z.fecha = f; }));
   toast(`Sesión hecha movida al ${DSEM_L[(fecha(f).getDay() + 6) % 7]}`); render();
@@ -5771,6 +5771,15 @@ function formCopiarCal(d, nom, pid) {
       const nd = await copiarDiaA(dia, pid, pid, `${src?.titulo || src?.nombre || 'Entreno'} · copia`); cerrarSheet(); toast(`Duplicado como Día ${nd.numero}`);
       await abrirEditor(aid, pid); if (S.editor) { S.editor.dia = nd.id; render(); window.scrollTo(0, 0); } } catch (err) { ev.target.disabled = false; fallo(err, 'No se ha podido duplicar.'); } });
 }
+/* Confirmar dentro de la app, tras terminar el gesto */
+function confirmarApp(txt, si = 'Sí, cambiar') {
+  return new Promise(res => setTimeout(() => {
+    abrirSheet(`<div class="stack"><h2 style="margin:0">${esc(txt)}</h2><button type="button" class="btn full" id="cf-si">${esc(si)}</button><button type="button" class="btn ghost full" id="cf-no">Cancelar</button></div>`);
+    $('#cf-si').addEventListener('click', () => { cerrarSheet(); res(true); }); $('#cf-no').addEventListener('click', () => { cerrarSheet(); res(false); });
+  }, 60));
+}
+/* Pantalla en espera mientras se guarda un cambio de semana (evita tocar dos veces y que parezca colgada) */
+const ocupado = on => { let o = document.getElementById('lof-ocupado'); if (on) { if (!o) { o = document.createElement('div'); o.id = 'lof-ocupado'; o.innerHTML = '<div>Guardando…</div>'; document.body.appendChild(o); } } else o?.remove(); };
 /* Un solo sitio para el día de un entreno de futbolista: su nombre en la semana de esas fechas.
    Lo usan el calendario de la ficha, «Su semana» del editor y el selector de día: lo que cambias en uno sale igual en todos y en su app */
 async function renombrarDiaSem(d, k) {
@@ -5808,7 +5817,7 @@ async function moverSesionCal(aid, lunes, num, k) {
   const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 20) + 'px'; document.querySelectorAll('[data-dk].cal-sobre').forEach(c => c.classList.remove('cal-sobre')); const c = colEn(x, y); if (c) c.classList.add('cal-sobre'); };
   const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), i = info; limpiar();
     if (c) { const k = +c.dataset.dk; if (k !== i.de) { if (i.ses) moverHechaCal(i.al, i.ses, sumaDias(i.l, k));
-      else if (confirm(`¿Pasar «${i.nom}» al ${DSEM_L[k]}?`)) { if (i.copia != null) moverCopiaCal(i.al, i.l, +i.copia, k); else moverSesionCal(i.al, i.l, i.num, k); } } } };
+      else confirmarApp(`¿Pasar «${i.nom}» al ${DSEM_L[k]}?`).then(async ok => { if (!ok) return; ocupado(true); try { if (i.copia != null) await moverCopiaCal(i.al, i.l, +i.copia, k); else await moverSesionCal(i.al, i.l, i.num, k); } finally { ocupado(false); } }); } } };
   document.addEventListener('pointerdown', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || ev.button > 0) return; limpiar();
     el = d; x0 = ev.clientX; y0 = ev.clientY; info = { al: d.dataset.al, l: d.dataset.l, num: d.dataset.drag, ses: d.dataset.ses, copia: d.dataset.copia, nom: d.querySelector('div')?.textContent?.trim() || 'el entreno', de: d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1 };
     t = setTimeout(() => { t = null; if (el) empezar(); }, ev.pointerType === 'mouse' ? 200 : 350); });
@@ -10094,18 +10103,19 @@ const SemC = {
   const fin = () => { clearTimeout(t); t = null; gh?.remove(); gh = null; el?.classList.remove('cal-cogido'); document.querySelectorAll('.sc-fila.cal-sobre').forEach(x => x.classList.remove('cal-sobre')); el = null; on = false; };
   const filaEn = (x, y) => document.elementsFromPoint(x, y).map(n => n.closest?.('.sc-fila')).find(Boolean) || null;
   const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 18) + 'px'; document.querySelectorAll('.sc-fila.cal-sobre').forEach(c => c.classList.remove('cal-sobre')); filaEn(x, y)?.classList.add('cal-sobre'); };
-  const soltar = async (x, y) => { const c = filaEn(x, y), id = el?.dataset.sc, de = el?.closest('.sc-fila')?.dataset.sk, nom = el?.textContent.trim(); S._scArr = Date.now(); fin();
+  const soltar = async (x, y) => { if (!el) return; const c = filaEn(x, y), id = el?.dataset.sc, de = el?.closest('.sc-fila')?.dataset.sk, nom = el?.textContent.trim(); S._scArr = Date.now(); fin();
     if (!c) return toast('Suéltalo encima de un día'); if (c.dataset.sk === de) return; const k = c.dataset.sk === '' ? null : +c.dataset.sk;
-    if (!confirm(`¿Pasar «${nom}» al ${k == null ? 'grupo «Sin día»' : capD(k).toLowerCase()}?`)) return; const I = SemC.info(); if (!I) return; toast('Guardando…'); await SemC.aplicar(I, { [id]: { k } }); toast('Semana actualizada'); };
+    if (!await confirmarApp(`¿Pasar «${nom}» al ${k == null ? 'grupo «Sin día»' : capD(k).toLowerCase()}?`)) return; const I = SemC.info(); if (!I) return;
+    ocupado(true); try { await SemC.aplicar(I, { [id]: { k } }); toast('Semana actualizada'); } finally { ocupado(false); } };
   document.addEventListener('pointerdown', ev => { const c = ev.target.closest?.('.sc-chip'); if (!c || ev.button > 0) return; fin(); el = c; x0 = ev.clientX; y0 = ev.clientY;
     t = setTimeout(() => { t = null; if (!el) return; on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost sc-chip'; document.body.appendChild(gh); mover(x0, y0); }, ev.pointerType === 'mouse' ? 200 : 350); });
   document.addEventListener('pointermove', ev => { if (!el) return; if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { if (ev.pointerType === 'mouse' && t) { clearTimeout(t); t = null; on = true; el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost sc-chip'; document.body.appendChild(gh); } else fin(); } return; } ev.preventDefault(); mover(ev.clientX, ev.clientY); }, { passive: false });
   let ult = null;
-  document.addEventListener('pointerup', ev => { if (el && on) soltar(ev.clientX, ev.clientY); else if (el) fin(); });
+  document.addEventListener('pointerup', ev => { if (el && on) { const x = ev.clientX, y = ev.clientY; setTimeout(() => { if (el && on) soltar(x, y); }, 0); } else if (el) fin(); });
   document.addEventListener('pointercancel', () => { if (!on) fin(); });   /* iOS corta los eventos de puntero: seguimos con los táctiles */
   document.addEventListener('touchmove', ev => { if (!on) return; ev.preventDefault(); const p = ev.touches[0]; if (p) { ult = p; mover(p.clientX, p.clientY); } }, { passive: false });
-  document.addEventListener('touchend', ev => { if (!on) return; const p = ev.changedTouches[0] || ult; if (p) soltar(p.clientX, p.clientY); else fin(); }, { passive: true });
-  document.addEventListener('touchcancel', () => { if (on && ult) soltar(ult.clientX, ult.clientY); else fin(); }, { passive: true });
+  document.addEventListener('touchend', ev => { if (!on) return; const p = ev.changedTouches[0] || ult; if (p) { const x = p.clientX, y = p.clientY; setTimeout(() => soltar(x, y), 0); } else fin(); }, { passive: true });
+  document.addEventListener('touchcancel', () => { if (on && ult) { const x = ult.clientX, y = ult.clientY; setTimeout(() => soltar(x, y), 0); } else fin(); }, { passive: true });
   document.addEventListener('selectstart', ev => { if (el) ev.preventDefault(); });
   document.addEventListener('contextmenu', ev => { if (ev.target.closest?.('.sc-chip')) ev.preventDefault(); });
   document.addEventListener('click', ev => { const c = ev.target.closest?.('.sc-chip'); if (!c || Date.now() - (S._scArr || 0) < 600 || c.classList.contains('cal-ghost')) return; SemC.tocar(c.dataset.sc); });
@@ -10977,7 +10987,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v635';
+const APP_VER = 'v636';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
