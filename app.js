@@ -9998,7 +9998,7 @@ const SemC = {
   vista() {
     const I = this.info(); if (!I || I.E.dia) return '';
     const L = this.orden(I), modo = I.ctx ? 'sem' : 'pat', fila = (k, t) => { const it = L.filter(x => (x.k ?? null) === k);
-      return `<div class="sc-fila" data-sk="${k ?? ''}"><span class="sc-d">${t}</span><div class="sc-ch">${it.map(x => `<button type="button" class="sc-chip${k == null ? ' sin' : ''}" data-sc="${x.d.id}">${esc(nomDia(x.d))}${x.h ? ` <i>${esc(x.h)}</i>` : ''}</button>`).join('') || '<span class="sc-vac">—</span>'}</div></div>`; };
+      return `<div class="sc-fila" data-sk="${k ?? ''}"><span class="sc-d">${t}</span><div class="sc-ch">${it.map(x => `<div role="button" tabindex="0" class="sc-chip${k == null ? ' sin' : ''}" data-sc="${x.d.id}">${esc(nomDia(x.d))}${x.h ? ` <i>${esc(x.h)}</i>` : ''}</div>`).join('') || '<span class="sc-vac">—</span>'}</div></div>`; };
     const rel = Math.round((fecha(I.lunes) - fecha(lunesDe(hoyISO()))) / (7 * 864e5)), et = rel === 0 ? 'Esta semana' : rel === 1 ? 'La próxima semana' : rel === -1 ? 'La semana pasada' : 'Semana';
     return `<section class="section"><div class="section-head"><h2>📅 ${modo === 'sem' ? `${et} · ${esc(fCorta(I.lunes))} – ${esc(fCorta(sumaDias(I.lunes, 6)))}` : 'Semana patrón'}</h2><span class="small muted">mantén pulsado y arrastra · toca para día y hora</span></div>
       <div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">${I.f ? `<button class="btn sm ${modo === 'sem' ? '' : 'ghost'}" data-act="semcModo" data-m="sem">Su semana real</button><button class="btn sm ${modo === 'pat' ? '' : 'ghost'}" data-act="semcModo" data-m="pat">Patrón · todas las semanas</button>` : ''}</div>
@@ -10068,14 +10068,19 @@ const SemC = {
   const filaEn = (x, y) => document.elementsFromPoint(x, y).map(n => n.closest?.('.sc-fila')).find(Boolean) || null;
   const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 18) + 'px'; document.querySelectorAll('.sc-fila.cal-sobre').forEach(c => c.classList.remove('cal-sobre')); filaEn(x, y)?.classList.add('cal-sobre'); };
   const soltar = async (x, y) => { const c = filaEn(x, y), id = el?.dataset.sc, de = el?.closest('.sc-fila')?.dataset.sk, nom = el?.textContent.trim(); S._scArr = Date.now(); fin();
-    if (!c || c.dataset.sk === de) return; const k = c.dataset.sk === '' ? null : +c.dataset.sk;
+    if (!c) return toast('Suéltalo encima de un día'); if (c.dataset.sk === de) return; const k = c.dataset.sk === '' ? null : +c.dataset.sk;
     if (!confirm(`¿Pasar «${nom}» al ${k == null ? 'grupo «Sin día»' : capD(k).toLowerCase()}?`)) return; const I = SemC.info(); if (!I) return; toast('Guardando…'); await SemC.aplicar(I, { [id]: { k } }); toast('Semana actualizada'); };
   document.addEventListener('pointerdown', ev => { const c = ev.target.closest?.('.sc-chip'); if (!c || ev.button > 0) return; fin(); el = c; x0 = ev.clientX; y0 = ev.clientY;
     t = setTimeout(() => { t = null; if (!el) return; on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost sc-chip'; document.body.appendChild(gh); mover(x0, y0); }, ev.pointerType === 'mouse' ? 200 : 350); });
   document.addEventListener('pointermove', ev => { if (!el) return; if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { if (ev.pointerType === 'mouse' && t) { clearTimeout(t); t = null; on = true; el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost sc-chip'; document.body.appendChild(gh); } else fin(); } return; } ev.preventDefault(); mover(ev.clientX, ev.clientY); }, { passive: false });
-  document.addEventListener('pointerup', ev => { if (el && on) soltar(ev.clientX, ev.clientY); else fin(); });
-  document.addEventListener('touchmove', ev => { if (!on) return; ev.preventDefault(); const p = ev.touches[0]; if (p) mover(p.clientX, p.clientY); }, { passive: false });
-  document.addEventListener('touchend', ev => { if (!on) return; const p = ev.changedTouches[0]; if (p) soltar(p.clientX, p.clientY); }, { passive: true });
+  let ult = null;
+  document.addEventListener('pointerup', ev => { if (el && on) soltar(ev.clientX, ev.clientY); else if (el) fin(); });
+  document.addEventListener('pointercancel', () => { if (!on) fin(); });   /* iOS corta los eventos de puntero: seguimos con los táctiles */
+  document.addEventListener('touchmove', ev => { if (!on) return; ev.preventDefault(); const p = ev.touches[0]; if (p) { ult = p; mover(p.clientX, p.clientY); } }, { passive: false });
+  document.addEventListener('touchend', ev => { if (!on) return; const p = ev.changedTouches[0] || ult; if (p) soltar(p.clientX, p.clientY); else fin(); }, { passive: true });
+  document.addEventListener('touchcancel', () => { if (on && ult) soltar(ult.clientX, ult.clientY); else fin(); }, { passive: true });
+  document.addEventListener('selectstart', ev => { if (el) ev.preventDefault(); });
+  document.addEventListener('contextmenu', ev => { if (ev.target.closest?.('.sc-chip')) ev.preventDefault(); });
   document.addEventListener('click', ev => { const c = ev.target.closest?.('.sc-chip'); if (!c || Date.now() - (S._scArr || 0) < 600 || c.classList.contains('cal-ghost')) return; SemC.tocar(c.dataset.sc); });
 })();
 function formPrograma() {
@@ -10945,7 +10950,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v633';
+const APP_VER = 'v634';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
