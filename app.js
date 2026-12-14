@@ -1508,10 +1508,13 @@ function vTusEntrenos(p, hechoSemana, hoyN) {
 function entrenoDeHoy() {
   const D = S.d, p = D.programa; if (!p?.dias?.length) return null;
   const hoy = hoyISO(), lunes = lunesDe(hoy), i = (new Date().getDay() + 6) % 7, DP = p.dias.filter(d => !d.oculto), k = d => norm(d?.titulo || d?.nombre || '');
-  let d = DP.find(x => esDia(x, norm(DSEM_L[i])));
+  const asg = planDe(lunes)?.asig || null, movido = x => semanaFija(D.servicio) && !!asg && asg['i' + x.id] != null;
+  let d = semanaFija(D.servicio) && asg ? DP.find(x => movido(x) && +asg['i' + x.id] === i) : null;
+  if (!d) d = DP.find(x => !movido(x) && esDia(x, norm(DSEM_L[i])));
   if (!d && semanaFija(D.servicio)) { const pl = horarioDe(D.uid).plan || {}, PB = (D.programaBase?.dias || []);
-    d = DP.find(x => { const b = PB.find(z => z.id === x.id) || PB.find(z => k(z) && k(z) === k(x)) || (!PB.length ? x : null); return b && pl[b.numero] !== '' && pl[b.numero] != null && +pl[b.numero] === i; }); }
+    d = DP.find(x => { if (movido(x)) return false; const b = PB.find(z => z.id === x.id) || PB.find(z => k(z) && k(z) === k(x)) || (!PB.length ? x : null); return b && pl[b.numero] !== '' && pl[b.numero] != null && +pl[b.numero] === i; }); }
   if (!d && !semanaFija(D.servicio)) { try { const todos = [D.programa, D.programaBase, ...(D.contextos || [])].filter(Boolean).flatMap(q => q.dias || []), PS = psDePlan(DP.slice().sort((x, y) => (x.numero || 0) - (y.numero || 0)), lunes, (D.sesiones || []).filter(x => !x.previa && x.fecha < hoy), id => todos.find(z => z.id === id), planDe(lunes)?.dias, planDe(lunes)?.asig); d = DP.find(x => PS[x.numero] === i); } catch (e) { } }
+  if (!d) { const e = (asg?.extra || []).find(e => +e.k === i); if (e) d = [D.programa, D.programaBase, ...(D.contextos || [])].filter(Boolean).flatMap(q => q.dias || []).find(x => x.id === +e.dia) || null; }
   if (!d || d.tipo_dia === 'descanso') return null;
   return { d, hecho: (D.sesiones || []).some(s => s.fecha === hoy && s.dia_id === d.id && esCompleta(s)) };
 }
@@ -5495,20 +5498,21 @@ const planSem = id => horarioDe(id).plan, horarioEq = id => horarioDe(id).eq;
 const diasProg = (f, lunes) => { const pr = ctxEnSemana(f.contextos || [], lunes || lunesDe(hoyISO())) || f.progFull || f.prog; return (pr?.dias || []).slice().sort((x, y) => (x.numero || 0) - (y.numero || 0)); };
 function vCalFut(a) {
   const f = S.ficha, { w, p } = futDe(a.id);
-  return vCalSemana({ w, p, ses: f.ses, pres: f.pres, todos: [f.progFull, f.prog, ...(f.contextos || [])].flatMap(x => x?.dias || []), DP: diasProg(f, f.semFut || lunesDe(hoyISO())), PB: (f.progFull?.dias || []).filter(d => !d.oculto), H: horarioEq(a.id), PS: planSem(a.id), lunes: f.semFut || lunesDe(hoyISO()), aid: a.id });
+  const L0 = f.semFut || lunesDe(hoyISO()), ov = (f.planes || []).find(x => x.semana_inicio === L0)?.asig || null;
+  return vCalSemana({ w, p, ses: f.ses, pres: f.pres, todos: [f.progFull, f.prog, ...(f.contextos || [])].flatMap(x => x?.dias || []), DP: diasProg(f, L0), PB: (f.progFull?.dias || []).filter(d => !d.oculto), H: horarioEq(a.id), PS: planSem(a.id), lunes: L0, aid: a.id, OV: ov, EX: ov?.extra || [] });
 }
 /* Lo mismo en la app del futbolista, arriba de «Hoy»: toca una sesión tuya para abrirla */
 function vCalFutAlumno() {
   const D = S.d, h = horarioDe(D.uid), lunes = S.semFutA || lunesDe(hoyISO()), pr = ctxEnSemana(D.contextos || [], lunes) || D.programa;   /* la semana ajustada de ESA semana, como la ve el coach */
   return vCalSemana({ w: D.wellness || [], p: D.partidos || [], ses: D.sesiones || [], pres: D.presenciales || [], todos: [D.programa, D.programaBase, ...(D.contextos || []), ...(D.alternativos || [])].filter(Boolean).flatMap(q => q.dias || []),
-    DP: (pr?.dias || []).filter(d => !d.oculto).slice().sort((x, y) => (x.numero || 0) - (y.numero || 0)), PB: (D.programaBase?.dias || []).filter(d => !d.oculto), H: h.eq, PS: h.plan, lunes, alumno: true });
+    DP: (pr?.dias || []).filter(d => !d.oculto).slice().sort((x, y) => (x.numero || 0) - (y.numero || 0)), PB: (D.programaBase?.dias || []).filter(d => !d.oculto), H: h.eq, PS: h.plan, lunes, alumno: true, OV: planDe(lunes)?.asig || null, EX: planDe(lunes)?.asig?.extra || [] });
 }
 /* Alumnos que no son futbolistas: su semana con lo que planificó (plan_semana) o, si el programa va por días de la semana, por esos días */
 /* Qué día de la semana le toca cada día del programa: por el nombre del día, o por los días que marcó en su check-in (plan_semana), sin contar los que ya hizo */
 function psDePlan(DP, lunes, ses, dDe, planDias, asig) {
   const fin = sumaDias(lunes, 6), ix = d => [0, 1, 2, 3, 4, 5, 6].find(k => esDia(d, norm(DSEM_L[k]))), PS = {};
   if (DP.length && DP.every(d => ix(d) != null)) DP.forEach(d => { PS[d.numero] = ix(d); });
-  else if (asig && Object.keys(asig).length) {   /* el alumno eligió qué día hace cada sesión (puede cambiar el orden) */
+  else if (asig && Object.keys(asig).some(k => k !== 'extra')) {   /* el alumno eligió qué día hace cada sesión (puede cambiar el orden) */
     const hechoN = new Set(ses.filter(x => x.fecha >= lunes && x.fecha <= fin).map(x => dDe(x.dia_id)?.numero));
     DP.filter(d => !hechoN.has(d.numero) && asig[d.numero] != null).forEach(d => { PS[d.numero] = +asig[d.numero]; }); }
   else { const pl = (planDias || []).slice().sort((a, b) => a - b), hechoN = new Set(ses.filter(x => x.fecha >= lunes && x.fecha <= fin).map(x => dDe(x.dia_id)?.numero));
@@ -5528,7 +5532,7 @@ function vCalPlanCoach(f, a) {
   const sinDia = lunes >= lunesDe(hoyISO()) ? pendSemana(DP, lunes, ses, dDe).filter(d => PS[d.numero] == null) : [];
   const lab = d => `Día ${d.numero || ''}${d.titulo ? ' · ' + d.titulo : (/^d[ií]a \d+$/i.test(d.nombre || '') ? '' : ' · ' + (d.nombre || ''))}`;
   const bandeja = sinDia.length ? `<div class="cal-bandeja"><span class="small"><b>${!pl ? 'No ha hecho su check-in: repártele las sesiones.' : 'Sesiones sin día:'}</b> mantén pulsada una y arrástrala a un día.</span><div class="row" style="gap:6px;flex-wrap:wrap">${sinDia.map(d => `<div class="cal-drag" data-drag="${d.numero}" data-al="${a.id}" data-l="${lunes}" style="flex:0 1 130px"><div style="border-radius:8px;padding:5px 7px;background:#c2410c;color:#fff;font-size:12px;line-height:1.25;opacity:.75"><b>💪 LOF</b><div>${esc(lab(d))}</div></div></div>`).join('')}</div></div>` : '';
-  return vCalSemana({ w: [], p: [], ses, pres: f.pres || [], todos, DP, H: {}, PS, lunes, aid: a.id, alumno: false, fut: false })
+  return vCalSemana({ w: [], p: [], ses, pres: f.pres || [], todos, DP, H: {}, PS, lunes, aid: a.id, alumno: false, fut: false, EX: pl?.asig?.extra || [] })
     .replace('</div></section>', `${bandeja}</div></section>`);
 }
 function vCalPlanAlumno() {
@@ -5538,7 +5542,7 @@ function vCalPlanAlumno() {
   const ses = (D.sesiones || []).filter(x => !x.previa), PS = psDePlan(DP, lunes, ses, dDe, planDe(lunes)?.dias, planDe(lunes)?.asig);
   const sinPlan = !Object.keys(PS).length && lunes >= lunesDe(hoyISO());
   const puede = usaPlan() && !S.vista && lunes === lunesDe(hoyISO()) && !DP.every(d => [0, 1, 2, 3, 4, 5, 6].some(k => esDia(d, norm(DSEM_L[k])))) && pendSemana(DP, lunes, ses, dDe).length;
-  return vCalSemana({ w: [], p: [], ses, pres: D.presenciales || [], todos, DP, H: {}, PS, lunes, alumno: true, fut: false })
+  return vCalSemana({ w: [], p: [], ses, pres: D.presenciales || [], todos, DP, H: {}, PS, lunes, alumno: true, fut: false, EX: planDe(lunes)?.asig?.extra || [] })
     .replace('</div></section>', `${sinPlan && usaPlan() ? '<div class="small muted">Planifica tus días de entreno de esta semana y aquí verás qué te toca cada día.</div>' : ''}${puede ? '<button class="btn ghost full" data-act="cambiarDias" style="margin-top:8px">📅 Cambiar mis días de esta semana</button>' : ''}</div></section>`);
 }
 /* Sesiones que le quedan esta semana (en orden) y días ya entrenados */
@@ -5571,7 +5575,7 @@ function formCambiarDias() {
   $('#cd-ok').addEventListener('click', async () => { const dias = [...new Set([...conSes, ...S.cdSel.filter(k => k != null)])], asig = {}; pend.forEach((d, i) => { if (S.cdSel[i] != null) asig[d.numero] = S.cdSel[i]; });
     cerrarSheet(); await guardarPlanSemana(lunes, dias, asig); toast('Tu semana queda así. ¡A por ella!'); });
 }
-function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, aid, alumno, fut = true }) {
+function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, aid, alumno, fut = true, OV = null, EX = [] }) {
   const hoy = hoyISO(), L = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'], dDe = id => todos.find(d => d.id === id);
   /* Futbolistas: en qué día de la semana cae cada entreno.
      1) Si el entreno se llama como un día de la semana (Lunes, Jueves…), ese día: es lo que fijas en el editor.
@@ -5579,6 +5583,7 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
         así una semana modificada (con otros números) no coloca un entreno en el día de otro. */
   const esFut = fut, kDia = d => norm(d?.titulo || d?.nombre || ''), ixN = d => [0, 1, 2, 3, 4, 5, 6].find(k => esDia(d, norm(DSEM_L[k])));
   const wd = x => { if (!fut) return PS[x.numero] !== '' && PS[x.numero] != null ? +PS[x.numero] : null;
+    if (OV && OV['i' + x.id] != null) return +OV['i' + x.id];   /* esta semana lo moviste tú a otro día */
     const n = ixN(x); if (n != null) return n;
     const base = (PB || []).find(z => z.id === x.id) || (PB || []).find(z => kDia(z) && kDia(z) === kDia(x)) || (!(PB || []).length ? x : null);
     return base && PS[base.numero] !== '' && PS[base.numero] != null ? +PS[base.numero] : null; };
@@ -5607,7 +5612,11 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
     if (!ses.some(x => x.fecha === d) && dd?.datos?.lof_rpe) out.push(chip('#c2410c', '💪 LOF', `RPE ${dd.datos.lof_rpe}`));
     DP.filter(x => wd(x) === i).forEach(x => { const hecho = ses.some(z => z.fecha >= lunes && z.fecha <= sumaDias(lunes, 6) && (esFut ? mismo(dDe(z.dia_id), x) : dDe(z.dia_id)?.numero === x.numero));   /* si ya lo hizo otro día de esa semana, no sale como pendiente */
       if (!hecho) { const c = chip('#c2410c', '💪 ' + (alumno ? 'Tu sesión' : 'LOF'), esc(lab(x)) + (d < hoy ? ' · no hecho' : ''), true, x.id);
-        sitio(x).push(!alumno && !fut0 && aid ? `<div class="cal-drag" data-drag="${x.numero}" data-dia="${x.id || ''}" data-al="${aid}" data-l="${lunes}" title="Mantén pulsado y arrástralo a otro día">${c}</div>` : c); } });
+        sitio(x).push(!alumno && aid ? `<div class="cal-drag" data-drag="${fut0 ? 'i' + x.id : x.numero}" data-dia="${x.id || ''}" data-al="${aid}" data-l="${lunes}" title="Mantén pulsado y arrástralo a otro día">${c}</div>` : c); } });
+    /* Repeticiones: el mismo entreno otra vez este día (copiado desde el calendario) */
+    (EX || []).forEach((e, j) => { if (+e.k !== i) return; const x = dDe(+e.dia); if (!x || ses.some(z => z.fecha === d && z.dia_id === x.id && !z.previa)) return;
+      const c = chip('#c2410c', '💪 ' + (alumno ? 'Tu sesión' : 'LOF'), esc(lab(x)) + ' · repetición' + (d < hoy ? ' · no hecho' : ''), true, x.id);
+      sitio(x).push(!alumno && aid ? `<div class="cal-drag" data-copia="${j}" data-dia="${x.id}" data-al="${aid}" data-l="${lunes}" title="Mantén pulsado y arrástrala a otro día">${c}</div>` : c); });
     pres.filter(x => x.fecha === d && x.estado !== 'cancelada').forEach(x => out.push(chip('#7c3aed', alumno ? '📍 Con Jesús' : '📍 Contigo', esc([hhmm(x.hora), x.tipo].filter(Boolean).join(' · ')), x.estado === 'programada' && fut)));
     return `<div class="stack" data-dk="${i}" style="gap:5px;min-width:0;padding:6px;border-radius:10px;background:${d === hoy ? 'var(--surface-2, #eef3ff)' : 'transparent'};border:1px solid var(--line)">
       ${banChk(d)}<div style="text-align:center"><b class="small">${L[i]} ${+d.slice(8)}</b>${fut && M.md ? `<div class="small" style="font-weight:700;color:${M.md === 'MD' ? '#0f766e' : 'var(--muted)'}">${M.md}</div>` : ''}</div>${[...antes, ...out, ...despues].join('') || '<span class="small muted" style="text-align:center">—</span>'}</div>`; }).join('');
@@ -5630,15 +5639,70 @@ async function moverHechaCal(aid, id, f) {
 /* Programa (o semana/contexto) al que pertenece un día de entreno, para abrir el editor justo en ese día */
 const progDeDia = id => { if (!id) return null; const f = S.ficha || {}, L = [f.progFull, f.prog, ...(f.contextos || []), ...(f.guardados || []), ...(f.programas || [])].filter(Boolean);
   const pr = L.find(p => (p.dias || []).some(x => x.id === id)); return pr?.id || L.flatMap(p => p.dias || []).find(x => x.id === id)?.programa_id || null; };
-async function moverSesionCal(aid, lunes, num, k) {
+/* Lo que se ve ahora en el calendario de esa semana (cada entreno previsto en su día) + sus repeticiones */
+function asigCal(aid, lunes) {
+  const f = S.ficha, prev = (f?.planes || []).find(x => x.semana_inicio === lunes)?.asig || {}, asig = {};
+  document.querySelectorAll(`.cal-drag[data-drag][data-al="${aid}"][data-l="${lunes}"]`).forEach(el => { const col = el.closest('[data-dk]'); if (col) asig[el.dataset.drag] = +col.dataset.dk; });
+  if ((prev.extra || []).length) asig.extra = prev.extra.map(e => ({ ...e }));
+  return asig;
+}
+async function guardarAsig(aid, lunes, asig, msg) {
   const f = S.ficha; if (!f || f.id !== aid) return;
-  const asig = {}; document.querySelectorAll(`.cal-drag[data-drag][data-al="${aid}"][data-l="${lunes}"]`).forEach(el => { const col = el.closest('[data-dk]'); if (col) asig[el.dataset.drag] = +col.dataset.dk; });
-  asig[num] = k;
   const fin = sumaDias(lunes, 6), hechos = (f.ses || []).filter(x => x.fecha >= lunes && x.fecha <= fin && !x.previa).map(x => (fecha(x.fecha).getDay() + 6) % 7);
-  const dias = [...new Set([...hechos, ...Object.values(asig)])].sort((a, b) => a - b);
+  if (asig.extra && !asig.extra.length) delete asig.extra;
+  const dias = [...new Set([...hechos, ...Object.entries(asig).filter(([k]) => k !== 'extra').map(([, v]) => +v), ...(asig.extra || []).map(e => +e.k)])].sort((a, b) => a - b);
   const { data, error } = await sb.from('plan_semana').upsert({ alumno_id: aid, semana_inicio: lunes, dias, asig }, { onConflict: 'alumno_id,semana_inicio' }).select().single();
   if (error) return fallo(error, /asig/.test(error.message || '') ? 'Falta ejecutar el Bloque 118 en Supabase.' : undefined);
-  f.planes = [data, ...(f.planes || []).filter(x => x.semana_inicio !== lunes)]; toast(`Movido al ${DSEM_L[k]}`); render();
+  f.planes = [data, ...(f.planes || []).filter(x => x.semana_inicio !== lunes)]; toast(msg); render();
+}
+async function moverCopiaCal(aid, lunes, j, k) { const a = asigCal(aid, lunes); if (!a.extra?.[j]) return; a.extra[j].k = k; await guardarAsig(aid, lunes, a, `Repetición movida al ${DSEM_L[k]}`); }
+async function quitarCopiaCal(aid, lunes, j) { const a = asigCal(aid, lunes); if (!a.extra?.[j]) return; a.extra.splice(j, 1); await guardarAsig(aid, lunes, a, 'Repetición quitada'); }
+async function repetirCal(aid, lunes, dia, k) { const a = asigCal(aid, lunes); (a.extra ||= []).push({ dia: +dia, k }); await guardarAsig(aid, lunes, a, `Repetido también el ${DSEM_L[k]}`); }
+/* Copiar un entreno (con sus bloques y ejercicios) como un día nuevo de otro programa: el de otro alumno o el suyo propio */
+async function copiarDiaA(diaId, origen, destino, titulo) {
+  const { data: full, error: e0 } = await sb.from('programas').select(SEL_EDITOR).eq('id', origen).single(); if (e0) throw e0;
+  const d = (full.dias || []).find(x => x.id === diaId); if (!d) throw new Error('No encuentro ese entreno');
+  const { data: ds } = await sb.from('dias').select('numero').eq('programa_id', destino); const num = Math.max(0, ...(ds || []).map(x => +x.numero || 0)) + 1;
+  const { id: _i, bloques_sesion, programa_id, ...dd } = d;
+  const { data: nd, error: e1 } = await sb.from('dias').insert({ ...dd, numero: num, oculto: false, ...(titulo ? { titulo } : {}), programa_id: destino }).select().single(); if (e1) throw e1;
+  for (const b of bloques_sesion || []) {
+    const { id: _b, ejercicios_sesion, dia_id, ...bb } = b;
+    const { data: nb, error: e2 } = await sb.from('bloques_sesion').insert({ ...bb, dia_id: nd.id }).select().single(); if (e2) throw e2;
+    if ((ejercicios_sesion || []).length) { const { error: e3 } = await sb.from('ejercicios_sesion').insert(ejercicios_sesion.map(({ id: _e, ejercicios, bloque_id, ...x }) => ({ ...x, bloque_id: nb.id }))); if (e3) throw e3; }
+  }
+  return nd;
+}
+function formCopiarCal(d, nom, pid) {
+  const aid = d.dataset.al, lun = d.dataset.l, dia = +d.dataset.dia, de = d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1;
+  const L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+  abrirSheet(`<div class="stack"><h2 style="margin:0">⧉ Copiar</h2><p class="small muted" style="margin:0">${esc(nom)}</p>
+    <details class="card" open><summary><b>Repetirlo otro día de esta semana</b></summary><p class="small muted">Le sale también ese día, a él y a ti. Solo esta semana.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">${L.map((l, k) => `<button type="button" class="btn ghost" data-cp="${k}" ${k === de ? 'disabled' : ''}>${l}</button>`).join('')}</div></details>
+    <details class="card"><summary><b>Copiarlo a otro alumno</b></summary><p class="small muted">Se añade como un día nuevo en su programa activo, con todos sus bloques y ejercicios.</p>
+      <input type="search" id="cp-q" placeholder="Buscar alumno…" autocomplete="off"><div class="stack" id="cp-l" style="gap:6px;max-height:260px;overflow:auto"></div></details>
+    <details class="card"><summary><b>Duplicarlo como día nuevo de su programa</b></summary><p class="small muted">Para hacer una variante: se crea una copia y se abre en el editor.</p>
+      <button type="button" class="btn full" id="cp-dup">Duplicar y editar</button></details>
+    <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
+  document.querySelectorAll('[data-cp]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); await repetirCal(aid, lun, dia, +b.dataset.cp); }));
+  const als = S.c.perfiles.filter(x => esCliente(x) && x.id !== aid).sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
+  const pinta = () => { const q = norm($('#cp-q').value); $('#cp-l').innerHTML = als.filter(x => !q || norm(x.nombre).includes(q)).slice(0, 30).map(x => `<button type="button" class="btn ghost" data-cpa="${x.id}" style="justify-content:flex-start">${esc(x.nombre)}</button>`).join('') || '<span class="small muted">Nadie coincide</span>'; };
+  $('#cp-q').addEventListener('input', pinta); pinta();
+  $('#cp-l').addEventListener('click', async ev => { const b = ev.target.closest('[data-cpa]'); if (!b) return; const dest = S.c.perfiles.find(x => x.id === b.dataset.cpa);
+    if (!pid) return toast('No encuentro el programa de este entreno');
+    const { data: pr } = await sb.from('programas').select('id,nombre').eq('alumno_id', dest.id).eq('activo', true).order('id', { ascending: false }).limit(1);
+    if (!pr?.[0]) return toast(`${(dest.nombre || '').split(' ')[0]} no tiene programa activo`);
+    if (!confirm(`¿Copiar «${nom}» a ${dest.nombre} (${pr[0].nombre})?`)) return;
+    b.disabled = true; try { const nd = await copiarDiaA(dia, pid, pr[0].id); cerrarSheet(); toast(`Copiado a ${(dest.nombre || '').split(' ')[0]} como Día ${nd.numero}`); } catch (err) { b.disabled = false; fallo(err, 'No se ha podido copiar.'); } });
+  $('#cp-dup').addEventListener('click', async ev => { if (!pid) return toast('No encuentro el programa de este entreno'); ev.target.disabled = true;
+    try { const src = [S.ficha.progFull, S.ficha.prog, ...(S.ficha.contextos || []), ...(S.ficha.programas || [])].filter(Boolean).flatMap(p => p.dias || []).find(x => x.id === dia);
+      const nd = await copiarDiaA(dia, pid, pid, `${src?.titulo || src?.nombre || 'Entreno'} · copia`); cerrarSheet(); toast(`Duplicado como Día ${nd.numero}`);
+      await abrirEditor(aid, pid); if (S.editor) { S.editor.dia = nd.id; render(); window.scrollTo(0, 0); } } catch (err) { ev.target.disabled = false; fallo(err, 'No se ha podido duplicar.'); } });
+}
+async function moverSesionCal(aid, lunes, num, k) {
+  const f = S.ficha; if (!f || f.id !== aid) return;
+  const asig = asigCal(aid, lunes);
+  asig[num] = k;
+  await guardarAsig(aid, lunes, asig, `Movido al ${DSEM_L[k]}`);
 }
 (() => { let t = null, el = null, gh = null, x0 = 0, y0 = 0, on = false, info = null;
   /* Arrastre con Pointer Events (dedo, ratón y trackpad del iPad), como la agenda: mantener ~0,35 s y arrastrar a otra columna.
@@ -5647,9 +5711,11 @@ async function moverSesionCal(aid, lunes, num, k) {
   const colEn = (x, y) => document.elementsFromPoint(x, y).map(n => n.closest?.('[data-dk]')).find(Boolean) || null;
   const empezar = () => { on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost'; gh.style.width = el.offsetWidth + 'px'; document.body.appendChild(gh); mover(x0, y0); };
   const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 20) + 'px'; document.querySelectorAll('[data-dk].cal-sobre').forEach(c => c.classList.remove('cal-sobre')); const c = colEn(x, y); if (c) c.classList.add('cal-sobre'); };
-  const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), i = info; if (c) { const k = +c.dataset.dk; if (k !== i.de) { if (i.ses) moverHechaCal(i.al, i.ses, sumaDias(i.l, k)); else moverSesionCal(i.al, i.l, i.num, k); } } limpiar(); };
+  const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), i = info; limpiar();
+    if (c) { const k = +c.dataset.dk; if (k !== i.de) { if (i.ses) moverHechaCal(i.al, i.ses, sumaDias(i.l, k));
+      else if (confirm(`¿Pasar «${i.nom}» al ${DSEM_L[k]}?`)) { if (i.copia != null) moverCopiaCal(i.al, i.l, +i.copia, k); else moverSesionCal(i.al, i.l, i.num, k); } } } };
   document.addEventListener('pointerdown', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || ev.button > 0) return; limpiar();
-    el = d; x0 = ev.clientX; y0 = ev.clientY; info = { al: d.dataset.al, l: d.dataset.l, num: d.dataset.drag, ses: d.dataset.ses, de: d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1 };
+    el = d; x0 = ev.clientX; y0 = ev.clientY; info = { al: d.dataset.al, l: d.dataset.l, num: d.dataset.drag, ses: d.dataset.ses, copia: d.dataset.copia, nom: d.querySelector('div')?.textContent?.trim() || 'el entreno', de: d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1 };
     t = setTimeout(() => { t = null; if (el) empezar(); }, ev.pointerType === 'mouse' ? 200 : 350); });
   document.addEventListener('pointermove', ev => { if (!el) return; if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { if (ev.pointerType === 'mouse' && t) { clearTimeout(t); t = null; empezar(); } else limpiar(); } return; } ev.preventDefault(); mover(ev.clientX, ev.clientY); }, { passive: false });
   document.addEventListener('pointerup', ev => { if (el) soltar(ev.clientX, ev.clientY); });
@@ -5667,17 +5733,21 @@ async function moverSesionCal(aid, lunes, num, k) {
       abrirSheet(`<div class="stack"><h2 style="margin:0">${esc(nom)}</h2><p class="small muted" style="margin:0">${d.dataset.ses ? 'Entreno ya hecho' : 'Entreno previsto esta semana'}</p>
         ${d.dataset.ses ? `<button type="button" class="btn full" data-cm="ver">👁 Ver y editar lo que registró</button>` : ''}
         ${pid ? `<button type="button" class="btn ${d.dataset.ses ? 'ghost ' : ''}full" data-cm="editar">✎ Editar este entreno en su programa</button>` : ''}
+        <button type="button" class="btn ghost full" data-cm="copiar">⧉ Copiar</button>
         <button type="button" class="btn ghost full" data-cm="mover">📅 Moverlo a otro día</button>
+        ${d.dataset.copia != null ? '<button type="button" class="btn ghost full" data-cm="quitar" style="color:var(--bad)">🗑 Quitar esta repetición</button>' : ''}
         <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
       document.querySelectorAll('[data-cm]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.cm; cerrarSheet();
         if (k === 'ver') { if (S.ficha?.id === d.dataset.al) await verSesion(+d.dataset.ses); }
         else if (k === 'editar') { await abrirEditor(d.dataset.al, pid); if (S.editor) { S.editor.dia = +d.dataset.dia; render(); window.scrollTo(0, 0); } }
+        else if (k === 'copiar') formCopiarCal(d, nom, pid);
+        else if (k === 'quitar') { if (confirm('¿Quitar esta repetición de la semana?')) await quitarCopiaCal(d.dataset.al, d.dataset.l, +d.dataset.copia); }
         else { d.dataset.menu = '1'; d.click(); delete d.dataset.menu; } }));
       return; }
     abrirSheet(`<div class="stack"><h2 style="margin:0">¿A qué día lo pasas?</h2><p class="small muted" style="margin:0">${esc(nom)} · ${d.dataset.ses ? 'ya hecha: cambia su fecha en el historial.' : 'solo cambia esta semana.'}</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">${L.map((l, k) => `<button type="button" class="btn ${k === de ? '' : 'ghost'}" data-mv="${k}" ${k === de || (d.dataset.ses && k > hoyK) ? 'disabled' : ''}>${l}${k === hoyK ? ' · hoy' : ''}</button>`).join('')}</div>
       <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
-    document.querySelectorAll('#sheet [data-mv], .sheet [data-mv]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); if (d.dataset.ses) await moverHechaCal(d.dataset.al, d.dataset.ses, sumaDias(lun, +b.dataset.mv)); else await moverSesionCal(d.dataset.al, lun, d.dataset.drag, +b.dataset.mv); }));
+    document.querySelectorAll('#sheet [data-mv], .sheet [data-mv]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); if (d.dataset.ses) await moverHechaCal(d.dataset.al, d.dataset.ses, sumaDias(lun, +b.dataset.mv)); else if (d.dataset.copia != null) await moverCopiaCal(d.dataset.al, lun, +d.dataset.copia, +b.dataset.mv); else await moverSesionCal(d.dataset.al, lun, d.dataset.drag, +b.dataset.mv); }));
   });
 })();
 function formEquipo(aid) {
@@ -10679,7 +10749,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v625';
+const APP_VER = 'v626';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
