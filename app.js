@@ -4285,7 +4285,7 @@ function vSemanasNav(f, a) {
   const b = (cls, act, txt, extra = '') => `<button class="btn ${cls}" data-act="${act}" ${extra}>${txt}</button>`;
   const prin = pasada ? '' : aj ? b('full', 'sesionesContexto', '✎ Editar esta semana', `data-id="${aj.id}"`) : pat ? b('full', 'semAjustar', '✎ Modificar solo esta semana', `data-l="${l}"`) : '';
   const sec = (pasada ? (aj ? destinos.map(([d, t]) => b('sm ghost', 'semCopiar', `⧉ Copiar a ${t}`, `data-src="${aj.id}" data-l="${d}"`)) : [])
-    : [fija && aj && !tmp ? b('sm ghost', 'hacerPatron', '★ Hacerla patrón del bloque', `data-id="${aj.id}"`) : '', (ant || patronSemana(f, sumaDias(l, -7)).pr) ? b('sm ghost', 'semCopiarAnt', '⧉ Copiar semana anterior', `data-l="${l}"`) : '',
+    : [(aj || pat)?.dias?.length ? b('sm ghost', 'semDefecto', '📅 Repartir de lunes a domingo', `data-l="${l}"`) : '', fija && aj && !tmp ? b('sm ghost', 'hacerPatron', '★ Hacerla patrón del bloque', `data-id="${aj.id}"`) : '', (ant || patronSemana(f, sumaDias(l, -7)).pr) ? b('sm ghost', 'semCopiarAnt', '⧉ Copiar semana anterior', `data-l="${l}"`) : '',
       Clip.hay() ? b('sm gold', 'semPegar', `📥 Pegar «${esc(Clip.hay().nombre)}»`, `data-l="${l}"`) : '']).filter(Boolean);
   return `<div class="sem-acc"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ${estado[0]}">${estado[1]}</span>${ajustes && !pasada ? `<button class="linkbtn small" data-act="semReset" data-l="${l}">↺ Recolocar como patrón</button>` : ''}</div>
     ${prin}${sec.length ? `<div class="sem-acc-g">${sec.join('')}</div>` : ''}
@@ -5566,7 +5566,7 @@ function psDePlan(DP, lunes, ses, dDe, planDias, asig) {
     DP.filter(d => !hechoN.has(d.numero) && asig[d.numero] != null).forEach(d => { PS[d.numero] = +asig[d.numero]; }); }
   else { const oc0 = ocultosAlt(DP, lunes, ses, x => dDe(x.dia_id)?.numero), nAct = DP.filter(d => !oc0.has(d.numero) && d.tipo_dia !== 'descanso').length;
     /* Sin días elegidos en su check-in: por defecto, repartidos de lunes a domingo según cuántos entrenos tiene (3 → L·X·V, 4 → L·M·J·S…). Él lo cambia en su check-in o en Entreno */
-    const pl = ((planDias || []).length ? planDias.slice() : [...Array(Math.min(7, nAct))].map((_, i) => Math.floor(i * 7 / nAct))).sort((a, b) => a - b), hechoN = new Set(ses.filter(x => x.fecha >= lunes && x.fecha <= fin).map(x => dDe(x.dia_id)?.numero));
+    const pl = ((planDias || []).length ? planDias.slice() : diasDefecto(nAct)).sort((a, b) => a - b), hechoN = new Set(ses.filter(x => x.fecha >= lunes && x.fecha <= fin).map(x => dDe(x.dia_id)?.numero));
     const conSes = new Set(ses.filter(x => x.fecha >= lunes && x.fecha <= fin).map(x => (fecha(x.fecha).getDay() + 6) % 7)), libres = pl.filter(k => !conSes.has(k));
     const oc = ocultosAlt(DP, lunes, ses, x => dDe(x.dia_id)?.numero);
     DP.filter(d => !hechoN.has(d.numero) && !oc.has(d.numero) && d.tipo_dia !== 'descanso').forEach((d, k) => { if (libres[k] != null) PS[d.numero] = libres[k]; }); }
@@ -5802,6 +5802,23 @@ async function moverEntrenoSemana(f, lunes, diaId, k) {
     const I = SemC.info({ prog: ctxEnSemana(semanasAj(f), lunes), alumnoId: f.id }); if (I) { await SemC.renumerar(I); await cargarProgramasFicha(f); }
     toast(`Movido al ${DSEM_L[k]}`); if (S.editor && S.editor.alumnoId === f.id) await refrescarEditor(); else render();
   } catch (err) { fallo(err, 'No se ha podido mover.'); }
+}
+/* Distribución por defecto de esa semana: sus entrenos repartidos de lunes a domingo según cuántos tiene (3 → L·X·V, 4 → L·M·J·S…) */
+const diasDefecto = n => [...Array(Math.min(7, n))].map((_, i) => Math.floor(i * 7 / n));
+async function repartirSemanaDefecto(f, lunes) {
+  const fija = semanaFija(f.srv), pr = (fija ? ctxEnSemana(semanasAj(f), lunes) : ctxEnSemana(f.contextos || [], lunes)) || patronSemana(f, lunes).pr || f.progFull;
+  const DP = (pr?.dias || []).filter(d => !d.oculto && d.tipo_dia !== 'descanso').sort((x, y) => (x.numero || 0) - (y.numero || 0)); if (!DP.length) return toast('No tiene entrenos en esa semana');
+  const K = diasDefecto(DP.length), txt = DP.map((d, i) => `${capD(K[i]).slice(0, 3)}: Día ${d.numero}`).join(' · ');
+  if (!await confirmarApp(`¿Repartir sus ${DP.length} entrenos así? ${txt}`, 'Sí, repartir')) return;
+  ocupado(true, 'Repartiendo la semana…');
+  try {
+    if (fija) { const c = await asegurarSemana(f, lunes), L = (c?.dias || []).filter(d => !d.oculto && d.tipo_dia !== 'descanso').sort((x, y) => (x.numero || 0) - (y.numero || 0));
+      for (const [i, d] of L.entries()) if (K[i] != null) await renombrarDiaSem(d, K[i]);
+      const pl = (f.planes || []).find(x => x.semana_inicio === lunes); if (pl?.asig) { const a = Object.fromEntries(Object.entries(pl.asig).filter(([k]) => !/^i\d+$/.test(k) && k !== 'extra')); const r = await sb.from('plan_semana').update({ asig: a }).eq('alumno_id', f.id).eq('semana_inicio', lunes).select().single(); if (r.data) f.planes = [r.data, ...f.planes.filter(x => x.semana_inicio !== lunes)]; }
+      await cargarProgramasFicha(f); await SemC.sincronizar(f, [lunes]); }
+    else { const asig = {}; DP.forEach((d, i) => { asig[d.numero] = K[i]; }); await guardarAsig(f.id, lunes, asig, 'Semana repartida de lunes a domingo'); }
+    toast('Semana repartida de lunes a domingo'); render();
+  } catch (err) { fallo(err, 'No se ha podido repartir.'); } finally { ocupado(false); }
 }
 async function moverSesionCal(aid, lunes, num, k) {
   const f = S.ficha; if (!f || f.id !== aid) return;
@@ -10992,7 +11009,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v639';
+const APP_VER = 'v640';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11545,6 +11562,7 @@ document.addEventListener('click', async e => {
     case 'importarImagenes': await importarImagenes(); break;
     case 'asignarLaminas': asignarLaminas(); break;
     case 'editarPrograma': await abrirEditor(b.dataset.id); break;
+    case 'semDefecto': if (S.ficha) await repartirSemanaDefecto(S.ficha, b.dataset.l); break;
     case 'editarPatron': S.semCModo = 'pat'; await abrirEditor(b.dataset.id); break;
     case 'cerrarEditor': if (S.editor?.plantilla) { S.editor = null; S.ctab = 'plantillas'; await cargarPlantillas(); render(); window.scrollTo(0, 0); break; }
       S.editor = null; S.verPlan = null; S.semCModo = 'sem'; if (S.ficha && !S.ficha.cargando) await cargarProgramasFicha(S.ficha); render(); window.scrollTo(0, 0); break;
