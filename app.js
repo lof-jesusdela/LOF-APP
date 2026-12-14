@@ -5603,11 +5603,11 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
     else if (H[i] != null && !p.some(x => x.fecha === d) && !(dd && dd.datos?.eq_min === 0)) out.push(chip('#2563eb', '🏟 Equipo', esc(H[i] || 'previsto'), true));
     ses.filter(x => x.fecha === d && !x.previa).forEach(x => { const c = chip('#c2410c', '💪 ' + (alumno ? 'Tu sesión' : 'LOF'), esc(nomDia(x.dia_id)) + (x.estado === 'parcial' ? ' · a medias' : ' · hecha'), false, x.dia_id);
       /* Coach: también se mueven las hechas (si el alumno la marcó en otro día por error): cambia su fecha en el historial */
-      sitio(dDe(x.dia_id)).push(!alumno && aid && x.id ? `<div class="cal-drag" data-ses="${x.id}" data-al="${aid}" data-l="${lunes}" title="Mantén pulsado y arrástrala al día en que la hizo">${c}</div>` : c); });
+      sitio(dDe(x.dia_id)).push(!alumno && aid && x.id ? `<div class="cal-drag" data-ses="${x.id}" data-dia="${x.dia_id || ''}" data-al="${aid}" data-l="${lunes}" title="Mantén pulsado y arrástrala al día en que la hizo">${c}</div>` : c); });
     if (!ses.some(x => x.fecha === d) && dd?.datos?.lof_rpe) out.push(chip('#c2410c', '💪 LOF', `RPE ${dd.datos.lof_rpe}`));
     DP.filter(x => wd(x) === i).forEach(x => { const hecho = ses.some(z => z.fecha >= lunes && z.fecha <= sumaDias(lunes, 6) && (esFut ? mismo(dDe(z.dia_id), x) : dDe(z.dia_id)?.numero === x.numero));   /* si ya lo hizo otro día de esa semana, no sale como pendiente */
       if (!hecho) { const c = chip('#c2410c', '💪 ' + (alumno ? 'Tu sesión' : 'LOF'), esc(lab(x)) + (d < hoy ? ' · no hecho' : ''), true, x.id);
-        sitio(x).push(!alumno && !fut0 && aid ? `<div class="cal-drag" data-drag="${x.numero}" data-al="${aid}" data-l="${lunes}" title="Mantén pulsado y arrástralo a otro día">${c}</div>` : c); } });
+        sitio(x).push(!alumno && !fut0 && aid ? `<div class="cal-drag" data-drag="${x.numero}" data-dia="${x.id || ''}" data-al="${aid}" data-l="${lunes}" title="Mantén pulsado y arrástralo a otro día">${c}</div>` : c); } });
     pres.filter(x => x.fecha === d && x.estado !== 'cancelada').forEach(x => out.push(chip('#7c3aed', alumno ? '📍 Con Jesús' : '📍 Contigo', esc([hhmm(x.hora), x.tipo].filter(Boolean).join(' · ')), x.estado === 'programada' && fut)));
     return `<div class="stack" data-dk="${i}" style="gap:5px;min-width:0;padding:6px;border-radius:10px;background:${d === hoy ? 'var(--surface-2, #eef3ff)' : 'transparent'};border:1px solid var(--line)">
       ${banChk(d)}<div style="text-align:center"><b class="small">${L[i]} ${+d.slice(8)}</b>${fut && M.md ? `<div class="small" style="font-weight:700;color:${M.md === 'MD' ? '#0f766e' : 'var(--muted)'}">${M.md}</div>` : ''}</div>${[...antes, ...out, ...despues].join('') || '<span class="small muted" style="text-align:center">—</span>'}</div>`; }).join('');
@@ -5627,6 +5627,9 @@ async function moverHechaCal(aid, id, f) {
   toast(`Sesión hecha movida al ${DSEM_L[(fecha(f).getDay() + 6) % 7]}`); render();
 }
 /* Coach: mantener pulsada una sesión prevista del calendario y arrastrarla a otro día (solo cambia esa semana) */
+/* Programa (o semana/contexto) al que pertenece un día de entreno, para abrir el editor justo en ese día */
+const progDeDia = id => { if (!id) return null; const f = S.ficha || {}, L = [f.progFull, f.prog, ...(f.contextos || []), ...(f.guardados || []), ...(f.programas || [])].filter(Boolean);
+  const pr = L.find(p => (p.dias || []).some(x => x.id === id)); return pr?.id || L.flatMap(p => p.dias || []).find(x => x.id === id)?.programa_id || null; };
 async function moverSesionCal(aid, lunes, num, k) {
   const f = S.ficha; if (!f || f.id !== aid) return;
   const asig = {}; document.querySelectorAll(`.cal-drag[data-drag][data-al="${aid}"][data-l="${lunes}"]`).forEach(el => { const col = el.closest('[data-dk]'); if (col) asig[el.dataset.drag] = +col.dataset.dk; });
@@ -5659,6 +5662,18 @@ async function moverSesionCal(aid, lunes, num, k) {
   document.addEventListener('click', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || Date.now() - (S._calArrastre || 0) < 600) return;
     const L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], de = d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1, lun = d.dataset.l, hoyK = Math.round((fecha(hoyISO()) - fecha(lun)) / 864e5);
     const nom = d.querySelector('div')?.textContent?.trim() || 'Día ' + d.dataset.drag;
+    /* Tocar un entreno: primero qué quieres hacer (editar, ver lo registrado o moverlo); «Moverlo» abre el selector de día */
+    if (!d.dataset.menu) { const pid = progDeDia(+d.dataset.dia);
+      abrirSheet(`<div class="stack"><h2 style="margin:0">${esc(nom)}</h2><p class="small muted" style="margin:0">${d.dataset.ses ? 'Entreno ya hecho' : 'Entreno previsto esta semana'}</p>
+        ${d.dataset.ses ? `<button type="button" class="btn full" data-cm="ver">👁 Ver y editar lo que registró</button>` : ''}
+        ${pid ? `<button type="button" class="btn ${d.dataset.ses ? 'ghost ' : ''}full" data-cm="editar">✎ Editar este entreno en su programa</button>` : ''}
+        <button type="button" class="btn ghost full" data-cm="mover">📅 Moverlo a otro día</button>
+        <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
+      document.querySelectorAll('[data-cm]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.cm; cerrarSheet();
+        if (k === 'ver') { if (S.ficha?.id === d.dataset.al) await verSesion(+d.dataset.ses); }
+        else if (k === 'editar') { await abrirEditor(d.dataset.al, pid); if (S.editor) { S.editor.dia = +d.dataset.dia; render(); window.scrollTo(0, 0); } }
+        else { d.dataset.menu = '1'; d.click(); delete d.dataset.menu; } }));
+      return; }
     abrirSheet(`<div class="stack"><h2 style="margin:0">¿A qué día lo pasas?</h2><p class="small muted" style="margin:0">${esc(nom)} · ${d.dataset.ses ? 'ya hecha: cambia su fecha en el historial.' : 'solo cambia esta semana.'}</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">${L.map((l, k) => `<button type="button" class="btn ${k === de ? '' : 'ghost'}" data-mv="${k}" ${k === de || (d.dataset.ses && k > hoyK) ? 'disabled' : ''}>${l}${k === hoyK ? ' · hoy' : ''}</button>`).join('')}</div>
       <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
@@ -10664,7 +10679,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v624';
+const APP_VER = 'v625';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
