@@ -4269,7 +4269,7 @@ function vSemanasNav(f, a) {
       <div class="row" style="gap:8px;align-items:center"><button class="btn ghost sem-flecha" data-act="fsem" data-d="-1" aria-label="Semana anterior">‹</button>
         <div class="grow" style="text-align:center"><b style="font-size:18px">${et}</b><div class="small muted">del ${esc(fCorta(l))} al ${esc(fCorta(sumaDias(l, 6)))}${bl ? ` · ${esc(nomCiclo(bl))}${semBl > 0 ? ` · semana ${semBl} de ${bl.sem}` : ''}` : ''}</div></div>
         <button class="btn ghost sem-flecha" data-act="fsem" data-d="1" aria-label="Semana siguiente">›</button></div>
-      <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center"><span class="pill ${estado[0]}">${estado[1]}</span>${aj ? `<span class="small muted">${esc(aj.contexto_nombre || '')}</span>` : ''}</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center"><span class="pill ${estado[0]}">${estado[1]}</span>${(() => { const a = (f.planes || []).find(x => x.semana_inicio === l)?.asig || {}, nm = Object.keys(a).filter(k => /^i\d+$/.test(k)).length, nr = (a.extra || []).length; return semanaFija(f.srv) && (nm || nr) ? `<span class="pill gold">📅 Días ajustados en el calendario${nr ? ` · ${nr} ${nr === 1 ? 'repetición' : 'repeticiones'}` : ''}</span>` : ''; })()}${aj ? `<span class="small muted">${esc(aj.contexto_nombre || '')}</span>` : ''}</div>
       ${dias.length ? tilesDias(pr, dias) : '<div class="empty">Sin entrenamientos en esta semana.</div>'}
       ${acciones || copiarAnt || (!pasada && Clip.hay()) ? `<div class="row" style="gap:8px;flex-wrap:wrap">${acciones}${copiarAnt}${!pasada && Clip.hay() ? `<button class="btn sm gold" data-act="semPegar" data-l="${l}">📥 Pegar aquí «${esc(Clip.hay().tipo === 'dia' ? Clip.hay().nombre : Clip.hay().nombre)}»</button>` : ''}</div>` : ''}
       ${fija && !pasada && rel <= 1 ? `<button class="btn sm gold" data-act="avisarSemana" data-al="${a.id}" data-l="${l}" style="align-self:flex-start">💬 Avisar a ${esc(nom)}: semana lista</button>` : ''}
@@ -5405,9 +5405,20 @@ async function ajustarSemana(lunes, anterior, srcId, baseObj) {
     const row = { nombre: `Semana del ${fCorta(lunes)}`, dias_semana: base.dias_semana || (base.dias || []).length || null, contexto_desde: lunes, contexto_hasta: sumaDias(lunes, 6), contexto_nombre: `Semana del ${fCorta(lunes)}` };
     const { data: np, error } = await sb.from('programas').insert({ ...row, alumno_id: f.id, activo: false }).select().single(); if (error) throw error;
     await copiarDiasPrograma(base.id, np.id);
+    await migrarAsigSemana(f, lunes, base.id, np.id).catch(e => console.warn('asig', e));
     toast('Semana preparada: ajusta lo que cambie'); await recargarContextosCoach(); await cargarProgramasFicha(f); await abrirEditor(f.id, np.id);
   } catch (err) { fallo(err, /contexto/.test(err.message || '') ? 'Falta ejecutar el Bloque 34 en Supabase.' : 'No se ha podido preparar la semana.'); }
   finally { S._creandoSemana = false; }
+}
+/* Lo que moviste o repetiste en el calendario esa semana apuntaba a los entrenos de la patrón: pasa a sus copias de la semana nueva */
+async function migrarAsigSemana(f, lunes, baseId, npId) {
+  const pl = (f.planes || []).find(x => x.semana_inicio === lunes), a = pl?.asig; if (!a || !(Object.keys(a).some(k => /^i\d+$/.test(k)) || (a.extra || []).length)) return;
+  const [o, n] = await Promise.all([sb.from('dias').select('id,numero').eq('programa_id', baseId), sb.from('dias').select('id,numero').eq('programa_id', npId)]);
+  const vs = (o.data || []).sort((x, y) => x.numero - y.numero), ns = (n.data || []).sort((x, y) => x.numero - y.numero), map = {}; vs.forEach((d, i) => { if (ns[i]) map[d.id] = ns[i].id; });
+  const na = {}; Object.entries(a).forEach(([k, v]) => { if (k === 'extra') return; const m = /^i(\d+)$/.exec(k); na[m && map[m[1]] ? 'i' + map[m[1]] : k] = v; });
+  if ((a.extra || []).length) na.extra = a.extra.map(e => ({ ...e, dia: map[e.dia] || e.dia }));
+  const { data } = await sb.from('plan_semana').update({ asig: na }).eq('alumno_id', f.id).eq('semana_inicio', lunes).select().single();
+  if (data) f.planes = [data, ...(f.planes || []).filter(x => x.semana_inicio !== lunes)];
 }
 /* Una semana preparada (contexto) pasa a ser la semana patrón: deja de tener fechas y se activa; la patrón anterior queda guardada (inactiva) */
 async function hacerPatron(id) {
@@ -5732,7 +5743,10 @@ async function moverSesionCal(aid, lunes, num, k) {
     if (!d.dataset.menu) { const pid = progDeDia(+d.dataset.dia);
       abrirSheet(`<div class="stack"><h2 style="margin:0">${esc(nom)}</h2><p class="small muted" style="margin:0">${d.dataset.ses ? 'Entreno ya hecho' : 'Entreno previsto esta semana'}</p>
         ${d.dataset.ses ? `<button type="button" class="btn full" data-cm="ver">👁 Ver y editar lo que registró</button>` : ''}
-        ${pid ? `<button type="button" class="btn ${d.dataset.ses ? 'ghost ' : ''}full" data-cm="editar">✎ Editar este entreno en su programa</button>` : ''}
+        ${pid ? (() => { const f = S.ficha, lun = d.dataset.l, aj = ctxEnSemana(semanasAj(f), lun), enAj = aj && (aj.dias || []).some(x => x.id === +d.dataset.dia), pasada = lun < lunesDe(hoyISO()), cls = `btn ${d.dataset.ses ? 'ghost ' : ''}full`;
+          return enAj ? `<button type="button" class="${cls}" data-cm="editar">✎ Editar este entreno (solo esta semana)</button>`
+            : !pasada && patronSemana(f, lun).pr ? `<button type="button" class="${cls}" data-cm="editarSem">✎ Editar solo esta semana</button><button type="button" class="btn ghost full" data-cm="editar">✎ Editar en todas las semanas</button>`
+            : `<button type="button" class="${cls}" data-cm="editar">✎ Editar este entreno en su programa</button>`; })() : ''}
         <button type="button" class="btn ghost full" data-cm="copiar">⧉ Copiar</button>
         <button type="button" class="btn ghost full" data-cm="mover">📅 Moverlo a otro día</button>
         ${d.dataset.copia != null ? '<button type="button" class="btn ghost full" data-cm="quitar" style="color:var(--bad)">🗑 Quitar esta repetición</button>' : ''}
@@ -5740,6 +5754,9 @@ async function moverSesionCal(aid, lunes, num, k) {
       document.querySelectorAll('[data-cm]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.cm; cerrarSheet();
         if (k === 'ver') { if (S.ficha?.id === d.dataset.al) await verSesion(+d.dataset.ses); }
         else if (k === 'editar') { await abrirEditor(d.dataset.al, pid); if (S.editor) { S.editor.dia = +d.dataset.dia; render(); window.scrollTo(0, 0); } }
+        else if (k === 'editarSem') { const f = S.ficha, lun = d.dataset.l, base = patronSemana(f, lun).pr, ix = (base?.dias || []).slice().sort((x, y) => x.numero - y.numero).findIndex(x => x.id === +d.dataset.dia);
+          await ajustarSemana(lun);   /* copia la semana (lo ya movido en el calendario se mantiene) y abre su editor */
+          if (S.editor?.prog) { const nd = ix >= 0 ? [...(S.editor.prog.dias || []), ...(S.editor.prog.quitados || [])].find(x => x.numero === ix + 1) : null; if (nd && !nd.oculto) { S.editor.dia = nd.id; render(); window.scrollTo(0, 0); } } }
         else if (k === 'copiar') formCopiarCal(d, nom, pid);
         else if (k === 'quitar') { if (confirm('¿Quitar esta repetición de la semana?')) await quitarCopiaCal(d.dataset.al, d.dataset.l, +d.dataset.copia); }
         else { d.dataset.menu = '1'; d.click(); delete d.dataset.menu; } }));
@@ -10749,7 +10766,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v626';
+const APP_VER = 'v627';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11204,7 +11221,7 @@ document.addEventListener('click', async e => {
     case 'pesoVisto': await pesoVisto(b.dataset.id); toast('Cambios de peso revisados'); render(); break;
     case 'irAviso': marcaVisto(...(b.dataset.k ? [`nu|${b.dataset.id}|${b.dataset.k}`] : Nutricion.colaRevisiones().filter(q => q.a.id === b.dataset.id).flatMap(q => q.items.map(x => `nu|${b.dataset.id}|${x.motivo}`)))); irA(b.dataset.id, { tab: b.dataset.tab || null, sub: b.dataset.sub || null, ancla: b.dataset.ancla || null }); break;
     case 'checkin': controlFut(); break;
-    case 'futSem': S.ficha.semFut = b.dataset.l; S.ficha.diaFut = null; render(); break;
+    case 'futSem': S.ficha.semFut = b.dataset.l === lunesDe(hoyISO()) ? null : b.dataset.l; S.ficha.diaFut = null; S.fsem = { aid: S.ficha.id, l: b.dataset.l }; render(); break;
     case 'futEquipo': formEquipo(b.dataset.al); break;
     case 'verRadar': Radar.ver(); break;
     case 'pagaPor': break;
