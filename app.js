@@ -5779,7 +5779,12 @@ function confirmarApp(txt, si = 'Sí, cambiar') {
   }, 60));
 }
 /* Pantalla en espera mientras se guarda un cambio de semana (evita tocar dos veces y que parezca colgada) */
-const ocupado = on => { let o = document.getElementById('lof-ocupado'); if (on) { if (!o) { o = document.createElement('div'); o.id = 'lof-ocupado'; o.innerHTML = '<div>Guardando…</div>'; document.body.appendChild(o); } } else o?.remove(); };
+const ocupado = (on, txt) => { let o = document.getElementById('lof-ocupado'); clearTimeout(S._ocT);
+  if (!on) return o?.remove();
+  if (!o) { o = document.createElement('div'); o.id = 'lof-ocupado'; o.innerHTML = '<div><span id="lof-oc-t">Guardando…</span><button type="button" id="lof-oc-x" hidden style="display:block;margin:10px auto 0;background:#fff;color:#0B1A33;border:0;border-radius:8px;padding:6px 12px;font-weight:700">Cerrar</button></div>'; document.body.appendChild(o); o.querySelector('#lof-oc-x').addEventListener('click', () => o.remove()); }
+  o.querySelector('#lof-oc-t').textContent = txt || 'Guardando…';
+  S._ocT = setTimeout(() => { const t = o.querySelector('#lof-oc-t'), x = o.querySelector('#lof-oc-x'); if (t) t.textContent = `Está tardando (${txt || 'guardando'}). Revisa la conexión.`; if (x) x.hidden = false; }, 20000); };
+const paso = txt => { if (document.getElementById('lof-ocupado')) ocupado(true, txt); };
 /* Un solo sitio para el día de un entreno de futbolista: su nombre en la semana de esas fechas.
    Lo usan el calendario de la ficha, «Su semana» del editor y el selector de día: lo que cambias en uno sale igual en todos y en su app */
 async function renombrarDiaSem(d, k) {
@@ -10002,9 +10007,11 @@ const SemC = {
   /* ctx = se trabaja sobre una semana real (la de su calendario). Si esa semana aún no está modificada, se ve como el calendario
      y al primer cambio se crea su copia «Semana del …» (la patrón no se toca). Modo «Patrón» = todas las semanas sin modificar */
   info(E0) {
-    const E = E0 || S.editor, p = E?.prog; if (!p || E.plantilla || !E.alumnoId || !semanaFija(srvDe(E.alumnoId))) return null;
+    const E = E0 || S.editor; let p = E?.prog; if (!p || E.plantilla || !E.alumnoId || !semanaFija(srvDe(E.alumnoId))) return null;
+    const f = S.ficha?.id === E.alumnoId ? S.ficha : null;
+    if (!E0 && !p.contexto_desde && f && (S.semCModo || 'sem') === 'sem') { const c = ctxEnSemana(semanasAj(f), f.semFut || lunesDe(hoyISO())); if (c?.dias) p = c; }
     const esCtx = !!p.contexto_desde; if (esCtx && !/^Semana del /.test(p.contexto_nombre || '')) return null;
-    const f = S.ficha?.id === E.alumnoId ? S.ficha : null, ctx = esCtx || (!E0 && (S.semCModo || 'sem') === 'sem' && !!f);
+    const ctx = esCtx || (!E0 && (S.semCModo || 'sem') === 'sem' && !!f);
     const lunes = esCtx ? lunesDe(p.contexto_desde) : (f?.semFut || lunesDe(hoyISO()));
     const asig = ctx ? ((f?.planes || []).find(x => x.semana_inicio === lunes)?.asig || {}) : {};
     const PB = ctx ? (f?.progFull?.dias || []).filter(d => !d.oculto) : [];   /* igual que el calendario de la ficha */
@@ -10048,7 +10055,7 @@ const SemC = {
   async aplicar(I, cambios) {   /* cambios: { [diaId]: { k?, h? } } */
     const aid = I.E.alumnoId;
     if (I.ctx && !I.esCtx) {
-      try { const base = patronSemana(I.f, I.lunes).pr, c = await asegurarSemana(I.f, I.lunes); if (!c) throw new Error('No se ha podido preparar la semana');
+      try { paso('Preparando su semana…'); const base = patronSemana(I.f, I.lunes).pr, c = await asegurarSemana(I.f, I.lunes); if (!c) throw new Error('No se ha podido preparar la semana');
         const [o, n] = await Promise.all([sb.from('dias').select('id,numero').eq('programa_id', base?.id || I.p.id), sb.from('dias').select('id,numero,nombre,titulo').eq('programa_id', c.id)]);
         const vs = (o.data || []).sort((x, y) => x.numero - y.numero), ns = (n.data || []).sort((x, y) => x.numero - y.numero), kd = x => norm(x?.titulo || x?.nombre || ''), map = {};
         if (base?.id === I.p.id) vs.forEach((d, i) => { if (ns[i]) map[d.id] = ns[i].id; });
@@ -10061,6 +10068,7 @@ const SemC = {
     }
     try {
       if (I.ctx) { const a = { ...I.asig, hora: { ...(I.asig.hora || {}) } };
+        paso('Cambiando el día…');
         for (const [id, c] of Object.entries(cambios)) { const d = I.p.dias.find(x => x.id === +id);
           if ('k' in c) { delete a['i' + id]; if (c.k != null && d) await renombrarDiaSem(d, c.k); }
           if ('h' in c) { if (c.h) a.hora[id] = c.h; else delete a.hora[id]; } }
@@ -10076,9 +10084,9 @@ const SemC = {
             else if (c.k == null) delete H.plan[d.numero]; else H.plan[d.numero] = c.k; }
           if ('h' in c) { if (c.h) H.hora[d.numero] = c.h; else delete H.hora[d.numero]; } }
         I.H = H; await this.guardarH(aid, H); }
-      await this.renumerar(I);
-    } catch (err) { return fallo(err, /asig/.test(err.message || '') ? 'Falta ejecutar el Bloque 118 en Supabase.' : 'No se ha podido guardar.'); }
-    await refrescarEditor(); if (I.f) { await cargarProgramasFicha(I.f).catch(() => { }); render(); }
+      paso('Ordenando Día 1, 2, 3…'); await this.renumerar(I);
+    } catch (err) { ocupado(false); return fallo(err, /asig/.test(err.message || '') ? 'Falta ejecutar el Bloque 118 en Supabase.' : 'No se ha podido guardar.'); }
+    paso('Actualizando la pantalla…'); if (I.f) await cargarProgramasFicha(I.f).catch(() => { }); await refrescarEditor().catch(e => console.warn(e)); render();
   },
   async renumerar(I) {   /* Día 1, 2, 3… en el orden de la semana; en la patrón, el horario se renumera con ellos */
     const L = this.orden(I), cambia = L.some((x, i) => x.d.numero !== i + 1); if (!cambia) return;
@@ -10987,7 +10995,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v636';
+const APP_VER = 'v637';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
