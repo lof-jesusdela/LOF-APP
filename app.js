@@ -3104,7 +3104,7 @@ const esOnline = t => /videollamada|online/i.test(t || '');
 const esEnlace = v => /^https?:\/\//i.test(String(v || '').trim());
 /* Ubicación o videollamada de una cita, como enlace */
 const vLugar = p => !p?.lugar ? '' : esEnlace(p.lugar) ? `<span class="small">🎥 <a href="${esc(p.lugar)}" target="_blank" rel="noopener">Entrar a la videollamada</a></span>` : `<span class="small">📍 <a href="https://maps.google.com/?q=${encodeURIComponent(p.lugar)}" target="_blank" rel="noopener">${esc(p.lugar)}</a></span>`;
-const inHora = (id, v) => `<input type="text" id="${id}" data-hora inputmode="decimal" placeholder="hh:mm" autocomplete="off" maxlength="5" value="${esc(hhmm(v) || '')}">`;
+const inHora = (id, v) => `<input type="time" id="${id}" step="300" value="${esc(normHora(hhmm(v) || '') || '')}">`;
 /* En el móvil el teclado numérico no tiene «:»: al escribir 930 o 1830 se ponen solos (9:30, 18:30); también vale el punto o la coma */
 document.addEventListener('input', e => { const el = e.target; if (!el.matches?.('[data-hora]')) return; let v = el.value.replace(/[.,h ]/g, ':').replace(/[^\d:]/g, '');
   if (!v.includes(':') && v.length >= 3) v = v.length === 3 ? `${v[0]}:${v.slice(1)}` : `${v.slice(0, 2)}:${v.slice(2, 4)}`;
@@ -5544,7 +5544,7 @@ function vSemanaCal(a) {
 /* Horario de la semana del futbolista (servicios.horario: { eq: {díaSemana: hora}, plan: {nº de día del programa: díaSemana} }); antes se guardaba en ajustes_privados */
 const horarioDe = id => { const sv = id === S.d?.uid ? S.d?.servicio : S.c?.servicios?.find(x => x.alumno_id === id), h = sv?.horario;
   const js = k => { try { return JSON.parse(S.c?.fiscal?.[k + id] || 'null'); } catch (e) { return null; } };
-  return { eq: h?.eq || js('equipo_') || {}, plan: h?.plan || js('plansem_') || {} }; };
+  return { eq: h?.eq || js('equipo_') || {}, plan: h?.plan || js('plansem_') || {}, hora: h?.hora || js('horasem_') || {} }; };
 const planSem = id => horarioDe(id).plan, horarioEq = id => horarioDe(id).eq;
 const diasProg = (f, lunes) => { const pr = ctxEnSemana(f.contextos || [], lunes || lunesDe(hoyISO())) || f.progFull || f.prog; return (pr?.dias || []).slice().sort((x, y) => (x.numero || 0) - (y.numero || 0)); };
 function vCalFut(a) {
@@ -5833,14 +5833,14 @@ function formEquipo(aid) {
     ${DP.length ? DP.map(x => `<label class="row" style="gap:10px"><span class="grow"><b>Día ${x.numero}</b> · ${esc(x.nombre || '')}</span><select data-pd="${x.numero}" style="max-width:150px"><option value="">Sin día fijo</option>${L.map((l, i) => `<option value="${i}" ${PS[x.numero] !== '' && PS[x.numero] != null && +PS[x.numero] === i ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('') : '<p class="small muted">No tiene programa activo.</p>'}
     <span class="eyebrow" style="margin-top:8px">Entrenos con su equipo</span><p class="small muted">Marca los días que entrena con su club (y la hora si la sabes). El día que rellena su check-in se ve lo que hizo de verdad.</p>
     ${sw?.datos?.semana ? `<div class="aprox small"><b>Lo que te dijo en su check-in:</b> ${esc(sw.datos.semana)}</div>` : ''}
-    ${L.map((l, i) => `<div class="row" style="gap:10px"><label class="row grow" style="gap:8px"><input type="checkbox" data-d="${i}" ${H[i] != null ? 'checked' : ''} style="width:22px;height:22px">${l}</label><input type="text" data-h="${i}" data-hora value="${esc(H[i] || '')}" placeholder="hh:mm" inputmode="decimal" maxlength="5" style="max-width:110px"></div>`).join('')}
+    ${L.map((l, i) => `<div class="row" style="gap:10px"><label class="row grow" style="gap:8px"><input type="checkbox" data-d="${i}" ${H[i] != null ? 'checked' : ''} style="width:22px;height:22px">${l}</label><input type="time" data-h="${i}" step="300" value="${esc(normHora(H[i] || '') || '')}" style="max-width:130px"></div>`).join('')}
     <button class="btn full" type="submit">Guardar</button></form>`);
   $('#f-eq').addEventListener('submit', async e => { e.preventDefault(); const o = {};
     document.querySelectorAll('#f-eq [data-d]').forEach(c => { if (c.checked) { const v = document.querySelector(`#f-eq [data-h="${c.dataset.d}"]`).value; o[c.dataset.d] = normHora(v) || ''; } });
     const pl = {}; document.querySelectorAll('#f-eq [data-pd]').forEach(x => { if (x.value !== '') pl[x.dataset.pd] = +x.value; });
     const v = JSON.stringify(o), v2 = JSON.stringify(pl), sv = S.c.servicios.find(x => x.alumno_id === aid);
     /* En su servicio para que el futbolista lo vea en su app (Bloque 100); si falta la columna, se queda solo en tu panel */
-    let aviso = ''; if (sv?.id) { const { error: e1 } = await sb.from('servicios').update({ horario: { eq: o, plan: pl } }).eq('id', sv.id); if (e1) aviso = /horario/.test(e1.message || '') ? ' (ejecuta el Bloque 100 para que lo vea él)' : ''; else sv.horario = { eq: o, plan: pl }; }
+    let aviso = ''; if (sv?.id) { const hz = horarioDe(aid).hora || {}; const { error: e1 } = await sb.from('servicios').update({ horario: { eq: o, plan: pl, hora: hz } }).eq('id', sv.id); if (e1) aviso = /horario/.test(e1.message || '') ? ' (ejecuta el Bloque 100 para que lo vea él)' : ''; else sv.horario = { eq: o, plan: pl, hora: hz }; }
     const { error } = await sb.from('ajustes_privados').upsert([{ clave: 'equipo_' + aid, valor: v }, { clave: 'plansem_' + aid, valor: v2 }], { onConflict: 'clave' });
     if (error && !sv?.horario) return fallo(error, 'No se ha podido guardar.'); S.c.fiscal['equipo_' + aid] = v; S.c.fiscal['plansem_' + aid] = v2; cerrarSheet(); toast('Horario de la semana guardado' + aviso); render(); });
 }
@@ -9944,6 +9944,7 @@ function vEditor() {
       if (!p.contexto_desde && cur.contexto_desde && !esBloqueP(cur)) return `<div class="aprox small">Ahora tiene un contexto temporal («${nC}»). Este programa vuelve cuando termine.</div>`;
       return `<div class="aprox small row" style="border-color:var(--bad);gap:8px;flex-wrap:wrap"><span class="grow">⚠️ <b>Esto es del histórico:</b> «${nP}» no es lo que entrena ahora. Ahora entrena «${nC}».</span><button class="btn sm" data-act="abrirProg" data-id="${cur.id}">Ir a lo actual</button></div>`; })()}
     <p class="note">${E.plantilla ? 'Toca cualquier elemento para editarlo. Los cambios solo afectan a la plantilla: los alumnos que ya la tienen asignada conservan su copia.' : 'Toca cualquier elemento para editarlo. Los cambios los ve el alumno en cuanto vuelve a abrir la app.'}</p></section>
+  ${SemC.vista()}
   ${p && !E.dia ? `<section class="section"><div class="row" style="margin-bottom:8px"><span class="grow small muted">Edita un día o todo el bloque a la vez${p.dias.length > 1 ? (p.dias.every(d => DIAS.some(n => esDia(d, norm(n)))) ? ' · ▲▼ cambia el entreno de día de la semana' : ' · ▲▼ fija el orden del bloque (Día 1, Día 2…); la distribución en la semana la decide el alumno contigo') : ''}</span><button class="btn sm" data-act="edAbrirDia" data-id="todos">✎ Editar todos los días</button></div>${p.dias.length > 1 && p.dias.some((d, i) => d.numero !== i + 1) ? `<div class="aprox small row" style="gap:8px;margin-bottom:8px"><span class="grow">Los números no van en orden (${p.dias.map(d => d.numero).join(', ')}).</span><button class="btn sm" data-act="renumDias">Numerar 1, 2, 3… en este orden</button></div>` : ''}<div class="card">${p.dias.map(d => `<div class="line" data-act="edAbrirDia" data-id="${d.id}" style="cursor:pointer"><button type="button" class="pill gold" data-act="numDia" data-id="${d.id}" title="Cambiar el número" style="border:0;cursor:pointer">${d.numero} ✎</button><div class="grow" style="min-width:0"><b>${esc(nomDia(d))}</b>${tipoDiaDe(d) ? ` <span class="pill ${conPartido(d) ? 'gold' : ''}">${tipoDiaDe(d)[2]} ${tipoDiaDe(d)[1]}</span>` : ''}<div class="small muted">${d.bloques_sesion.length} bloques · ${d.bloques_sesion.reduce((t, b) => t + b.ejercicios_sesion.length, 0)} ejercicios${d.foco ? ' · ' + esc(d.foco) : ''}</div></div>${p.dias.length > 1 ? `<span class="stack" style="gap:2px"><button class="btn sm ghost" data-act="moverDia" data-id="${d.id}" data-dir="-1" aria-label="Subir día" ${p.dias[0] === d ? 'disabled' : ''} style="padding:2px 10px">▲</button><button class="btn sm ghost" data-act="moverDia" data-id="${d.id}" data-dir="1" aria-label="Bajar día" ${p.dias[p.dias.length - 1] === d ? 'disabled' : ''} style="padding:2px 10px">▼</button></span>` : ''}${p.dias.length > 1 ? `<button class="btn sm ghost" data-act="fusDia" data-id="${d.id}" aria-label="Integrar otro día en este" title="Integrar otro día en este">🔀</button>` : ''}<button class="btn sm ghost" data-act="clipDia" data-id="${d.id}" aria-label="Copiar este día" title="Copiar este día">📋</button><button class="btn sm ghost" data-act="quitarDia" data-id="${d.id}" aria-label="Eliminar este día del bloque" title="Eliminar del bloque" style="color:var(--bad)">🗑</button><button class="btn sm" data-act="edAbrirDia" data-id="${d.id}">Editar</button></div>`).join('')}</div>${(p.quitados || []).length ? `<details class="card" style="margin-top:8px"><summary class="small"><b>Días quitados del bloque (${p.quitados.length})</b> <span class="muted">· conservan su historial</span></summary>${p.quitados.map(d => `<div class="line"><span class="grow small">${esc(etiquetaFlex(d))}</span><button class="btn sm ghost" data-act="restaurarDia" data-id="${d.id}">Volver a ponerlo</button></div>`).join('')}</details>` : ''}</section>` : ''}
   ${p ? p.dias.filter(d => E.dia === 'todos' || d.id === E.dia).map((d, i) => `<section class="section">${i === 0 ? `<button class="btn sm ghost" data-act="edAbrirDia" data-id="" style="margin-bottom:8px">← Lista de días</button>` : ''}<div class="card stack">
     <div class="row"><div class="grow"><span class="eyebrow">Día ${d.numero}${d.titulo ? ' · ' + esc(d.nombre) : ''}</span><h2>${esc(nomDia(d))}</h2>${tipoDiaDe(d) ? `<span class="pill ${conPartido(d) ? 'gold' : ''}">${tipoDiaDe(d)[2]} ${tipoDiaDe(d)[1]}</span>` : ''}<div class="small muted">${esc([d.alterna_con != null && `🔁 alterna con Día ${d.alterna_con}`, d.foco, d.volumen && '⏱ ' + d.volumen, d.intensidad && 'complejidad ' + d.intensidad.toLowerCase()].filter(Boolean).join(' · '))}</div></div><button class="btn sm ghost" data-act="edDia" data-id="${d.id}">Editar día</button></div>
@@ -9957,6 +9958,97 @@ function vEditor() {
     <button class="btn sm" data-act="edParte" data-dia="${d.id}" style="align-self:flex-start">＋ Añadir parte</button>
   </div></section>`).join('') : '<div class="section card empty">Crea el programa para empezar a añadir días.</div>'}`;
 }
+/* ---------- Semana de futbolistas/opositores en el editor como lista por días (opción C): arrastrar de día en día, hora de cada entreno ----------
+   Semana patrón: el día sale del nombre (Lunes…) o del horario de la semana; la hora se guarda en ese horario.
+   «Solo esta semana»: lo movido y las horas van en su semana (plan_semana), sin tocar la patrón. Al cambiar algo, Día 1, 2, 3… sigue el orden de la semana */
+const capD = k => DSEM_L[k].charAt(0).toUpperCase() + DSEM_L[k].slice(1);
+const SemC = {
+  info() {
+    const E = S.editor, p = E?.prog; if (!p || E.plantilla || !E.alumnoId || !semanaFija(srvDe(E.alumnoId))) return null;
+    const ctx = !!p.contexto_desde; if (ctx && !/^Semana del /.test(p.contexto_nombre || '')) return null;
+    const f = S.ficha?.id === E.alumnoId ? S.ficha : null, lunes = ctx ? lunesDe(p.contexto_desde) : null;
+    const asig = ctx ? ((f?.planes || []).find(x => x.semana_inicio === lunes)?.asig || {}) : {};
+    const PB = ctx ? ((f && patronSemana(f, lunes).pr) || f?.progFull || {}).dias || [] : [];
+    return { E, p, ctx, f, lunes, asig, PB, H: horarioDe(E.alumnoId) };
+  },
+  ixN: d => [0, 1, 2, 3, 4, 5, 6].find(k => esDia(d, norm(DSEM_L[k]))),
+  base(I, d) { const kd = x => norm(x?.titulo || x?.nombre || ''); return I.PB.find(z => z.id === d.id) || I.PB.find(z => kd(z) && kd(z) === kd(d)) || null; },
+  dia(I, d) {
+    if (I.ctx && I.asig['i' + d.id] != null) return +I.asig['i' + d.id];
+    const n = this.ixN(d); if (n != null) return n;
+    const b = I.ctx ? this.base(I, d) : d, v = b ? I.H.plan[b.numero] : null; return v === '' || v == null ? null : +v;
+  },
+  hora(I, d) { if (I.ctx && (I.asig.hora || {})[d.id]) return I.asig.hora[d.id]; const b = I.ctx ? this.base(I, d) : d; return (b && (I.H.hora || {})[b.numero]) || ''; },
+  orden(I) { return I.p.dias.filter(d => !d.oculto).map(d => ({ d, k: this.dia(I, d), h: this.hora(I, d) })).sort((a, b) => (a.k ?? 9) - (b.k ?? 9) || String(a.h || '99').localeCompare(String(b.h || '99')) || (a.d.numero || 0) - (b.d.numero || 0)); },
+  vista() {
+    const I = this.info(); if (!I || I.E.dia) return '';
+    const L = this.orden(I), fila = (k, t) => { const it = L.filter(x => (x.k ?? null) === k);
+      return `<div class="sc-fila" data-sk="${k ?? ''}"><span class="sc-d">${t}</span><div class="sc-ch">${it.map(x => `<button type="button" class="sc-chip${k == null ? ' sin' : ''}" data-sc="${x.d.id}">${esc(nomDia(x.d))}${x.h ? ` <i>${esc(x.h)}</i>` : ''}</button>`).join('') || '<span class="sc-vac">—</span>'}</div></div>`; };
+    return `<section class="section"><div class="section-head"><h2>📅 ${I.ctx ? 'Su semana' : 'Su semana patrón'}</h2><span class="small muted">mantén pulsado y arrastra · toca para la hora</span></div>
+      <div class="card stack sc-w" style="gap:4px">${[0, 1, 2, 3, 4, 5, 6].map(k => fila(k, capD(k).slice(0, 3))).join('')}${L.some(x => x.k == null) ? fila(null, 'Sin día') : ''}</div>
+      <p class="note">${I.ctx ? 'Solo cambia esta semana: la semana patrón y las demás semanas siguen igual.' : 'Se repite cada semana que no hayas modificado.'} El orden Día 1, 2, 3… sigue el de la semana.</p></section>`;
+  },
+  async guardarH(aid, H) {
+    const sv = srvDe(aid), h = { eq: H.eq || {}, plan: H.plan || {}, hora: H.hora || {} };
+    if (sv?.id) { const { error } = await sb.from('servicios').update({ horario: h }).eq('id', sv.id); if (!error) sv.horario = h; }
+    const fs = [['plansem_', h.plan], ['horasem_', h.hora]].map(([k, v]) => ({ clave: k + aid, valor: JSON.stringify(v) }));
+    await sb.from('ajustes_privados').upsert(fs, { onConflict: 'clave' }).then(() => { }, () => { }); fs.forEach(x => { (S.c.fiscal ||= {})[x.clave] = x.valor; });
+  },
+  async aplicar(I, cambios) {   /* cambios: { [diaId]: { k?, h? } } */
+    const aid = I.E.alumnoId;
+    try {
+      if (I.ctx) { const a = { ...I.asig, hora: { ...(I.asig.hora || {}) } };
+        Object.entries(cambios).forEach(([id, c]) => { if ('k' in c) { if (c.k == null) delete a['i' + id]; else a['i' + id] = c.k; } if ('h' in c) { if (c.h) a.hora[id] = c.h; else delete a.hora[id]; } });
+        if (!Object.keys(a.hora).length) delete a.hora;
+        const fin = sumaDias(I.lunes, 6), hechos = (I.f?.ses || []).filter(x => x.fecha >= I.lunes && x.fecha <= fin && !x.previa).map(x => (fecha(x.fecha).getDay() + 6) % 7);
+        const dias = [...new Set([...hechos, ...Object.entries(a).filter(([k]) => /^i\d+$/.test(k)).map(([, v]) => +v)])].sort((x, y) => x - y);
+        const { data, error } = await sb.from('plan_semana').upsert({ alumno_id: aid, semana_inicio: I.lunes, dias, asig: a }, { onConflict: 'alumno_id,semana_inicio' }).select().single(); if (error) throw error;
+        if (I.f) I.f.planes = [data, ...(I.f.planes || []).filter(x => x.semana_inicio !== I.lunes)]; I.asig = a;
+      } else { const H = { eq: { ...I.H.eq }, plan: { ...I.H.plan }, hora: { ...(I.H.hora || {}) } };
+        for (const [id, c] of Object.entries(cambios)) { const d = I.p.dias.find(x => x.id === +id); if (!d) continue;
+          if ('k' in c) { const n = this.ixN(d);
+            if (n != null && c.k != null) { const nom = capD(c.k) + String(d.nombre || '').slice(DSEM_L[n].length); const { error } = await sb.from('dias').update({ nombre: nom }).eq('id', d.id); if (error) throw error; d.nombre = nom; }
+            else if (c.k == null) delete H.plan[d.numero]; else H.plan[d.numero] = c.k; }
+          if ('h' in c) { if (c.h) H.hora[d.numero] = c.h; else delete H.hora[d.numero]; } }
+        I.H = H; await this.guardarH(aid, H); }
+      await this.renumerar(I);
+    } catch (err) { return fallo(err, /asig/.test(err.message || '') ? 'Falta ejecutar el Bloque 118 en Supabase.' : 'No se ha podido guardar.'); }
+    await refrescarEditor(); if (I.f) { await cargarProgramasFicha(I.f).catch(() => { }); render(); }
+  },
+  async renumerar(I) {   /* Día 1, 2, 3… en el orden de la semana; en la patrón, el horario se renumera con ellos */
+    const L = this.orden(I), cambia = L.some((x, i) => x.d.numero !== i + 1); if (!cambia) return;
+    const map = {}; L.forEach((x, i) => { map[x.d.numero] = i + 1; });
+    for (const [i, x] of L.entries()) if (x.d.numero !== i + 1) { const { error } = await sb.from('dias').update({ numero: i + 1 }).eq('id', x.d.id); if (error) throw error; }
+    if (!I.ctx) { const H = { eq: I.H.eq, plan: {}, hora: {} }; Object.entries(I.H.plan || {}).forEach(([n, v]) => { if (map[n]) H.plan[map[n]] = v; }); Object.entries(I.H.hora || {}).forEach(([n, v]) => { if (map[n]) H.hora[map[n]] = v; }); I.H = H; await this.guardarH(I.E.alumnoId, H); }
+    L.forEach((x, i) => { x.d.numero = i + 1; });
+  },
+  tocar(id) {
+    const I = this.info(); if (!I) return; const d = I.p.dias.find(x => x.id === +id); if (!d) return; const k = this.dia(I, d), h = this.hora(I, d);
+    abrirSheet(`<form class="stack" id="f-sc"><h2 style="margin:0">${esc(nomDia(d))}</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">Día<select id="sc-k"><option value="">Sin día</option>${[0, 1, 2, 3, 4, 5, 6].map(i => `<option value="${i}" ${k === i ? 'selected' : ''}>${capD(i)}</option>`).join('')}</select></label>
+      <label class="f">Hora<input type="time" id="sc-h" value="${esc(h)}" step="300"></label></div>
+      <button class="btn full" type="submit">Guardar</button>
+      <button type="button" class="btn ghost full" id="sc-ed">✎ Editar el entreno</button><button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></form>`);
+    $('#sc-ed').addEventListener('click', () => { cerrarSheet(); S.editor.dia = d.id; render(); window.scrollTo(0, 0); });
+    $('#f-sc').addEventListener('submit', async e => { e.preventDefault(); const nk = $('#sc-k').value === '' ? null : +$('#sc-k').value, nh = normHora($('#sc-h').value) || '', c = {};
+      if (nk !== k) c.k = nk; if (nh !== h) c.h = nh; cerrarSheet(); if (Object.keys(c).length) { toast('Guardando…'); await this.aplicar(I, { [d.id]: c }); toast('Semana actualizada'); } });
+  }
+};
+(() => { let t = null, el = null, gh = null, on = false, x0 = 0, y0 = 0;
+  const fin = () => { clearTimeout(t); t = null; gh?.remove(); gh = null; el?.classList.remove('cal-cogido'); document.querySelectorAll('.sc-fila.cal-sobre').forEach(x => x.classList.remove('cal-sobre')); el = null; on = false; };
+  const filaEn = (x, y) => document.elementsFromPoint(x, y).map(n => n.closest?.('.sc-fila')).find(Boolean) || null;
+  const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 18) + 'px'; document.querySelectorAll('.sc-fila.cal-sobre').forEach(c => c.classList.remove('cal-sobre')); filaEn(x, y)?.classList.add('cal-sobre'); };
+  const soltar = async (x, y) => { const c = filaEn(x, y), id = el?.dataset.sc, de = el?.closest('.sc-fila')?.dataset.sk, nom = el?.textContent.trim(); S._scArr = Date.now(); fin();
+    if (!c || c.dataset.sk === de) return; const k = c.dataset.sk === '' ? null : +c.dataset.sk;
+    if (!confirm(`¿Pasar «${nom}» al ${k == null ? 'grupo «Sin día»' : capD(k).toLowerCase()}?`)) return; const I = SemC.info(); if (!I) return; toast('Guardando…'); await SemC.aplicar(I, { [id]: { k } }); toast('Semana actualizada'); };
+  document.addEventListener('pointerdown', ev => { const c = ev.target.closest?.('.sc-chip'); if (!c || ev.button > 0) return; fin(); el = c; x0 = ev.clientX; y0 = ev.clientY;
+    t = setTimeout(() => { t = null; if (!el) return; on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost sc-chip'; document.body.appendChild(gh); mover(x0, y0); }, ev.pointerType === 'mouse' ? 200 : 350); });
+  document.addEventListener('pointermove', ev => { if (!el) return; if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { if (ev.pointerType === 'mouse' && t) { clearTimeout(t); t = null; on = true; el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost sc-chip'; document.body.appendChild(gh); } else fin(); } return; } ev.preventDefault(); mover(ev.clientX, ev.clientY); }, { passive: false });
+  document.addEventListener('pointerup', ev => { if (el && on) soltar(ev.clientX, ev.clientY); else fin(); });
+  document.addEventListener('touchmove', ev => { if (!on) return; ev.preventDefault(); const p = ev.touches[0]; if (p) mover(p.clientX, p.clientY); }, { passive: false });
+  document.addEventListener('touchend', ev => { if (!on) return; const p = ev.changedTouches[0]; if (p) soltar(p.clientX, p.clientY); }, { passive: true });
+  document.addEventListener('click', ev => { const c = ev.target.closest?.('.sc-chip'); if (!c || Date.now() - (S._scArr || 0) < 600 || c.classList.contains('cal-ghost')) return; SemC.tocar(c.dataset.sc); });
+})();
 function formPrograma() {
   const p = S.editor.prog;
   abrirSheet(`<form class="stack" id="f-prog"><h2>${p ? 'Programa' : 'Nuevo programa'}</h2>
@@ -10824,7 +10916,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v629';
+const APP_VER = 'v630';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
