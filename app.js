@@ -552,7 +552,27 @@ function seguro(fn) {
 const nChat = () => S.modo !== 'coach' && typeof Consultas !== 'undefined' ? Consultas.sinLeer().length : 0;
 function globoApp() { try { if (S.modo === 'coach' || S.vista || !navigator.setAppBadge) return; const n = nChat(); n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (e) { } }
 function render() {
-  const t0 = performance.now(); try { return render0(); } finally { S.tRender = Math.round(performance.now() - t0); }
+  const bor = borradorDia(); const t0 = performance.now(); try { return render0(); } finally { S.tRender = Math.round(performance.now() - t0); reponerBorrador(bor); }
+}
+/* «Marca tu día»: lo que el alumno ha escrito y aún no ha guardado (pasos, nota, tipo de día, check-in temporal) no se pierde
+   cuando toca otro botón de la tarjeta (foco Hecho/No, ingestas…) y la pantalla se repinta. Si cambia de día, no se arrastra. */
+function borradorDia() {
+  const R = document.getElementById('registro'); if (!R) return null;
+  const campos = [...R.querySelectorAll('input:not([type=file]),textarea,select')].map((el, i) => {
+    const sucio = el.type === 'checkbox' || el.type === 'radio' ? el.checked !== el.defaultChecked : el.tagName === 'SELECT' ? [...el.options].some(o => o.selected !== o.defaultSelected) : el.value !== el.defaultValue;
+    return sucio ? { k: el.id || el.name || 'i' + i, v: el.value, c: el.checked } : null; }).filter(Boolean);
+  const ct = {}; R.querySelectorAll('#ct-blk [data-act="ctOp"]').forEach(b => { if (!(b.dataset.q in ct)) ct[b.dataset.q] = ''; if (b.getAttribute('aria-pressed') === 'true') ct[b.dataset.q] = b.dataset.v; });
+  return { dia: S.regDia || '', campos, ct };
+}
+function reponerBorrador(bor) {
+  const R = bor && document.getElementById('registro'); if (!R || (S.regDia || '') !== bor.dia) return; let cambia = false;
+  const els = [...R.querySelectorAll('input:not([type=file]),textarea,select')];
+  bor.campos.forEach(c => { const el = els.find((e, i) => (e.id || e.name || 'i' + i) === c.k); if (!el) return;
+    if (el.type === 'checkbox' || el.type === 'radio') { if (el.checked !== c.c) { el.checked = c.c; cambia = true; } }
+    else if (el.value !== c.v) { el.value = c.v; cambia = true; } });
+  Object.entries(bor.ct || {}).forEach(([q, v]) => { const bs = [...R.querySelectorAll(`#ct-blk [data-act="ctOp"][data-q="${CSS.escape(q)}"]`)], on = bs.find(b => b.getAttribute('aria-pressed') === 'true');
+    if ((on?.dataset.v || '') === v) return; const b = v ? bs.find(x => x.dataset.v === v) : on; if (b) { CTmp.op(b); cambia = true; } });
+  if (cambia) { const b = document.getElementById('md-guardar'); if (b?.classList.contains('md-guardado')) { b.classList.remove('md-guardado'); b.textContent = 'Guardar cambios'; } }
 }
 function render0() {
   setTimeout(globoApp, 0);
@@ -10766,7 +10786,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v627';
+const APP_VER = 'v628';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
