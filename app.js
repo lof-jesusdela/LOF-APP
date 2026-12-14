@@ -1689,7 +1689,7 @@ function vEjercicio(e, i, ro) {
     ${!ro && !tandas ? (() => { const t0 = grupos[0]?.tramos[0] || {}, kg = sp ? '' : (kgDe(t0) || kg0), rp = repsPh(t0.r), ri = t0.rir ?? e.rir; const rr = [...new Set(grupos.flatMap(g => g.tramos.map(t => t.rir ?? g.tramos[0].rir ?? e.rir)).filter(x => x != null && x !== '').map(String))]; return `<div class="small pauta-l"><b>Pautado:</b> ${e.series} × ${esc(rp || '—')}${kg ? ' · ' + esc(kg) + ' kg' : ''}${rr.length ? ` <button class="rp-rir-chip" data-act="rir" data-r="${esc(rr.length === 1 ? rr[0] : '')}">RIR ${esc(rr.join(' / '))} ⓘ</button>` : ''}${grupos.some(g => g.tramos.length > 1) ? ' · con tramos' : ''}<span class="muted"> · en gris en cada serie. Escribe solo lo que cambie; al marcar ✓ se guarda.</span></div>`; })() : ''}
     ${tandas ? '' : `<div class="sets"><span class="h">Nº</span><span class="h">Kg</span><span class="h">Reps</span><span class="h">${plan ? '' : 'Hecha'}</span>${filas}</div>`}
     ${ro ? '' : notaJ}
-    ${plan ? '' : ro ? (com ? `<div class="ex-com small"><b>Comentario:</b> ${esc(com)}</div>` : '') : `<div class="ex-com-w" id="com-${e.id}">${com ? `<div class="ex-com small">${esc(com)} <button class="linkbtn small" data-act="comentarEj" data-es="${e.id}">Editar</button></div>` : `<button class="linkbtn small" data-act="comentarEj" data-es="${e.id}">＋ Comentario sobre este ejercicio</button>`}</div>`}
+    ${plan ? '' : ro ? (com ? `<div class="ex-com small"><b>Su comentario:</b> <span style="white-space:pre-wrap">${esc(com)}</span>${S.ficha?.id ? botonesResp(S.ficha.id, { t: com, n: ej.nombre }) : ''}</div>` : '') : `<div class="ex-com-w" id="com-${e.id}">${com ? `<div class="ex-com small">${esc(com)} <button class="linkbtn small" data-act="comentarEj" data-es="${e.id}">Editar</button></div>` : `<button class="linkbtn small" data-act="comentarEj" data-es="${e.id}">＋ Comentario sobre este ejercicio</button>`}</div>`}
   </div>`;
 }
 /* Comentario opcional del alumno sobre un ejercicio */
@@ -2052,6 +2052,20 @@ function vValoracionSesion(s) {
     ${s.nota ? `<div class="small"><span class="muted">Comentario de la sesión:</span> "${esc(s.nota)}"</div>` : ''}
     ${s.nota_revision ? `<div class="small rev"><span class="muted">Para la revisión:</span> "${esc(s.nota_revision)}"</div>` : ''}</div>`;
 }
+/* Comentarios del alumno en un entreno: completos, con respuesta directa por chat interno o WhatsApp.
+   Al llegar desde una novedad, el comentario tocado sale marcado y te lleva a su ejercicio (con sus series) */
+const txtResp = (aid, o) => { const nom = ((S.c.perfiles.find(p => p.id === aid) || {}).nombre || '').split(' ')[0], t = String(o.t || ''); return `Hola ${nom}, sobre tu comentario${o.n ? ` en ${o.n}` : ' del entreno'} («${t.length > 80 ? t.slice(0, 78) + '…' : t}»): `; };
+const botonesResp = (aid, o) => { const t = txtResp(aid, o), n = waNum(aid); return `<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn sm" data-act="comChat" data-id="${aid}" data-t="${esc(t)}">💬 Responder por chat</button><a class="btn sm ghost" href="https://wa.me/${n || ''}?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">📲 WhatsApp</a></div>`; };
+const comsSesion = ses => [ses?.nota ? { t: ses.nota } : null, ...(ses?.comentarios || []).filter(o => o?.texto && String(o.texto).trim()).map(o => ({ t: o.texto, n: o.nombre, es: o.es }))].filter(Boolean);
+function vComsSesion(ses, aid, conIr = true) {
+  const L = comsSesion(ses), f = S.comFoco; if (!L.length) return '';
+  return `<div class="card stack" id="ses-coms" style="gap:8px"><span class="eyebrow">💬 Sus comentarios en este entreno</span>${L.map(o => `<div class="com-it${f && (o.es ? String(o.es) === String(f.es) : !f.es) ? ' com-foco' : ''}"><b class="small">${o.n ? esc(o.n) : 'Sobre el entreno'}</b><div style="white-space:pre-wrap">${esc(o.t)}</div>${botonesResp(aid, o)}${o.es && conIr ? `<button type="button" class="linkbtn small" data-act="irEjCom" data-es="${o.es}" style="margin-top:6px">Ver el ejercicio y sus series ↓</button>` : ''}</div>`).join('')}</div>`;
+}
+function irComentario(es) {
+  const el = (es && (document.getElementById('ex-' + es) || document.getElementById('sl-' + es))) || document.getElementById('ses-coms'); if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.remove('com-flash'); void el.offsetWidth; el.classList.add('com-flash');
+}
+const focoComentario = () => { const f = S.comFoco; if (!f) return; setTimeout(() => { irComentario(f.es); S.comFoco = null; }, 250); };
 function vSesionCerrada() {
   const v = S.verSes, d = v.dia, cont = { n: 0 }, a = S.c.perfiles.find(p => p.id === S.ficha.id) || {};
   const total = d.bloques_sesion.filter(b => b.tipo === 'fuerza').flatMap(b => b.ejercicios_sesion).reduce((t, e) => t + (+e.series || 0), 0);
@@ -2060,6 +2074,7 @@ function vSesionCerrada() {
   <section class="stack" style="margin-top:12px"><button class="btn sm ghost" data-act="cerrarVerSesion" style="align-self:flex-start">← Ficha de ${esc((a.nombre || '').split(' ')[0])}</button>
     <span class="eyebrow">${esc(a.nombre || '')} · ${esc(d.nombre)}</span><h1>${esc(d.foco || d.nombre)}</h1>
     ${(() => { const x = numEntreno(S.ficha.todas, S.ficha.srv, v.ses.fecha, v.ses.id, S.ficha.prog?.dias_semana, S.ficha.id); return x && !x.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${x.ciclo}</span><span class="pill gold">Semana ${x.semCiclo} de ${x.cc.sem}</span><span class="pill">Entreno ${x.n}${x.previstos ? ' de ' + x.previstos : ''} del ciclo</span></div>` : ''; })()}
+    ${vComsSesion(v.ses, S.ficha.id)}
     ${vValoracionSesion(v.ses)}
     <div class="card stack"><span class="eyebrow">Objetivo del día</span><div class="small">${esc(d.objetivo || '')}</div>
     <div class="kpis"><div class="kpi"><div class="l">Duración</div><b>${estimaDia(d).min ? '~' + estimaDia(d).min + ' min' : '—'}</b></div><div class="kpi"><div class="l">Complejidad</div><b>${esc(estimaDia(d).intens || '—')}</b></div><div class="kpi"><div class="l">Foco</div><b>${esc(d.foco || '—')}</b></div></div></div>
@@ -4089,7 +4104,8 @@ const Novedades = (() => {
       sb.from('testimonios').select('*').eq('alumno_id', aid).gte('fecha', d),
       f.comidas ? { data: f.comidas } : sb.from('comidas_registro').select('*').eq('alumno_id', aid).gte('fecha', d)]);
     (f.ses || []).filter(x => x.fecha >= d).forEach(x => {
-      [x.nota, ...(x.comentarios || []).map(o => o && (o.nombre ? o.nombre + ': ' : '') + (o.texto || ''))].forEach((z, i) => { if (z && String(z).trim()) N.entreno.push({ k: `e:${x.id}:${i}`, ico: '💬', txt: `Comentario en su entreno del ${fCorta(x.fecha)}: «${corta(z)}»`, ses: x.id }); }); });
+      [{ t: x.nota }, ...(x.comentarios || []).map(o => o && { t: o.texto, n: o.nombre, es: o.es })].forEach((o, i) => { if (!o?.t || !String(o.t).trim()) return;
+        N.entreno.push({ k: `e:${x.id}:${i}`, ico: '💬', txt: `Comentario en su ${o.n ? 'ejercicio' : 'entreno'} del ${fCorta(x.fecha)}: «${corta((o.n ? o.n + ': ' : '') + o.t)}»`, ses: x.id, es: o.es }); }); });
     (com.data || []).filter(x => (x.foto || x.fotos?.length) && x.fecha >= d).forEach(x => N.nutri.push({ k: `n:${x.id}`, ico: '📷', txt: `Foto de comida · ${fCorta(x.fecha)}${x.momento ? ' · ' + x.momento : ''}${x.plato ? ' · ' + corta(x.plato) : ''}`, sub: 'alimentacion' }));
     (f.med || []).filter(x => x.fecha >= d).forEach(x => N.progreso.push({ k: `p:${x.id}`, ico: '📏', txt: `Nueva medición del ${fCorta(x.fecha)}${x.peso != null ? ' · ' + fmtNum(x.peso, 1) + ' kg' : ''}` }));
     const porDia = {}; (fp.data || []).forEach(x => porDia[x.fecha] = (porDia[x.fecha] || 0) + 1);
@@ -4111,7 +4127,7 @@ const Novedades = (() => {
     f.novMostrar.forEach(x => { if (!l.includes(x.k)) l.push(x.k); }); if (l.length > 300) l.splice(0, l.length - 300);
     const val = JSON.stringify(v); (S.c.fiscal ||= {}).nov_vistas = val; sb.from('ajustes_privados').upsert({ clave: 'nov_vistas', valor: val }, { onConflict: 'clave' }).then(() => { }, () => { });
   }
-  const tarjeta = (f, tab) => { const L = f?.novTab === tab ? (f.novMostrar || []) : []; return L.length ? `<div class="av-rojo"><div class="av-rojo-t">🔴 ${L.length === 1 ? '1 novedad' : L.length + ' novedades'} · toca para verla</div>${L.map(x => `<button type="button" class="linkbtn small" data-act="novVer" data-aid="${f.id}" data-k="${esc(x.k)}"${x.ses ? ` data-ses="${x.ses}"` : ''}${x.sub ? ` data-sub="${x.sub}"` : ''} style="display:block;text-align:left;padding:6px 0;color:inherit;text-decoration:none">${x.ico} <span style="text-decoration:underline dotted">${esc(x.txt)}</span> ›</button>`).join('')}</div>` : ''; };
+  const tarjeta = (f, tab) => { const L = f?.novTab === tab ? (f.novMostrar || []) : []; return L.length ? `<div class="av-rojo"><div class="av-rojo-t">🔴 ${L.length === 1 ? '1 novedad' : L.length + ' novedades'} · toca para verla</div>${L.map(x => `<button type="button" class="linkbtn small" data-act="novVer" data-aid="${f.id}" data-k="${esc(x.k)}"${x.ses ? ` data-ses="${x.ses}"` : ''}${x.es ? ` data-es="${x.es}"` : ''}${x.sub ? ` data-sub="${x.sub}"` : ''} style="display:block;text-align:left;padding:6px 0;color:inherit;text-decoration:none">${x.ico} <span style="text-decoration:underline dotted">${esc(x.txt)}</span> ›</button>`).join('')}</div>` : ''; };
   return { cargar, num, ver, tarjeta, abierta, quitar: (f, k) => { if (f?.novMostrar) f.novMostrar = f.novMostrar.filter(x => x.k !== k); } };
 })();
 async function abrirFicha(id) {
@@ -6669,17 +6685,19 @@ async function verSesion(id) {
   S.verSes = { ses, dia, valores, ant: antM, antFecha: ant?.fecha, huerfanas, cambios: cp.data || [] };
   const nv = (cp.data || []).filter(x => !x.visto_at).map(x => x.id);
   if (nv.length) { await sb.from('cambios_peso').update({ visto_at: new Date().toISOString() }).in('id', nv); if (S.c?.cambiosPeso) S.c.cambiosPeso = S.c.cambiosPeso.filter(x => !nv.includes(x.id)); }
-  render(); window.scrollTo(0, 0);
+  render(); window.scrollTo(0, 0); focoComentario();
 }
 async function verSesionLista(id) {
-  const { data, error } = await conRespaldo(() => sb.from('registros_series').select('serie,kg,repeticiones,rir,ejercicio_nombre,ejercicios_sesion(orden,ejercicios(nombre),bloques_sesion(letra))').eq('sesion_id', id).order('serie'),
+  const { data, error } = await conRespaldo(() => sb.from('registros_series').select('serie,kg,repeticiones,rir,ejercicio_nombre,ejercicio_sesion_id,ejercicios_sesion(orden,ejercicios(nombre),bloques_sesion(letra))').eq('sesion_id', id).order('serie'),
     () => sb.from('registros_series').select('serie,kg,repeticiones,rir,ejercicios_sesion(orden,ejercicios(nombre),bloques_sesion(letra))').eq('sesion_id', id).order('serie'));
   if (error) return fallo(error, 'No se ha podido cargar la sesión.');
   const g = {};
-  (data || []).forEach(r => { const es = r.ejercicios_sesion, k = `${es?.bloques_sesion?.letra || ''}${String(es?.orden || 0).padStart(2, '0')}`; (g[es ? k : 'zz' + (r.ejercicio_nombre || '')] ||= { n: es?.ejercicios?.nombre || r.ejercicio_nombre || 'Ejercicio quitado del programa', s: [] }).s.push(r); });
+  (data || []).forEach(r => { const es = r.ejercicios_sesion, k = `${es?.bloques_sesion?.letra || ''}${String(es?.orden || 0).padStart(2, '0')}`; (g[es ? k : 'zz' + (r.ejercicio_nombre || '')] ||= { n: es?.ejercicios?.nombre || r.ejercicio_nombre || 'Ejercicio quitado del programa', es: r.ejercicio_sesion_id, s: [] }).s.push(r); });
+  const ses = (S.ficha?.ses || []).find(x => x.id === id), aid = S.ficha?.id, comDe = x => x && (ses?.comentarios || []).find(c => c?.texto && String(c.es) === String(x))?.texto;
   const porSerie = l => Object.values(l.reduce((m, r) => ((m[r.serie] ||= []).push(r), m), {}));
   const txtR = r => `${r.kg == null ? '—' : fmtNum(r.kg, 2) + ' kg'} × ${r.repeticiones ?? '—'} rep${r.rir != null ? ' · RIR ' + r.rir : ''}`;
-  abrirSheet(`<div class="stack"><h2>Series registradas</h2>${Object.keys(g).sort().map(k => `<div class="stack" style="gap:4px"><h3>${esc(g[k].n)}</h3>${porSerie(g[k].s).map(l => `<div class="small num">Serie ${l[0].serie}: ${l.length > 1 ? l.map((r, i) => `<span class="muted">T${i + 1}</span> ${txtR(r)}`).join(' · ') + ` <span class="muted">(${l.length} tandas)</span>` : txtR(l[0])}</div>`).join('')}</div>`).join('') || '<p class="muted">No hay series registradas.</p>'}<button class="btn ghost full" data-act="cerrarSheet">Cerrar</button></div>`);
+  abrirSheet(`<div class="stack"><h2>${comsSesion(ses).length ? 'Entreno y comentarios' : 'Series registradas'}</h2>${ses ? `<span class="small muted">${esc(fLarga(ses.fecha))}</span>` : ''}${aid ? vComsSesion(ses, aid) : ''}${Object.keys(g).sort().map(k => `<div class="stack" id="${g[k].es ? 'sl-' + g[k].es : ''}" style="gap:4px;border-radius:12px"><h3>${esc(g[k].n)}</h3>${porSerie(g[k].s).map(l => `<div class="small num">Serie ${l[0].serie}: ${l.length > 1 ? l.map((r, i) => `<span class="muted">T${i + 1}</span> ${txtR(r)}`).join(' · ') + ` <span class="muted">(${l.length} tandas)</span>` : txtR(l[0])}</div>`).join('')}${comDe(g[k].es) && aid ? `<div class="ex-com small"><b>Su comentario:</b> <span style="white-space:pre-wrap">${esc(comDe(g[k].es))}</span>${botonesResp(aid, { t: comDe(g[k].es), n: g[k].n })}</div>` : ''}</div>`).join('') || '<p class="muted">No hay series registradas.</p>'}<button class="btn ghost full" data-act="cerrarSheet">Cerrar</button></div>`);
+  focoComentario();
 }
 /* El alumno online se mide él mismo una vez al mes */
 const MEDIDAS_ALUMNO = [['cuello', 'Cuello', 'incluida la nuez'], ['pectoral', 'Contorno de pecho', 'a la altura de los pezones'], ['cintura', 'Cintura', 'bajo la última costilla'], ['abd_bajo', 'Abdomen bajo', 'a la altura del ombligo'], ['cadera', 'Cadera', 'parte más ancha del glúteo'], ['muslo_d', 'Muslo derecho', 'parte más ancha'], ['muslo_i', 'Muslo izquierdo', 'parte más ancha'], ['gemelo_d', 'Gemelo derecho', 'parte más ancha'], ['gemelo_i', 'Gemelo izquierdo', 'parte más ancha'], ['hombros', 'Anchura de hombros', 'medición más ancha'], ['brazo_d', 'Brazo contraído', 'parte más ancha']];
@@ -10646,7 +10664,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v623';
+const APP_VER = 'v624';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11123,6 +11141,9 @@ document.addEventListener('click', async e => {
     case 'inicio': if (S.modo === 'coach') { if (S.obj) await aparcarOSalir(); Object.assign(S, { iaCoach: false, reporte: null, factura: null, ficha: null, editor: null, verSes: null, verPlan: null, valEd: null, fichaSub: null, ctab: 'inicio' }); } else { S.ia = false; if (!S.dia) S.tab = 'hoy'; } cerrarSheet(); render(); window.scrollTo(0, 0); break;
     case 'alFocoOk': S.alFoco = null; render(); break;
     case 'cerrarFicha': S.alFoco = null; S.ficha = null; S.verSes = null; S.verPlan = null; S.valEd = null; render(); break;
+    case 'comChat': { const t = b.dataset.t; S.cqLista = false; await Consultas.accion({ dataset: { q: 'hilo', v: b.dataset.id }, closest: () => null });
+      setTimeout(() => { const ta = document.getElementById('cq-resp'); if (ta) { ta.value = t; ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); } }, 150); break; }
+    case 'irEjCom': irComentario(b.dataset.es); break;
     case 'cerrarVerSesion': S.verSes = null; render(); window.scrollTo(0, 0); break;
     case 'verPlan': verPlan(+b.dataset.p, +b.dataset.d); break;
     case 'editarPlantilla': await abrirEditor(null, +b.dataset.id); break;
@@ -11164,7 +11185,7 @@ document.addEventListener('click', async e => {
     case 'nuevoApartado': formApartado(b.dataset.sec, null); break;
     case 'cerrarPlan': S.verPlan = null; render(); window.scrollTo(0, 0); break;
     case 'verSesion': await verSesion(+b.dataset.id); break;
-    case 'novVer': { Novedades.quitar(S.ficha, b.dataset.k); await Novedades.ver(b.dataset.aid, b.dataset.k); if (b.dataset.ses) await verSesion(+b.dataset.ses); else if (b.dataset.sub) await abrirSub(b.dataset.sub); else render(); break; }
+    case 'novVer': { Novedades.quitar(S.ficha, b.dataset.k); await Novedades.ver(b.dataset.aid, b.dataset.k); if (b.dataset.ses) { S.comFoco = { es: b.dataset.es || null }; await verSesion(+b.dataset.ses); } else if (b.dataset.sub) await abrirSub(b.dataset.sub); else render(); break; }
     case 'nuevaMedicion': abrirSheet(`<div class="stack"><h2>Nueva medición</h2><p class="small muted" style="margin:0">¿Es solo una medición o también es su revisión mensual? Si hay revisión, al guardar las medidas se abre la revisión para rellenar el foco y los acuerdos.</p><button class="btn full" data-act="medTipo" data-v="rev">📋 Medición + revisión mensual</button><button class="btn ghost full" data-act="medTipo" data-v="sola">📏 Solo medición</button></div>`); break;
     case 'medTipo': cerrarSheet(); formMedicion(null, { conRev: b.dataset.v === 'rev' }); break;
     case 'editarMedicion': formMedicion(b.dataset.id); break;
