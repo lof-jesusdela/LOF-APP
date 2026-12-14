@@ -4210,7 +4210,9 @@ function patronSemana(f, lunes) {
   let pr = null; try { pr = c ? progDeCiclo(f, P)(c) : null; } catch (e) { }
   return { pr: pr || f.progFull || null, c };
 }
-const tilesDias = (pr, dias) => `<div class="dias-grid">${dias.map(d => `<button type="button" class="dia-tile" data-act="verPlan" data-p="${pr.id}" data-d="${d.id}" title="Toca para verlo · mantén pulsado para copiarlo"><span class="pill gold num">${d.numero}</span><b>${esc(nomDia(d))}</b>${d.foco ? `<span class="small muted">${esc(d.foco)}</span>` : ''}<span class="small muted">${(d.bloques_sesion || []).filter(b => b.tipo === 'fuerza').reduce((t, b) => t + (b.ejercicios_sesion || []).length, 0)} ejercicios</span></button>`).join('')}</div>`;
+const tilesDias = (pr, dias) => { let I = null; try { I = S.ficha?.id ? SemC.info({ prog: pr, alumnoId: S.ficha.id }) : null; } catch (e) { }
+  const dd = d => { if (!I) return ''; const k = SemC.dia(I, d), h = SemC.hora(I, d); return ` <span class="pill ${k == null ? '' : 'blue'}" style="margin-left:4px">${k == null ? 'Sin día' : capD(k)}${h ? ' · ' + esc(h) : ''}</span>`; };
+  return `<div class="dias-grid">${dias.map(d => `<button type="button" class="dia-tile" data-act="verPlan" data-p="${pr.id}" data-d="${d.id}" title="Toca para verlo · mantén pulsado para copiarlo"><span><span class="pill gold num">${d.numero}</span>${dd(d)}</span><b>${esc(nomDia(d))}</b>${d.foco ? `<span class="small muted">${esc(d.foco)}</span>` : ''}<span class="small muted">${(d.bloques_sesion || []).filter(b => b.tipo === 'fuerza').reduce((t, b) => t + (b.ejercicios_sesion || []).length, 0)} ejercicios</span></button>`).join('')}</div>`; };
 /* Arriba de la pestaña Entreno: el bloque actual (lo que entrena ahora) y su semana patrón, para editarlos a un toque */
 /* Histórico y planificación: cada bloque es un banner plegado; al abrirlo se ven sus entrenos y todas sus semanas */
 function vBloquesHist(f, a) {
@@ -4290,7 +4292,7 @@ function vSemanasNav(f, a) {
       <div class="row" style="gap:8px;align-items:center"><button class="btn ghost sem-flecha" data-act="fsem" data-d="-1" aria-label="Semana anterior">‹</button>
         <div class="grow" style="text-align:center"><b style="font-size:18px">${et}</b><div class="small muted">del ${esc(fCorta(l))} al ${esc(fCorta(sumaDias(l, 6)))}${bl ? ` · ${esc(nomCiclo(bl))}${semBl > 0 ? ` · semana ${semBl} de ${bl.sem}` : ''}` : ''}</div></div>
         <button class="btn ghost sem-flecha" data-act="fsem" data-d="1" aria-label="Semana siguiente">›</button></div>
-      <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center"><span class="pill ${estado[0]}">${estado[1]}</span>${(() => { const a = (f.planes || []).find(x => x.semana_inicio === l)?.asig || {}, nm = Object.keys(a).filter(k => /^i\d+$/.test(k)).length, nr = (a.extra || []).length; return semanaFija(f.srv) && (nm || nr) ? `<span class="pill gold">📅 Días ajustados en el calendario${nr ? ` · ${nr} ${nr === 1 ? 'repetición' : 'repeticiones'}` : ''}</span>` : ''; })()}${aj ? `<span class="small muted">${esc(aj.contexto_nombre || '')}</span>` : ''}</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center"><span class="pill ${estado[0]}">${estado[1]}</span>${(() => { const a = (f.planes || []).find(x => x.semana_inicio === l)?.asig || {}, nm = Object.keys(a).filter(k => /^i\d+$/.test(k)).length, nr = (a.extra || []).length; return semanaFija(f.srv) && (nm || nr || Object.keys(a.hora || {}).length) ? `<span class="pill gold">📅 Días ajustados en el calendario${nr ? ` · ${nr} ${nr === 1 ? 'repetición' : 'repeticiones'}` : ''}</span><button class="btn sm ghost" data-act="semReset" data-l="${l}">↺ Recolocar como su semana patrón</button>` : ''; })()}${aj ? `<span class="small muted">${esc(aj.contexto_nombre || '')}</span>` : ''}</div>
       ${dias.length ? tilesDias(pr, dias) : '<div class="empty">Sin entrenamientos en esta semana.</div>'}
       ${acciones || copiarAnt || (!pasada && Clip.hay()) ? `<div class="row" style="gap:8px;flex-wrap:wrap">${acciones}${copiarAnt}${!pasada && Clip.hay() ? `<button class="btn sm gold" data-act="semPegar" data-l="${l}">📥 Pegar aquí «${esc(Clip.hay().tipo === 'dia' ? Clip.hay().nombre : Clip.hay().nombre)}»</button>` : ''}</div>` : ''}
       ${fija && !pasada && rel <= 1 ? `<button class="btn sm gold" data-act="avisarSemana" data-al="${a.id}" data-l="${l}" style="align-self:flex-start">💬 Avisar a ${esc(nom)}: semana lista</button>` : ''}
@@ -10925,7 +10927,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v631';
+const APP_VER = 'v632';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11493,6 +11495,11 @@ document.addEventListener('click', async e => {
     case 'avisarSemana': b.disabled = true; await avisarSemana(b.dataset.al, b.dataset.l); b.disabled = false; break;
     case 'semCopiarAnt': b.disabled = true; await copiarSemanaAnterior(b.dataset.l); b.disabled = false; break;
     case 'semAjustar': b.disabled = true; await ajustarSemana(b.dataset.l, !!b.dataset.ant); b.disabled = false; break;
+    case 'semReset': { const f = S.ficha, l = b.dataset.l, pl = (f?.planes || []).find(x => x.semana_inicio === l); if (!pl) break;
+      if (!confirm('¿Quitar los días y horas cambiados en esta semana? Cada entreno vuelve al día de su semana patrón.')) break;
+      const a = Object.fromEntries(Object.entries(pl.asig || {}).filter(([k]) => !/^i\d+$/.test(k) && k !== 'hora' && k !== 'extra'));
+      const { data, error } = await sb.from('plan_semana').update({ asig: a }).eq('alumno_id', f.id).eq('semana_inicio', l).select().single(); if (error) { fallo(error); break; }
+      f.planes = [data, ...f.planes.filter(x => x.semana_inicio !== l)]; await SemC.sincronizar(f).catch(() => { }); toast('Semana recolocada como su patrón'); render(); break; }
     case 'semPegar': b.disabled = true; await pegarSemana(b.dataset.l); b.disabled = false; break;
     case 'semCopiar': b.disabled = true; await ajustarSemana(b.dataset.l, false, +b.dataset.src); b.disabled = false; break;
     case 'fsem': { const aid = S.ficha?.id, L0 = lunesDe(hoyISO()), d = +b.dataset.d, cur = (S.fsem?.aid === aid && S.fsem.l) || L0; S.fsem = { aid, l: d ? sumaDias(cur, 7 * d) : L0 }; if (S.ficha) S.ficha.semFut = S.fsem.l === L0 ? null : S.fsem.l; render(); break; }
