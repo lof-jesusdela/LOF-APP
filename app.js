@@ -9904,6 +9904,7 @@ const SEL_EDITOR = 'id,nombre,dias_semana,alumno_id,dias(*,bloques_sesion(*,ejer
 async function abrirEditor(alumnoId, progId = null, quieto = false) {
   /* Sin programa concreto: abre lo que entrena AHORA (su bloque con fechas vigente), no el primer programa que tuvo. Futbolistas: su semana patrón */
   if (!progId && alumnoId && S.ficha?.id === alumnoId && !semanaFija(S.ficha.srv)) { const cur = progActual(S.ficha); if (cur?.contexto_desde && esBloqueP(cur)) progId = cur.id; }
+  if (!progId && alumnoId && S.ficha?.id === alumnoId && semanaFija(S.ficha.srv) && (S.semCModo || 'sem') === 'sem') { const c = ctxEnSemana(semanasAj(S.ficha), S.ficha.semFut || lunesDe(hoyISO())); if (c) progId = c.id; }
   if (!quieto) { S.editor = { alumnoId, progId, cargando: true }; render(); window.scrollTo(0, 0); }
   const [prog, met] = await Promise.all([
     progId ? conRespaldo(() => sb.from('programas').select('categoria,' + SEL_EDITOR).eq('id', progId).limit(1), () => sb.from('programas').select(SEL_EDITOR).eq('id', progId).limit(1))
@@ -9967,13 +9968,16 @@ function vEditor() {
    «Solo esta semana»: lo movido y las horas van en su semana (plan_semana), sin tocar la patrón. Al cambiar algo, Día 1, 2, 3… sigue el orden de la semana */
 const capD = k => DSEM_L[k].charAt(0).toUpperCase() + DSEM_L[k].slice(1);
 const SemC = {
+  /* ctx = se trabaja sobre una semana real (la de su calendario). Si esa semana aún no está modificada, se ve como el calendario
+     y al primer cambio se crea su copia «Semana del …» (la patrón no se toca). Modo «Patrón» = todas las semanas sin modificar */
   info(E0) {
     const E = E0 || S.editor, p = E?.prog; if (!p || E.plantilla || !E.alumnoId || !semanaFija(srvDe(E.alumnoId))) return null;
-    const ctx = !!p.contexto_desde; if (ctx && !/^Semana del /.test(p.contexto_nombre || '')) return null;
-    const f = S.ficha?.id === E.alumnoId ? S.ficha : null, lunes = ctx ? lunesDe(p.contexto_desde) : null;
+    const esCtx = !!p.contexto_desde; if (esCtx && !/^Semana del /.test(p.contexto_nombre || '')) return null;
+    const f = S.ficha?.id === E.alumnoId ? S.ficha : null, ctx = esCtx || (!E0 && (S.semCModo || 'sem') === 'sem' && !!f);
+    const lunes = esCtx ? lunesDe(p.contexto_desde) : (f?.semFut || lunesDe(hoyISO()));
     const asig = ctx ? ((f?.planes || []).find(x => x.semana_inicio === lunes)?.asig || {}) : {};
     const PB = ctx ? (f?.progFull?.dias || []).filter(d => !d.oculto) : [];   /* igual que el calendario de la ficha */
-    return { E, p, ctx, f, lunes, asig, PB, H: horarioDe(E.alumnoId) };
+    return { E, p, ctx, esCtx, f, lunes, asig, PB, H: horarioDe(E.alumnoId) };
   },
   ixN: d => [0, 1, 2, 3, 4, 5, 6].find(k => esDia(d, norm(DSEM_L[k]))),
   base(I, d) { const kd = x => norm(x?.titulo || x?.nombre || ''); return I.PB.find(z => z.id === d.id) || I.PB.find(z => kd(z) && kd(z) === kd(d)) || (!I.PB.length ? d : null); },
@@ -9993,11 +9997,13 @@ const SemC = {
   orden(I) { return I.p.dias.filter(d => !d.oculto).map(d => ({ d, k: this.dia(I, d), h: this.hora(I, d) })).sort((a, b) => (a.k ?? 9) - (b.k ?? 9) || String(a.h || '99').localeCompare(String(b.h || '99')) || (a.d.numero || 0) - (b.d.numero || 0)); },
   vista() {
     const I = this.info(); if (!I || I.E.dia) return '';
-    const L = this.orden(I), fila = (k, t) => { const it = L.filter(x => (x.k ?? null) === k);
+    const L = this.orden(I), modo = I.ctx ? 'sem' : 'pat', fila = (k, t) => { const it = L.filter(x => (x.k ?? null) === k);
       return `<div class="sc-fila" data-sk="${k ?? ''}"><span class="sc-d">${t}</span><div class="sc-ch">${it.map(x => `<button type="button" class="sc-chip${k == null ? ' sin' : ''}" data-sc="${x.d.id}">${esc(nomDia(x.d))}${x.h ? ` <i>${esc(x.h)}</i>` : ''}</button>`).join('') || '<span class="sc-vac">—</span>'}</div></div>`; };
-    return `<section class="section"><div class="section-head"><h2>📅 ${I.ctx ? 'Su semana' : 'Su semana patrón'}</h2><span class="small muted">mantén pulsado y arrastra · toca para la hora</span></div>
-      <div class="card stack sc-w" style="gap:4px">${[0, 1, 2, 3, 4, 5, 6].map(k => fila(k, capD(k).slice(0, 3))).join('')}${L.some(x => x.k == null) ? fila(null, 'Sin día') : ''}</div>
-      <p class="note">${I.ctx ? 'Solo cambia esta semana: la semana patrón y las demás semanas siguen igual.' : 'Se repite cada semana que no hayas modificado.'} El orden Día 1, 2, 3… sigue el de la semana.</p></section>`;
+    const rel = Math.round((fecha(I.lunes) - fecha(lunesDe(hoyISO()))) / (7 * 864e5)), et = rel === 0 ? 'Esta semana' : rel === 1 ? 'La próxima semana' : rel === -1 ? 'La semana pasada' : 'Semana';
+    return `<section class="section"><div class="section-head"><h2>📅 ${modo === 'sem' ? `${et} · ${esc(fCorta(I.lunes))} – ${esc(fCorta(sumaDias(I.lunes, 6)))}` : 'Semana patrón'}</h2><span class="small muted">mantén pulsado y arrastra · toca para día y hora</span></div>
+      <div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">${I.f ? `<button class="btn sm ${modo === 'sem' ? '' : 'ghost'}" data-act="semcModo" data-m="sem">Su semana real</button><button class="btn sm ${modo === 'pat' ? '' : 'ghost'}" data-act="semcModo" data-m="pat">Patrón · todas las semanas</button>` : ''}</div>
+      <div class="card stack sc-w" style="gap:4px">${[0, 1, 2, 3, 4, 5, 6].map(k => fila(k, capD(k).slice(0, 3) + (modo === 'sem' ? ' ' + (+sumaDias(I.lunes, k).slice(8)) : ''))).join('')}${L.some(x => x.k == null) ? fila(null, 'Sin día') : ''}</div>
+      <p class="note">${modo === 'sem' ? (I.esCtx ? 'Es lo que hace esta semana, igual que su calendario. Lo que cambies aquí solo afecta a esta semana.' : 'Es lo que hace esta semana, igual que su calendario. Al primer cambio se guarda como «solo esta semana»; las demás siguen el patrón.') : 'Lo que cambies aquí vale para todas las semanas que no hayas modificado.'} El orden Día 1, 2, 3… sigue el de la semana.</p></section>`;
   },
   async guardarH(aid, H) {
     const sv = srvDe(aid), h = { eq: H.eq || {}, plan: H.plan || {}, hora: H.hora || {} };
@@ -10007,6 +10013,18 @@ const SemC = {
   },
   async aplicar(I, cambios) {   /* cambios: { [diaId]: { k?, h? } } */
     const aid = I.E.alumnoId;
+    if (I.ctx && !I.esCtx) {
+      try { const base = patronSemana(I.f, I.lunes).pr, c = await asegurarSemana(I.f, I.lunes); if (!c) throw new Error('No se ha podido preparar la semana');
+        const [o, n] = await Promise.all([sb.from('dias').select('id,numero').eq('programa_id', base?.id || I.p.id), sb.from('dias').select('id,numero,nombre,titulo').eq('programa_id', c.id)]);
+        const vs = (o.data || []).sort((x, y) => x.numero - y.numero), ns = (n.data || []).sort((x, y) => x.numero - y.numero), kd = x => norm(x?.titulo || x?.nombre || ''), map = {};
+        if (base?.id === I.p.id) vs.forEach((d, i) => { if (ns[i]) map[d.id] = ns[i].id; });
+        else I.p.dias.forEach(d => { const m = ns.find(z => kd(z) === kd(d)); if (m) map[d.id] = m.id; });
+        const nc = {}; Object.entries(cambios).forEach(([id, v]) => { if (map[id]) nc[map[id]] = v; });
+        const dia = S.editor?.dia; await abrirEditor(aid, c.id, true); if (S.editor) S.editor.dia = dia;
+        const I2 = this.info(); if (I2) return this.aplicar(I2, nc);
+      } catch (err) { return fallo(err, 'No se ha podido preparar su semana.'); }
+      return;
+    }
     try {
       if (I.ctx) { const a = { ...I.asig, hora: { ...(I.asig.hora || {}) } };
         Object.entries(cambios).forEach(([id, c]) => { if ('k' in c) { if (c.k == null) delete a['i' + id]; else a['i' + id] = c.k; } if ('h' in c) { if (c.h) a.hora[id] = c.h; else delete a.hora[id]; } });
@@ -10927,7 +10945,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v632';
+const APP_VER = 'v633';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11407,6 +11425,11 @@ document.addEventListener('click', async e => {
     case 'comChat': { const t = b.dataset.t; S.cqLista = false; await Consultas.accion({ dataset: { q: 'hilo', v: b.dataset.id }, closest: () => null });
       setTimeout(() => { const ta = document.getElementById('cq-resp'); if (ta) { ta.value = t; ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); } }, 150); break; }
     case 'irEjCom': irComentario(b.dataset.es); break;
+    case 'semcModo': { S.semCModo = b.dataset.m; const E = S.editor, f = S.ficha; if (!E || !f || f.id !== E.alumnoId) { render(); break; }
+      const L = f.semFut || lunesDe(hoyISO()), c = ctxEnSemana(semanasAj(f), L), pat = patronSemana(f, L).pr || f.progFull, dia = E.dia;
+      if (b.dataset.m === 'sem' && c && E.prog?.id !== c.id) await abrirEditor(f.id, c.id);
+      else if (b.dataset.m === 'pat' && E.prog?.contexto_desde && pat) await abrirEditor(f.id, pat.id);
+      else render(); if (S.editor) S.editor.dia = dia || null; render(); break; }
     case 'cerrarVerSesion': S.verSes = null; render(); window.scrollTo(0, 0); break;
     case 'verPlan': verPlan(+b.dataset.p, +b.dataset.d); break;
     case 'editarPlantilla': await abrirEditor(null, +b.dataset.id); break;
