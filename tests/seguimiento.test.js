@@ -14,9 +14,10 @@ global.conSeguimiento = () => true; global.Acomp = { estado: () => ({ k: 'activo
 const Seg = require(process.argv[2]);
 const L = Seg.L; let ok = 0; const t = (n, f) => { f(); ok++; console.log('✓', n); };
 
-t('piloto por defecto: nombre de la lista (Inés), futbolista y online; interruptor manda', () => {
+t('piloto por defecto: nombre de la lista (Inés) y online; futbolistas nunca; interruptor manda', () => {
   assert.equal(Seg.enPiloto('a1'), true); assert.equal(Seg.enPiloto('a2'), false);
-  assert.equal(L.piloto({ modulo_futbol: true, avisos_alumno: {} }, {}, 'presencial'), true);
+  assert.equal(L.piloto({ modulo_futbol: true, avisos_alumno: {} }, {}, 'online'), false);
+  assert.equal(L.piloto({ modulo_futbol: true, avisos_alumno: { piloto: true } }, { nombre: 'Inés' }, 'online'), false);
   assert.equal(L.piloto({ avisos_alumno: {} }, {}, 'online'), true);
   assert.equal(L.piloto({ avisos_alumno: { piloto: false } }, { nombre: 'Inés' }, 'online'), false);
 });

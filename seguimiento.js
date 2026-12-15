@@ -15,8 +15,9 @@ const Seg = (() => {
   /* ---------- Lógica pura (se prueba sin la app) ---------- */
   const L = {
     piloto(srv, perfil, modalidad) {
-      const v = (srv?.avisos_alumno || {}).piloto; if (v === true || v === false) return v;
-      if (!srv) return false; return !!srv.modulo_futbol || modalidad === 'online' || NOMBRES.test(perfil?.nombre || '');
+      if (!srv || srv.modulo_futbol) return false;   /* futbolistas fuera: su seguimiento ya son los check-ins diario, post-partido y cierre de semana; sin acuerdo de adherencia */
+      const v = (srv.avisos_alumno || {}).piloto; if (v === true || v === false) return v;
+      return modalidad === 'online' || NOMBRES.test(perfil?.nombre || '');
     },
     /* Siguiente acción del alumno: lo que más le sirve ahora, una sola */
     siguiente({ respuestaSinLeer, revisionPendiente, entrenoHoy, entrenoHecho, descanso }) {
@@ -140,7 +141,7 @@ const Seg = (() => {
   }
   /* Ficha del coach: interruptor del piloto y acuerdo */
   function vFicha(a) {
-    const srv = srvDe(a.id); if (!srv) return ''; const on = enPiloto(a.id), ac = acuerdo(srv, (S.c.revisiones || []).filter(r => r.alumno_id === a.id), proxRevDe(srv));
+    const srv = srvDe(a.id); if (!srv || srv.modulo_futbol) return ''; const on = enPiloto(a.id), ac = acuerdo(srv, (S.c.revisiones || []).filter(r => r.alumno_id === a.id), proxRevDe(srv));
     return `<details class="card seg-ficha"${on ? ' open' : ''}><summary class="row" style="gap:8px;align-items:center"><b class="grow">🧪 Seguimiento simplificado</b><span class="pill ${on ? 'blue' : ''}">${on ? 'Piloto activo' : 'Desactivado'}</span></summary>
       <div class="stack" style="gap:8px;margin-top:8px">
       ${on ? `<div class="small"><b>Acuerdo${ac.propuesto ? ' (propuesto con lo que ya hay)' : ''}:</b> ${ac.prioridad ? esc(ac.prioridad) : '<span class="muted">sin prioridad todavía</span>'}</div>
