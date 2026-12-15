@@ -2329,7 +2329,7 @@ function vPrevia(d) {
     ? b.ejercicios_sesion.map(e => { const x = ejDe(e); return fila(x.imagen_url, x.nombre || 'Ejercicio', `${e.series} ${e.series === 1 ? 'serie' : 'series'}${e.repeticiones ? ' · ' + e.repeticiones + ' reps' : ''}${e.metodos?.nombre ? ' · ' + nomMet(e.metodos.nombre) : ''}`); }).join('')
     : fila(b.imagen_url || fotosCardio(b)[0] || miniYoutube(b.video_url), b.maquina || b.nombre || '', b.duracion || '')}</div>`).join('');
   return `<div class="pv">
-    <div class="pv-hero" style="${img ? `background-image:url('${esc(img)}')` : ''}"><button class="pv-volver" data-act="cerrarDia" aria-label="Volver">←</button></div>
+    <div class="pv-hero" style="${img ? `background-image:url('${esc(img)}')` : ''}"><button class="pv-volver" data-act="cerrarDia" aria-label="Volver"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 5l-7 7 7 7"/></svg></button></div>
     <div class="pv-card">
       <div class="pv-stats"><div><span>⏱</span><b>~${minT} min</b><small>Duración</small></div><div><span>📶</span><b>${esc(intens || '—')}</b><small>Complejidad</small></div><div><span>🔥</span><b>${series || ejs.length || bl.length}</b><small>${series ? 'Series' : 'Bloques'}</small></div></div>
       <span class="eyebrow">${esc(d.nombre || '')}</span><h1 class="pv-tit">${esc(d.titulo || titAuto(d) || d.foco || d.nombre || 'Entreno')}</h1>
