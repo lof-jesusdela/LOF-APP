@@ -3630,7 +3630,7 @@ function formFoco(aid) {
     <label class="f">Tipo<select id="fo-t"><option value="">Sin foco</option>${TIPOS_FOCO.map(([k, t]) => `<option value="${k}" ${f0?.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="f" id="fo-mw">Meta<input type="text" inputmode="decimal" id="fo-m" value="${esc(f0?.meta ?? '')}"></label>
     <label class="f">Lo que verá el alumno (opcional)<input type="text" id="fo-x" value="${esc(f0?.texto || '')}" placeholder="Ej. una foto de una comida saludable cada día"></label>${FocoReg.campos(f0, 'fo')}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">Durante<select id="fo-d">${[['', 'Sin fin'], ['7', '1 semana'], ['14', '2 semanas'], ['21', '3 semanas'], ['28', '4 semanas']].map(([v, t]) => `<option value="${v}" ${String(f0?.dias || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">Durante<select id="fo-d">${[['', 'Sin fin'], ['3', '3 días'], ['4', '4 días'], ['7', '1 semana'], ['14', '2 semanas'], ['21', '3 semanas'], ['28', '4 semanas']].map(([v, t]) => `<option value="${v}" ${String(f0?.dias || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="f">Empieza a contar el<input type="date" id="fo-i" value="${esc(f0?.desde || hoyISO())}"></label></div>
     <span class="small muted" id="fo-h"></span><p class="small" id="fo-err" style="color:var(--bad)"></p>
     <button class="btn full" type="submit">Guardar foco</button></form>`);
@@ -4363,7 +4363,7 @@ function formRevision(n, id) {
         <select id="rv-ft"><option value="">Sin foco</option>${TIPOS_FOCO.map(([k, t]) => `<option value="${k}" ${foco0?.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <label class="f" id="rv-fmw">${esc(META_FOCO[foco0?.tipo]?.[0] || 'Meta')}<input type="text" inputmode="decimal" id="rv-fm" value="${esc(foco0?.meta ?? '')}" placeholder="${esc(META_FOCO[foco0?.tipo]?.[1] || '')}"></label>
         <label class="f">Lo que verá el alumno (opcional)<input type="text" id="rv-fx" value="${esc(foco0?.texto || '')}" placeholder="Ej. una foto de una comida saludable cada día"></label>${FocoReg.campos(foco0, 'rv')}
-        <label class="f">Durante<select id="rv-fd">${[['', 'Sin fecha de fin (últimos 7 días)'], ['7', '1 semana'], ['14', '2 semanas'], ['21', '3 semanas'], ['28', '4 semanas']].map(([v, t]) => `<option value="${v}" ${String(foco0?.dias || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="f">Durante<select id="rv-fd">${[['', 'Sin fecha de fin (últimos 7 días)'], ['3', '3 días'], ['4', '4 días'], ['7', '1 semana'], ['14', '2 semanas'], ['21', '3 semanas'], ['28', '4 semanas']].map(([v, t]) => `<option value="${v}" ${String(foco0?.dias || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="f">Empieza a contar el<input type="date" id="rv-fi" value="${esc(foco0?.desde || hoyISO())}"></label>
         <span class="small muted" id="rv-fh"></span></div>
       <label class="f">Consecución de objetivos<textarea id="rv-o" rows="2" placeholder="Qué ha conseguido y qué le falta">${esc(r.objetivos || '')}</textarea></label>`)}
@@ -11009,7 +11009,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v640';
+const APP_VER = 'v641';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
