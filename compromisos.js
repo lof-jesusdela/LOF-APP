@@ -16,8 +16,12 @@ const Compromisos = (() => {
     fin: { n: 'Fin de proceso', uno: 'Fin de proceso', ico: '🏁', min: 10, hacer: 'Hablar de extensión o cierre' },
     blq: { n: 'Bloques por preparar', uno: 'Siguiente bloque', ico: '🧱', min: 30, hacer: 'Preparar el siguiente bloque de entrenamiento' },
     gasto: { n: 'Pagos a realizar', uno: 'Pago a realizar', ico: '🧾', min: 5, hacer: 'Pagarlo y marcarlo como pagado' },
+    /* Piloto de seguimiento simplificado (seguimiento.js) */
+    ayuda: { n: 'Peticiones de ayuda', uno: 'Petición de ayuda', ico: '🆘', min: 10, hacer: 'Responderle por chat' },
+    chat: { n: 'Mensajes sin responder', uno: 'Mensaje sin responder', ico: '💬', min: 5, hacer: 'Responderle por chat' },
+    ajuste: { n: 'Conversaciones de ajuste', uno: 'Conversación de ajuste', ico: '🤝', min: 15, hacer: 'Proponerle una conversación corta para ajustar el seguimiento' },
   };
-  const ORDEN = ['rev', 'dev', 'blq', 'acc', 'tarea', 'pausa', 'fin', 'cobro', 'gasto'];
+  const ORDEN = ['ayuda', 'chat', 'ajuste', 'rev', 'dev', 'blq', 'acc', 'tarea', 'pausa', 'fin', 'cobro', 'gasto'];
   const VIVOS = ['pendiente', 'programada', 'en_curso', 'esperando'];
   const EST = { pendiente: ['', 'Pendiente'], hoy: ['blue', 'Para hoy'], programado: ['', 'Programado'], en_curso: ['blue', 'En curso'], esperando: ['gold', 'Esperando respuesta'], resuelto: ['ok', 'Resuelto'] };
   const tipoDe = id => String(id || '').split(':')[0];
@@ -31,6 +35,7 @@ const Compromisos = (() => {
     const c = S.c, aid = a.id, srv = srvDe(aid), hoy = hoyISO(), out = [], cfgOff = Alertas.cfg(aid).off || [];
     const add = (tipo, ref, o) => { if (cfgOff.includes(o.t)) return; out.push({ id: `${tipo}:${aid}:${ref}`, tipo, aid, ...o }); };
     const seg = conSeguimiento(srv), est = Acomp.estado(srv), pausa = est.k === 'pausado';
+    try { if (typeof Seg !== 'undefined') Seg.asuntos(a).forEach(x => out.push(x)); } catch (e) { console.warn('Seg', e); }   /* piloto: ayuda (al momento), chat sin responder, dos revisiones sin enviar */
     // Cuotas vencidas (siempre: tenga o no seguimiento)
     (c.pagos || []).filter(p => p.alumno_id === aid && !p.pagado_at && p.vence < hoy).forEach(p => add('cobro', p.id, { t: 'pago', vence: p.vence, titulo: `${eur0(p.importe)} · ${p.concepto || 'cuota'}`, m: `Pago vencido: ${p.importe} €`, pago: p.id }));
     // Siguiente bloque de entrenamiento: aviso 7 días antes de que termine el último y no hay otro detrás.
@@ -167,6 +172,8 @@ const Compromisos = (() => {
     if (x.tipo === 'tarea') return irA(x.aid, { tab: 'resumen' });
     if (x.tipo === 'blq') return irA(x.aid, { fn: () => formBloqueEnt(null, { prev: x.bloque }) });
     if (x.tipo === 'rev') return irA(x.aid, { fn: () => formRevision(x.n, null) });
+    if (x.tipo === 'ayuda' || x.tipo === 'chat') { S.cqLista = false; return Consultas.accion({ dataset: { q: 'hilo', v: x.aid }, closest: () => null }); }
+    if (x.tipo === 'ajuste') return irA(x.aid, { tab: 'checkins' });
     if (x.tipo === 'dev') return irA(x.aid, { tab: 'checkins', ancla: 'ac-chk', fn: () => Acomp.formDevolucion && x.id.split(':')[2] ? Acomp.formDevolucion(x.id.split(':')[2]) : null });
     return alIr(x.aid, x.m);
   }
@@ -192,7 +199,8 @@ const Compromisos = (() => {
     return `<div class="line cm-it ${x.estado}" style="align-items:flex-start;gap:10px">
       <span class="cm-ico" aria-hidden="true">${T[x.tipo].ico}</span>
       <div class="grow stack" style="gap:2px;min-width:0"><button class="linkbtn cm-tit" data-act="cmIr" data-id="${esc(x.id)}">${conNombre && x.aid ? `<b>${esc(nom(x.aid))}</b> · ` : ''}${esc(x.titulo)}</button>
-        <span class="small muted">${esc(T[x.tipo].uno)} · ${venceTxt(x)}${x.reprog ? ` · reprogramado ${x.reprog} ${x.reprog === 1 ? 'vez' : 'veces'}` : ''}${x.fila?.nota ? ' · ' + esc(x.fila.nota) : ''}</span>
+        ${x.ev ? `<span class="small">${esc(x.m || '')}${x.m ? ' · ' : ''}<span class="muted">📎 ${esc(x.ev)}</span></span>` : ''}
+        <span class="small muted">${esc(T[x.tipo].uno)} · ${venceTxt(x)}${x.ev ? ' · Responsable: tú' : ''}${x.reprog ? ` · reprogramado ${x.reprog} ${x.reprog === 1 ? 'vez' : 'veces'}` : ''}${x.fila?.nota ? ' · ' + esc(x.fila.nota) : ''}</span>
         ${compacta ? '' : `<span class="row cm-acc" style="gap:6px;flex-wrap:wrap;margin-top:4px">${chip(x)}
           ${x.estado === 'hoy' || x.estado === 'en_curso' ? '' : `<button class="btn sm ghost" data-act="cmHoy" data-id="${esc(x.id)}">Para hoy</button>`}
           <button class="btn sm ghost" data-act="cmProg" data-id="${esc(x.id)}">📅 Programar</button>

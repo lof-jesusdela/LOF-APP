@@ -12,7 +12,9 @@ const Consultas = (() => {
     ['dolor', '🩹', 'Dolor o molestia'],
     ['ejercicio', '🏋️', 'Ejercicio'],
     ['pago', '💳', 'Cuota'],
-    ['otro', '❓', 'Otra cosa']
+    ['otro', '❓', 'Otra cosa'],
+    ['ayuda', '🆘', 'Necesito ayuda'],
+    ['bloqueo', '🧱', 'Un bloqueo']
   ];
   /* Urgente (no puede esperar 24 h) → WhatsApp */
   const URG = [

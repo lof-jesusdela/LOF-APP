@@ -1335,6 +1335,7 @@ function vHoy() {
     if (rt && dr && !toca.includes(`data-id="${rt.id}"`)) toca = `<div class="line aprox" style="margin-bottom:8px"><div class="ico gold">${svg('entreno')}</div><div class="grow"><h3>Continuar donde lo dejaste</h3><div class="small muted">${esc(nomDia(dr))} · ${rt.fecha === hoyISO() ? 'hoy' : esc(fLarga(rt.fecha))} · ${rt.series_hechas || 0} de ${rt.series_total || '—'} series</div></div><div class="row" style="gap:6px"><button class="btn sm rojo" data-act="salirParcial" data-id="${rt.id}">Salir</button><button class="btn sm gold" data-act="retomar" data-id="${rt.id}">Continuar</button></div></div>` + toca; }
   const _ali = s.modulo_nutricion ? `<div class="stack" style="gap:8px"><span class="small muted">¿Cómo ha ido hoy la alimentación?</span><div class="choice" role="group">${[['si', 'Cumplido'], ['no', 'No cumplido']].map(([v, l]) => `<button data-act="ali" data-v="${v}" aria-pressed="${r.alimentacion === v}">${l}</button>`).join('')}</div></div>` : '';
   const dur = s.duracion_semanas, semN = s.inicio ? Math.floor((fecha(hoy) - fecha(s.inicio)) / 6048e5) + 1 : null;
+  if (typeof Seg !== 'undefined' && Seg.enPilotoAl()) return vHoyPiloto(s, toca);
   return `${vPendientesHoy(s)}<section class="card hero stack">
     <span class="eyebrow">${esc(fLarga(hoy))}</span>
     <div class="row" style="gap:14px;align-items:center"><div class="grow stack" style="gap:8px"><h1 style="margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">Hola, ${esc((S.perfil.nombre || '').split(' ')[0])}${S.d?.servicio?.modulo_futbol && S.d.servicio.club_escudo ? escudo(S.d.servicio.club_escudo, S.d.servicio.club_nombre, 36).replace('class="esc"', `class="esc" title="${esc(S.d.servicio.club_nombre || '')}"`) : ''}</h1>
@@ -1359,6 +1360,23 @@ function vHoy() {
   `;
 }
 
+/* Piloto «seguimiento simplificado»: su acuerdo arriba (prioridad, siguiente acción, última respuesta, ayuda), su entreno de hoy
+   y solo lo que forma parte de su acuerdo. Fotos, diario, medidas y cuestionarios siguen en su sección. */
+function vHoyPiloto(s, toca) {
+  const hoy = hoyISO(), ac = Seg.acuerdo(s, S.d.revisiones, null), enAc = k => Seg.avisoOpcional(k, ac);
+  return `${vPendientesHoy(s)}<section class="card hero stack" style="padding-bottom:14px">
+    <span class="eyebrow">${esc(fLarga(hoy))}</span>
+    <div class="row" style="gap:14px;align-items:center"><h1 class="grow" style="margin:0">Hola, ${esc((S.perfil.nombre || '').split(' ')[0])}</h1>${avatarDe(S.perfil, 56)}</div>
+  </section>
+  ${Seg.tarjetaHoy()}
+  ${s.foco?.tipo ? vFocoHoy(s) : ''}
+  ${vAvisoContexto()}
+  ${toca ? `<section class="section"><div class="card">${toca}</div></section>` : ''}
+  ${s.modulo_futbol ? vFutbolHoy() : (enAc('registro') ? vRegistroDia(s) : '')}
+  ${s.oposicion ? Oposicion.tarjeta(false) : ''}
+  ${vCheckinTarjeta()}
+  ${esWeekCard()}`;
+}
 /* ===== Check-in temporal: preguntas propias durante unas semanas (sueño, estrés, hambre emocional…). Plantillas reutilizables (Bloque 122) ===== */
 var CTmp = {
   TIPOS: { num: 'Número', escala: 'Escala', sino: 'Sí / No', opcion: 'Una opción' },
@@ -2977,7 +2995,7 @@ function vCheckin(enHoy) {
   const mot = c?.motivacion ?? 7, imp = c?.implicacion ?? 7;
   const etiquetas = ['Viaje', 'Turnos de trabajo', 'Evento social', 'Enfermedad', 'Semana tranquila'];
   return `<section class="stack"><span class="eyebrow">Semana del ${esc(fCorta(lunes))} al ${esc(fCorta(sumaDias(lunes, 6)))}</span>${enHoy ? '<h2 style="margin:0">Check-in semanal · resumen de tu semana</h2>' : '<h1>Check-in</h1>'}<p class="small muted">${c ? 'Ya lo enviaste esta semana. Puedes corregirlo si algo ha cambiado.' : 'Lo que registras cada día se rellena solo. Aquí solo te pregunto lo que falta.'}</p></section>
-  <section class="section">${vChkAnillos(lunes, s, c)}
+  <section class="section">${Seg.cabeceraCheckin(lunes)}${vChkAnillos(lunes, s, c)}
   ${s.modulo_nutricion && midoAlumno() ? `<div class="card stack"><span class="small"><b>¿Has podido aplicar lo acordado en alimentación?</b></span><div class="choice" role="group" id="k-apl">${APLICACION.map(([v, t]) => `<button type="button" data-apl="${v}" aria-pressed="${c?.aplicacion_plan === v}">${t}</button>`).join('')}</div></div>` : ''}
   ${vOrgSemana(sumaDias(lunes, 7))}
   <div class="card stack chk-ev"><div class="row" style="gap:10px;align-items:flex-start"><span style="font-size:22px">📅</span><b style="font-size:16px">¿Algún evento o situación especial que tengamos que tener en cuenta en tu planificación?</b></div>
@@ -3602,7 +3620,8 @@ const AVISOS_ALUMNO = [
   ['fotos', 'Fotos y reflexión del mes (y sus puntos)', 'Pendiente'], ['pago', 'Recordatorio de cuota (pagos fraccionados)', 'Pendiente'], ['incorporacion', 'Cuestionarios y registro de 7 días de la incorporación', 'Pendiente'],
   ['peso', 'Pregunta al cambiar el peso de un ejercicio (te avisa a ti)', 'Entreno'], ['control', 'Aviso de su control mensual', 'Hoy'], ['casos', 'Invitación a compartir su caso de éxito', 'Hoy'],
 ];
-const avisoAl = k => (!S.d?.servicio || conSeguimiento(S.d.servicio)) && !((S.d?.servicio?.avisos_alumno || {})[k] === false);
+const avisoAl = k => (!S.d?.servicio || conSeguimiento(S.d.servicio)) && !((S.d?.servicio?.avisos_alumno || {})[k] === false)
+  && !(['registro', 'menu', 'fotos', 'casos'].includes(k) && typeof Seg !== 'undefined' && Seg.enPilotoAl() && !Seg.avisoOpcional(k, Seg.acuerdo(S.d.servicio, S.d.revisiones, null)));   /* piloto: un registro opcional no le crea pendientes */
 const Alertas = {
   m: {}, local: false,
   clave: t => normaliza(t).replace(/\s+/g, ' ').trim(),
@@ -3615,7 +3634,9 @@ const Alertas = {
   de(aid) { return this.m[aid] || (this.m[aid] = { vistas: [], resueltas: [] }); },
   cfg(aid) { return this.de(aid).config || {}; },
   silenciado(aid) { const h = this.cfg(aid).silencio; return h && h >= hoyISO() ? h : null; },
-  activa(aid, m) { if (this.silenciado(aid)) return false; const t = tipoAlerta(m); return t === 'foco' || !(this.cfg(aid).off || []).includes(t); },   // el foco de la revisión siempre avisa
+  activa(aid, m) { if (this.silenciado(aid)) return false; const t = tipoAlerta(m);
+    if (['pasos', 'alimentacion', 'fotos'].includes(t) && typeof Seg !== 'undefined' && Seg.enPiloto(aid) && !Seg.avisoOpcional(t, Seg.acuerdo(srvDe(aid), (S.c.revisiones || []).filter(r => r.alumno_id === aid), null))) return false;   /* piloto: registro opcional vacío = sin tarea */
+    return t === 'foco' || !(this.cfg(aid).off || []).includes(t); },   // el foco de la revisión siempre avisa
   async guardarCfg(aid, cfg) {
     const x = this.de(aid); x.config = cfg;
     try { const lc = JSON.parse(localStorage.getItem('lof-alertas-cfg') || '{}'); lc[aid] = cfg; localStorage.setItem('lof-alertas-cfg', JSON.stringify(lc)); } catch (e) { }
@@ -5318,9 +5339,16 @@ function tdAlertasNegocio() {
     <span class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="tdNeg" data-id="${esc(x.id)}" data-t="${x.tipo === 'gasto' ? 'caja' : 'cobros'}">Ir a Negocio ›</button><button class="btn sm ghost" data-act="alTarea2" data-m="${esc(x.titulo.slice(0, 80))}">＋ Tarea</button>${x.tipo === 'cobro' ? `<button class="btn sm ghost" data-act="cmSolv" data-id="${esc(x.id)}">✓ Solventado</button>` : ''}</span></div>`;
   return `<section class="section"><div class="section-head"><h2>🏢 Alertas del negocio <span class="muted small">· ${l.length}</span></h2></div><div class="card">${l.slice(0, 10).map(fila).join('') || '<div class="empty">Nada pendiente en el negocio. 👌</div>'}${l.length > 10 ? `<div class="small muted" style="padding:8px 0">y ${l.length - 10} más…</div>` : ''}</div></section>`;
 }
+/* Cola única del piloto: lo de sus alumnos, separado en Necesita respuesta / Revisión programada / Sin información */
+function vColaPiloto() {
+  if (typeof Seg === 'undefined') return ''; const l = Compromisos.abiertos().filter(x => x.aid && Seg.enPiloto(x.aid)).sort(Compromisos.ordenar); if (!l.length && !(S.c.perfiles || []).some(a => esCliente(a) && Seg.enPiloto(a.id))) return '';
+  const G = [['respuesta', '💬 Necesita respuesta'], ['programada', '🗓 Revisión programada'], ['sininfo', '❔ Sin información'], ['gestion', '🧾 Gestión']];
+  return `<section class="section" id="cola-piloto"><div class="section-head"><h2>Seguimiento · piloto</h2><span class="pill blue">${l.length}</span></div>${Seg.capacidad(l)}
+    ${l.length ? G.map(([k, t]) => { const g = l.filter(x => Seg.grupo(x.tipo) === k); return g.length ? `<div class="card stack" style="gap:6px;margin-top:8px"><b class="small">${t} · ${g.length}</b>${g.map(x => Compromisos.fila(x, true, false)).join('')}</div>` : ''; }).join('') : '<div class="card small muted">✓ Nada pendiente con los alumnos del piloto</div>'}</section>`;
+}
 function vTuDia() {
   const f = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
-  return `<section class="stack"><span class="eyebrow">${esc(f)}</span><h1>Tu día</h1></section>${tdTocaHoy()}${EcoR.card()}${vCapacidad()}${vPartidosHoy()}${tdCalendario()}${Consultas.vCoach()}${tdTareas()}${tdAlertasAlumnos()}${tdAlertasNegocio()}`;
+  return `<section class="stack"><span class="eyebrow">${esc(f)}</span><h1>Tu día</h1></section>${tdTocaHoy()}${EcoR.card()}${vCapacidad()}${vColaPiloto()}${vPartidosHoy()}${tdCalendario()}${Consultas.vCoach()}${tdTareas()}${tdAlertasAlumnos()}${tdAlertasNegocio()}`;
 }
 /* Día de partido: aviso arriba con los jugadores que juegan hoy; al desplegar, datos del partido y su check-in */
 /* Al tocar el aviso del check-in (partido o lunes) se abre directamente el formulario */
@@ -6666,6 +6694,7 @@ function vFichaBase() {
   const modE = srv?.modulo_entreno ?? true;
   const cmP = Compromisos.deAlumno(a.id).filter(x => x.tipo !== 'tarea').sort(Compromisos.ordenar), cmYa = cmP.filter(x => !x.futuro || x.estado !== 'pendiente'), cmFut = cmP.filter(x => x.futuro && x.estado === 'pendiente');
   const fb1 = `<div class="stack" style="gap:12px">
+    ${typeof Seg !== 'undefined' ? `<section class="section">${Seg.vFicha(a)}</section>` : ''}
     <section class="section"><div class="section-head"><h2>Notas y tareas</h2></div><div class="card stack" style="gap:16px">${vTareasFicha(a, true)}
     <div class="stack" style="gap:6px"><div class="row"><b class="grow">Notas privadas</b><button class="btn sm ghost" data-act="nuevaNota">＋ Nota</button></div>${f.notas.map(n => `<div class="line" style="align-items:flex-start"><span class="small muted num" style="width:64px;flex:none">${esc(fCorta(n.fecha))}</span><div class="small grow">${esc(n.texto)}</div></div>`).join('') || '<div class="small muted">Solo tú ves estas notas.</div>'}</div>
     ${(S.c.recordatorios || []).some(x => !x.hecho_at && x.alumno_id === a.id) ? Negocio.vRecordatorios(a.id, true) : ''}</div></section>
@@ -11061,7 +11090,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v651';
+const APP_VER = 'v652';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11545,6 +11574,12 @@ document.addEventListener('click', async e => {
     case 'comChat': { const t = b.dataset.t; S.cqLista = false; await Consultas.accion({ dataset: { q: 'hilo', v: b.dataset.id }, closest: () => null });
       setTimeout(() => { const ta = document.getElementById('cq-resp'); if (ta) { ta.value = t; ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); } }, 150); break; }
     case 'irEjCom': irComentario(b.dataset.es); break;
+    case 'segFuera': await Seg.entrenoFuera(); break;
+    case 'segLeer': { const dv = document.querySelector('[data-act="devLeida"]'); if (dv) dv.closest('.card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); else await Consultas.accion({ dataset: { q: 'abrir' }, closest: () => null }); break; }
+    case 'segAyuda': Seg.formAyuda(false); break;
+    case 'segBloqueo': Seg.formAyuda(true); break;
+    case 'segAcuerdo': Seg.formAcuerdo(b.dataset.id); break;
+    case 'segPiloto': await Seg.guardarAv(b.dataset.id, av => { av.piloto = b.dataset.v === '1'; }); toast(b.dataset.v === '1' ? 'En el piloto' : 'Fuera del piloto: todo como antes'); break;
     case 'semcModo': { S.semCModo = b.dataset.m; const E = S.editor, f = S.ficha; if (!E || !f || f.id !== E.alumnoId) { render(); break; }
       const L = f.semFut || lunesDe(hoyISO()), c = ctxEnSemana(semanasAj(f), L), pat = patronSemana(f, L).pr || f.progFull, dia = E.dia;
       if (b.dataset.m === 'sem' && c && E.prog?.id !== c.id) await abrirEditor(f.id, c.id);
