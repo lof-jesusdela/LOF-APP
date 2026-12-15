@@ -2309,6 +2309,26 @@ function temaDe(d, sx = '') {
   if (!totSup || op[0][1] < totSup * 0.4) return 'sup_completo';
   return op[0][0] === 'espalda' ? ((g1.dorsal || 0) >= (g1.escap || 0) ? 'sup_espalda' : 'sup_espalda_alta') : op[0][0];
 }
+/* Ver sus entrenos como los ve él, desde el calendario de su ficha: tira de la semana para saltar de uno a otro sin volver atrás */
+const diasVista = () => [S.d.programa, S.d.programaBase, ...(S.d.contextos || []), ...(S.d.alternativos || [])].filter(Boolean).flatMap(q => q.dias || []);
+function vCalTira() {
+  const C = S.vista.cal, D = diasVista();
+  return `<div class="cal-tira">${[0, 1, 2, 3, 4, 5, 6].map(k => { const its = C.items.filter(x => x.k === k), f = sumaDias(C.lunes, k);
+    return `<div class="ct-d${f === hoyISO() ? ' hoy' : ''}"><span class="ct-n">${capD(k).slice(0, 3)} ${+f.slice(8)}</span>${its.map(x => { const dd = D.find(z => z.id === x.dia);
+      return `<button type="button" class="ct-b${C.sel?.dia === x.dia && C.sel?.k === k ? ' on' : ''}${x.hecho ? ' ok' : ''}" data-act="calIr" data-dia="${x.dia}" data-k="${k}">${x.hecho ? '✓ ' : ''}D${dd?.numero ?? '?'}</button>`; }).join('') || '<span class="ct-v">—</span>'}</div>`; }).join('')}</div>`;
+}
+const vCalAcc = () => `<div class="row" style="gap:8px;margin:14px 0 30px"><button type="button" class="btn ghost grow" data-act="calEditar">✎ Editar este entreno</button><button type="button" class="btn grow" data-act="calEntrenar">▶ Entrenar con ${esc((S.vista?.nombre || '').split(' ')[0])}</button></div>`;
+async function verCal(d) {
+  const aid = d.dataset.al, lunes = d.dataset.l, dia = +d.dataset.dia; if (!dia || !aid) return;
+  const items = [...document.querySelectorAll(`.cal-drag[data-al="${aid}"][data-l="${lunes}"][data-dia]`)].map(x => ({ dia: +x.dataset.dia, k: x.closest('[data-dk]') ? +x.closest('[data-dk]').dataset.dk : null, hecho: !!x.dataset.ses })).filter(x => x.k != null && x.dia);
+  const k = d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : 0;
+  await entrarVista(aid); if (!S.vista) return; S.vista.cal = { aid, lunes, items }; await calIr(dia, k);
+}
+async function calIr(dia, k) {
+  const C = S.vista?.cal; if (!C) return; const d = diasVista().find(x => x.id === dia);
+  if (!d) return toast('Ese entreno no está en su app ahora mismo');
+  C.sel = { dia, k }; S.dia = null; S.sesion = null; await abrirDia(dia, { dia: d, fecha: sumaDias(C.lunes, k) }); window.scrollTo(0, 0);
+}
 function vPrevia(d) {
   const sx = sexoDe(S.obj?.id || S.user?.id), tema = temaDe(d, sx), nomT = TEMAS.find(t => t[0] === tema)?.[1] || '', bl = d.bloques_sesion || [];
   const fz = bl.filter(b => b.tipo === 'fuerza'), ejs = fz.flatMap(b => b.ejercicios_sesion);
@@ -2348,7 +2368,7 @@ function vSesion() {
   prepararNavegacion(d);
   const ini = S.sesion?.inicio;
   const como = S.obj ? `<div class="cerrada" style="margin-bottom:10px"><span class="pill gold">${S.sesion?.editar ? 'Editando' : 'Entrenando a'}</span><span class="small grow">${esc(S.obj.nombre)}${S.sesion?.editar ? ' · sesión del ' + esc(fCorta(S.sesion.fecha)) : ''}</span><button class="btn sm ghost" data-act="${S.sesion?.editar ? 'terminar' : 'salirComo'}" style="background:#fff">${S.sesion?.editar ? 'Listo' : 'Salir'}</button></div>` : '';
-  if (S.previa === d.id && !S.sesion?.editar) return como + vPrevia(d);   // la portada sale siempre al abrir el día
+  if (S.previa === d.id && !S.sesion?.editar) return como + (S.vista?.cal ? vCalTira() : '') + vPrevia(d) + (S.vista?.cal ? vCalAcc() : '');   // la portada sale siempre al abrir el día
   if (S.sesion?.editar) return como + `<section class="stack"><span class="eyebrow">${esc(S.dia.nombre)}</span><h1>${esc(S.dia.titulo || S.dia.foco || S.dia.nombre)}</h1>${cicloSesion()}
     <p class="note">Corrige kg, repeticiones o RIR: los cambios de una serie ya marcada se guardan solos al salir de la casilla. Para añadir una serie que no apuntó, rellénala y marca el check. Para borrarla, quita el check.</p></section>
   <section class="section">${vBloquesDia(d, cont)}
@@ -4580,7 +4600,7 @@ function vBloqueoChk(x) {
 }
 /* Futbolistas: sin el check-in de la mañana (diario o de lunes) no se puede empezar a entrenar */
 function chkBloqueaEntreno(op) {
-  const s = S.d?.servicio; if (!s?.modulo_futbol || S.obj || op.editar || S.prueba) return null;
+  const s = S.d?.servicio; if (!s?.modulo_futbol || S.obj || op.editar || S.prueba || S.vista?.cal) return null;
   const hoy = hoyISO(), w = S.d.wellness || [], fS = op.fecha || hoy; if (fS !== hoy || hoy < corteChk(s)) return null;
   return tocaDiario(hoy, S.d.partidos, w) && !wDe(w, hoy, 'diario') ? 'diario' : null;   /* solo el diario bloquea el entreno */
 }
@@ -5847,7 +5867,8 @@ async function moverSesionCal(aid, lunes, num, k) {
   const colEn = (x, y) => document.elementsFromPoint(x, y).map(n => n.closest?.('[data-dk]')).find(Boolean) || null;
   const empezar = () => { on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'cal-ghost'; gh.style.width = el.offsetWidth + 'px'; document.body.appendChild(gh); mover(x0, y0); };
   const mover = (x, y) => { if (!gh) return; gh.style.left = (x - gh.offsetWidth / 2) + 'px'; gh.style.top = (y - 20) + 'px'; document.querySelectorAll('[data-dk].cal-sobre').forEach(c => c.classList.remove('cal-sobre')); const c = colEn(x, y); if (c) c.classList.add('cal-sobre'); };
-  const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), i = info; limpiar();
+  const soltar = (x, y) => { if (!on) return limpiar(); S._calArrastre = Date.now(); const c = colEn(x, y), i = info, d0 = el, quieto = Math.hypot(x - x0, y - y0) < 14; limpiar();
+    if (quieto && d0) { d0.dataset.largo = '1'; d0.click(); return; }   /* mantener pulsado sin moverlo: sus opciones */
     if (c) { const k = +c.dataset.dk; if (k !== i.de) { if (i.ses) moverHechaCal(i.al, i.ses, sumaDias(i.l, k));
       else confirmarApp(`¿Pasar «${i.nom}» al ${DSEM_L[k]}?`).then(async ok => { if (!ok) return; ocupado(true); try { if (i.copia != null) await moverCopiaCal(i.al, i.l, +i.copia, k); else await moverSesionCal(i.al, i.l, i.num, k); } finally { ocupado(false); } }); } } };
   document.addEventListener('pointerdown', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || ev.button > 0) return; limpiar();
@@ -5861,7 +5882,9 @@ async function moverSesionCal(aid, lunes, num, k) {
   document.addEventListener('touchend', ev => { if (!on) return; const p = ev.changedTouches[0]; if (p) soltar(p.clientX, p.clientY); }, { passive: true });
   document.addEventListener('selectstart', ev => { if (el) ev.preventDefault(); });
   /* Alternativa sin arrastrar (ratón del iPad, pulsación que no engancha): tocar la sesión prevista → elegir el día */
-  document.addEventListener('click', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || Date.now() - (S._calArrastre || 0) < 600) return;
+  document.addEventListener('click', ev => { const d = ev.target.closest?.('.cal-drag'); if (!d || S.modo !== 'coach' || (Date.now() - (S._calArrastre || 0) < 600 && !d.dataset.largo)) return;
+    if (!d.dataset.menu && !d.dataset.largo) { verCal(d); return; }   /* tocar: verlo como lo ve él */
+    delete d.dataset.largo;
     const L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], de = d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1, lun = d.dataset.l, hoyK = Math.round((fecha(hoyISO()) - fecha(lun)) / 864e5);
     const nom = d.querySelector('div')?.textContent?.trim() || 'Día ' + d.dataset.drag;
     /* Tocar un entreno: primero qué quieres hacer (editar, ver lo registrado o moverlo); «Moverlo» abre el selector de día */
@@ -11022,7 +11045,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v644';
+const APP_VER = 'v645';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11247,7 +11270,10 @@ document.addEventListener('click', async e => {
     case 'ctab': S.alFoco = null; if (S.obj) await aparcarOSalir(); S.iaCoach = false; S.reporte = null; S.factura = null; S.ctab = b.dataset.t; S.ficha = null; S.editor = null; render(); window.scrollTo(0, 0); break;
     case 'modo': if (S.obj) await aparcarOSalir(); S.iaCoach = false; S.ia = false; S.modo = b.dataset.v; S.ficha = null; S.editor = null; S.fichaSub = null; if (S.modo === 'coach') await cargarCoach(); else if (S.perfil?.rol === 'coach' && !S.prueba && !S.vista) await cargarAlumno(S.user.id); render(); window.scrollTo(0, 0); break;
     case 'abrirDia': await abrirDia(+b.dataset.id); break;
-    case 'cerrarDia': if (enCurso()) { S.tab = 'entreno'; S.entVer = true; } else { S.dia = null; S.sesion = null; S.entVer = false; } render(); window.scrollTo(0, 0); break;
+    case 'calIr': await calIr(+b.dataset.dia, +b.dataset.k); break;
+    case 'calEditar': { const C = S.vista?.cal; if (!C) break; const dia = C.sel?.dia; await salirVista(); const pid = progDeDia(dia); if (!pid) { toast('No encuentro su programa'); break; } await abrirEditor(C.aid, pid); if (S.editor) { S.editor.dia = dia; render(); window.scrollTo(0, 0); } break; }
+    case 'calEntrenar': { const C = S.vista?.cal; if (!C) break; await salirVista(); formEntrenarCon(C.aid); break; }
+    case 'cerrarDia': if (S.vista?.cal) { await salirVista(); break; } if (enCurso()) { S.tab = 'entreno'; S.entVer = true; } else { S.dia = null; S.sesion = null; S.entVer = false; } render(); window.scrollTo(0, 0); break;
     case 'reanudarEntreno': await reanudarEntreno(); break;
     case 'descartarEntreno': await descartarEntreno(); break;
     case 'salirParcial': { const x = (S.d?.sesiones || []).find(z => z.id === +b.dataset.id); if (!x || esCompleta(x)) break;
