@@ -1530,6 +1530,8 @@ function iconoDia(d) {
   k = k || 'cuerpo-completo';
   return { url: `img/musculos/${k}.jpg`, n: laminaNombre(k) || 'Cuerpo completo' };
 }
+/* Ilustración de la temática del entreno (Carmen para ellas, Jesús para ellos): la misma que la portada; '' si esa temática no tiene imagen */
+const imgDia = d => { try { const sx = sexoDe(S.d?.uid || S.obj?.id || S.user?.id); return imgTema(temaDe(d, sx), sx) || ''; } catch (e) { return ''; } };
 function vTusEntrenos(p, hechoSemana, hoyN) {
   const DS = (p.dias || []).filter(d => !d.oculto), ab = d => !(d.tipo_dia === 'descanso' && !(d.bloques_sesion || []).length), AB = DS.filter(ab);   /* los días ocultos del bloque no le salen (igual que en su calendario) */
   const ok = d => { const x = hechoSemana(d.id); return x && x.estado !== 'parcial' && x.estado !== 'omitida' ? x : null; };
@@ -1540,7 +1542,8 @@ function vTusEntrenos(p, hechoSemana, hoyN) {
   return cab + DS.map(d => { const a = ab(d), x = hechoSemana(d.id), hecho = ok(d), ic = iconoDia(d), E = estimaDia(d), num = /^d[ií]a (\d+)/i.test(d.nombre || '') ? 'D' + d.nombre.match(/\d+/)[0] : (d.nombre || '').slice(0, 3);
     const extra = `${(r => r ? `<span class="pill ${r.toca === d && !r.hecha ? 'gold' : ''}" style="margin:4px 0 0">🔁 ${d === r.a ? 'A' : 'B'} · alterna con Día ${(d === r.a ? r.b : r.a).numero}${r.hecha === d ? ' · hecha esta semana' : r.toca === d && !r.hecha ? ' · toca esta semana' : ''}</span>` : '')(esFlex(p) ? semanaFlex(p).AL.find(r => r.a === d || r.b === d) : null)}${tipoDiaDe(d) ? `<span class="pill ${conPartido(d) ? 'gold' : ''}" style="margin:4px 0 0">${tipoDiaDe(d)[2]} ${tipoDiaDe(d)[1]}</span>` : ''}${conPartido(d) ? (() => { const pt = partidoDelDia(d, S.d.partidos); return pt ? `<div class="small"><b>vs ${esc(pt.rival || 'rival')}</b>${pt.hora ? ' · ' + esc(String(pt.hora).slice(0, 5)) : ''}${pt.lugar ? ' · ' + esc(pt.lugar) : ''}</div>` : ''; })() : ''}`;
     const der = hecho ? '' : d === sig ? '<span class="te-sig">Siguiente</span>' : x ? pillSesion(x) : a ? '<span class="wk-ir">›</span>' : '';
-    return `<div class="te-it${hecho ? ' hecho' : ''}${d === sig ? ' sig' : ''}${esDia(d, hoyN) ? ' today' : ''}"${a ? ` data-act="abrirDia" data-id="${d.id}" role="button" tabindex="0"` : ''}><span class="te-ic"><img src="${esc(ic.url)}" alt="" loading="lazy">${hecho ? '<span class="te-ok">✓</span>' : ''}</span><div class="grow" style="min-width:0"><b class="te-t">${esc(num)} · ${esc(d.titulo || d.foco || d.nombre)}</b><div class="te-m"><span class="te-mus">${esc(ic.n)}</span>${E.min ? ` · ${E.min} min` : ''} ${puntos(d)}</div>${extra}</div>${der}</div>`; }).join('');
+    const il = imgDia(d);   /* con ilustración: banda con la imagen a la derecha; sin ella, el círculo del músculo de siempre */
+    return `<div class="te-it${hecho ? ' hecho' : ''}${d === sig ? ' sig' : ''}${esDia(d, hoyN) ? ' today' : ''}${il ? ' te-ban' : ''}"${a ? ` data-act="abrirDia" data-id="${d.id}" role="button" tabindex="0"` : ''}>${il ? `<span class="te-fondo" style="background-image:url('${esc(il)}')" aria-hidden="true"></span>${hecho ? '<span class="te-ok te-ok-b">✓</span>' : ''}` : `<span class="te-ic"><img src="${esc(ic.url)}" alt="" loading="lazy">${hecho ? '<span class="te-ok">✓</span>' : ''}</span>`}<div class="grow" style="min-width:0"><b class="te-t">${esc(num)} · ${esc(d.titulo || d.foco || d.nombre)}</b><div class="te-m"><span class="te-mus">${esc(ic.n)}</span>${E.min ? ` · ${E.min} min` : ''} ${puntos(d)}</div>${extra}</div>${der}</div>`; }).join('');
 }
 /* Lo primero de Entreno: el entreno que le toca HOY (por el día de la semana, su horario o lo que marcó en su check-in). Si hoy no toca, no sale */
 function entrenoDeHoy() {
@@ -1558,7 +1561,8 @@ function entrenoDeHoy() {
 }
 function vEntrenoHoy() {
   const t = entrenoDeHoy(); if (!t) return ''; const { d, hecho } = t, P = proceso(S.d.servicio), n = (d.bloques_sesion || []).filter(b => b.tipo === 'fuerza').reduce((s, b) => s + (b.ejercicios_sesion || []).length, 0);
-  return `<section class="section" style="margin-top:8px"><h2>${hecho ? 'Tu entreno de hoy' : 'Empieza tu entreno de hoy'}</h2><div class="hoy-hero">
+  const il = imgDia(d);   /* fondo: la ilustración de su temática, oscurecida por abajo para que el texto se lea */
+  return `<section class="section" style="margin-top:8px"><h2>${hecho ? 'Tu entreno de hoy' : 'Empieza tu entreno de hoy'}</h2><div class="hoy-hero${il ? ' hh-img' : ''}"${il ? ` style="--hh-img:url('${esc(il)}')"` : ''}>
     <span class="hh-e">${P && !P.antes && !P.fuera ? `Ciclo ${P.ciclo} · semana ${P.semCiclo} de ${P.cc.sem} · ` : ''}${esc(fLarga(hoyISO()))}</span>
     <h3>${esc(d.titulo || d.foco || d.nombre)}</h3>${[d.foco && d.titulo ? d.foco : '', estTxt(d)].filter(Boolean).length ? `<p>${esc([d.foco && d.titulo ? d.foco : '', estTxt(d)].filter(Boolean).join(' · '))}</p>` : ''}
     <div class="hh-chips">${n ? `<span>${n} ejercicios</span>` : ''}${tipoDiaDe(d) ? `<span>${tipoDiaDe(d)[2]} ${tipoDiaDe(d)[1]}</span>` : ''}</div>
@@ -11100,7 +11104,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v654';
+const APP_VER = 'v655';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
