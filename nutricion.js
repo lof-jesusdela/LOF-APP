@@ -226,9 +226,9 @@ const Nutricion = (() => {
     const hoy = vHoyCtx(n, d), met = vMetab(n);
     if (act && (hoy || met)) {   // plan en marcha: metabolismo → calculadora → semana y compra; todo lo demás plegado
       const resto = planPara + vIncAlumno(n, d) + vAcuerdoAlumno(n, d) + vDocs(docs) + vFase(d) + (prev ? '' : vDiario(n, d));
-      return cab + (prev ? '' : tarjetaTemporal(d)) + met + (prev ? '' : vBtnSemana()) + hoy + vMisComidas(n, d, prev) + `<details class="section nu-resto"><summary><b>Registro, acuerdos y documentos</b> <span class="muted small">· solo informativo</span></summary>${resto}</details>`;
+      return cab + vRegistroFoco(n, d) + (prev ? '' : tarjetaTemporal(d)) + met + (prev ? '' : vBtnSemana()) + hoy + vMisComidas(n, d, prev) + `<details class="section nu-resto"><summary><b>Registro, acuerdos y documentos</b> <span class="muted small">· solo informativo</span></summary>${resto}</details>`;
     }
-    return cab + (act ? '' : vFase(d)) + vIncAlumno(n, d) + (prev ? '' : tarjetaTemporal(d)) + hoy + planPara + vAcuerdoAlumno(n, d) + (prev ? '' : (act ? vBtnSemana() : '')) + vMisComidas(n, d, prev) + vDocs(docs) + (act ? vFase(d) : '') + (prev ? '' : vDiario(n, d));
+    return cab + vRegistroFoco(n, d) + (act ? '' : vFase(d)) + vIncAlumno(n, d) + (prev ? '' : tarjetaTemporal(d)) + hoy + planPara + vAcuerdoAlumno(n, d) + (prev ? '' : (act ? vBtnSemana() : '')) + vMisComidas(n, d, prev) + vDocs(docs) + (act ? vFase(d) : '') + (prev ? '' : vDiario(n, d));
   }
   /* Lo primero que ve el alumno: su metabolismo, el déficit aplicado y sus contextos (kcal y macros), en números y gráficas */
   const CTX_COL = ['#3B7BD8', '#7B52A0', '#C98A2E', '#3F8A3F', '#C0504D', '#2E8E94'];
@@ -610,7 +610,8 @@ const Nutricion = (() => {
       case 'nuR7Obs': formR7Obs(+b.dataset.id); break;
       case 'nuR7Conc': formR7Conc(); break;
       case 'nuR7Copia': await copiarR7(); break;
-      case 'nuR7Mov': { const r = resumenInc(S.ficha?.plan || []), base = S.r7ini || (r.inicio && r.inicio <= hoyISO() ? r.inicio : sumaDias(hoyISO(), -6)); S.r7ini = sumaDias(base, +b.dataset.d); render(); break; }
+      case 'nuR7Mov': { const base = S.r7ini || r7Base(S.ficha || {}); S.r7ini = sumaDias(base, +b.dataset.d); render(); break; }
+      case 'nuRfMov': S.rfIni = sumaDias(b.dataset.i, +b.dataset.d); render(); break;
       case 'nuSem': try { localStorage.setItem('lof-nsem', lunesDe(hoyISO()) + '|' + b.dataset.i); localStorage.removeItem('lof-nctx'); } catch (err) { /* */ } S.nCtx = null; render(); break;
       case 'nuNueva': formComida(); break;
       case 'nuEditar': formComida(+b.dataset.id); break;
@@ -1478,15 +1479,36 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
     });
   }
   /* Vista semanal del coach: 7 columnas (días) × filas (ingesta 1, 2, 3…) */
+  const r7Base = f => { const r = resumenInc(f.plan || []), ult = (f.comidas || []).map(x => x.fecha).sort().pop();
+    return r.inicio && r.inicio <= hoyISO() && (!ult || ult <= sumaDias(r.inicio, 6)) ? r.inicio : sumaDias(ult && ult < hoyISO() ? ult : hoyISO(), -6); };
+  /* Rejilla días × ingestas con sus fotos (la usan el coach y el alumno) */
+  function rejillaR7(l, dias, celdaExtra) {
+    const fila = x => ingDe(x) || 9, maxI = Math.max(3, ...l.map(fila).filter(v => v < 9)), filas = [...Array(maxI)].map((_, i) => i + 1).concat(l.some(x => fila(x) === 9) ? [9] : []);
+    const celda = (d, i) => l.filter(x => x.fecha === d && fila(x) === i).sort((p, q) => horaDe(p).localeCompare(horaDe(q))).map(x => { const us = fotosDe(x).map(fotoUrl).filter(Boolean);
+      return `<div class="r7-c">${us[0] ? `<button class="img r7-img" data-act="verImagenes" data-s="${esc(us.join('|'))}"><img src="${esc(us[0])}" alt="" loading="lazy">${us.length > 1 ? `<span class="pill">+${us.length - 1}</span>` : ''}</button>` : ''}<span class="small muted">${esc(horaDe(x))}</span>${notaLimpia(x) || (x.alimentos || []).length ? `<span class="small">${esc((notaLimpia(x) || (x.alimentos || []).map(a => a?.nombre || a).filter(Boolean).join(', ')).slice(0, 60))}</span>` : ''}${celdaExtra ? celdaExtra(x) : ''}</div>`; }).join('');
+    return `<div class="r7-wrap"><div class="r7-grid" style="--n:${dias.length}"><div class="r7-h"></div>${dias.map(d => `<div class="r7-h${d === hoyISO() ? ' hoy' : ''}"><b>${DIA3[fecha(d).getDay()]}</b> ${fecha(d).getDate()}</div>`).join('')}
+      ${filas.map(i => `<div class="r7-f">${i === 9 ? 'Sin nº' : i + 'ª'}</div>${dias.map(d => `<div class="r7-cel">${celda(d, i)}</div>`).join('')}`).join('')}</div></div>`;
+  }
+  /* Alumno: si le has pedido fotos de comidas (foco «foto de comida»), ve su registro colocado por días e ingestas, arriba en Nutrición */
+  function vRegistroFoco(n, d) {
+    const fo = d?.servicio?.foco; if (fo?.tipo !== 'foto_comida' || n.comErr) return '';
+    const desde = fo.desde || sumaDias(hoyISO(), -6), fin = +fo.dias ? sumaDias(desde, +fo.dias - 1) : null; if (fin && fin < sumaDias(hoyISO(), -1)) return '';
+    const ini = S.rfIni || (fin && fin < hoyISO() ? sumaDias(fin, -6) : sumaDias(hoyISO() < sumaDias(desde, 6) ? desde : hoyISO(), hoyISO() < sumaDias(desde, 6) ? 0 : -6)), dias = [...Array(7)].map((_, i) => sumaDias(ini, i));
+    const l = n.comidas.filter(x => x.fecha >= dias[0] && x.fecha <= dias[6]), tot = n.comidas.filter(x => x.fecha >= desde && x.fecha <= (fin || hoyISO()));
+    return `<section class="section" id="nu-regfoco"><div class="section-head"><h2>📸 ${esc(fo.texto || 'Tu registro de comidas')}</h2><div class="row" style="gap:6px"><button class="btn sm ghost" data-act="nuRfMov" data-d="-7" data-i="${ini}" aria-label="Semana anterior">‹</button><button class="btn sm ghost" data-act="nuRfMov" data-d="7" data-i="${ini}" aria-label="Semana siguiente">›</button></div></div>
+      <p class="small muted" style="margin:-6px 0 8px">Pedido por Jesús${fin ? ` hasta el ${esc(fLarga(fin))}` : ''} · llevas ${new Set(tot.map(x => x.fecha)).size} días con fotos. Toca una foto para verla grande.</p>
+      ${rejillaR7(l, dias)}
+      <button class="btn full" data-act="nuFoto7" style="margin-top:10px">📷 Subir foto de una comida</button></section>`;
+  }
   function vSemana7(f, a) {
     if (!f.comidas) return '';
-    const r = resumenInc(f.plan || []), ini0 = S.r7ini || (r.inicio && r.inicio <= hoyISO() ? r.inicio : sumaDias(hoyISO(), -6)), dias = [...Array(7)].map((_, i) => sumaDias(ini0, i));
-    const l = f.comidas.filter(x => x.fecha >= dias[0] && x.fecha <= dias[6] && !x.compartido), priv = (f.plan || []).find(z => z.clave === 'inc-registro7')?.datos || {}, obs = priv.obs || {};
+    const r = resumenInc(f.plan || []), ini0 = S.r7ini || r7Base(f), dias = [...Array(7)].map((_, i) => sumaDias(ini0, i));
+    const l = f.comidas.filter(x => x.fecha >= dias[0] && x.fecha <= dias[6]), priv = (f.plan || []).find(z => z.clave === 'inc-registro7')?.datos || {}, obs = priv.obs || {};
     const fila = x => ingDe(x) || 9;
     const maxI = Math.max(3, ...l.map(fila).filter(v => v < 9)), filas = [...Array(maxI)].map((_, i) => i + 1).concat(l.some(x => fila(x) === 9) ? [9] : []);
     const celda = (d, i) => l.filter(x => x.fecha === d && fila(x) === i).sort((p, q) => horaDe(p).localeCompare(horaDe(q))).map(x => { const fs = fotosDe(x), us = fs.map(fotoUrl).filter(Boolean); return `<div class="r7-c ${obs[x.id] ? 'con' : ''}">${us[0] ? `<button class="img r7-img" data-act="verImagenes" data-s="${esc(us.join('|'))}"><img src="${esc(us[0])}" alt="" loading="lazy">${us.length > 1 ? `<span class="pill">+${us.length - 1}</span>` : ''}</button>` : fs.length ? '<span class="r7-sin">📷</span>' : ''}<div class="r7-t"><b>${esc(horaDe(x))}</b>${x.contexto ? ` · ${esc(x.contexto)}` : ''}${notaLimpia(x) ? `<span>${esc(notaLimpia(x))}</span>` : ''}${(x.alimentos || []).length ? `<span>${esc(alimentosTxt(x))}</span>` : ''}</div><button class="r7-obs" data-act="nuR7Obs" data-id="${x.id}" title="Tu observación (privada)">${obs[x.id] ? '📝 ' + esc(obs[x.id].slice(0, 60)) + (obs[x.id].length > 60 ? '…' : '') : '＋ observación'}</button></div>`; }).join('');
     const conc = priv.conc || {}, hayConc = Object.values(conc).some(v => Array.isArray(v) ? v.some(Boolean) : v);
-    return `<section class="section"><div class="section-head"><h2>Registro de 7 días · su semana</h2><div class="row" style="gap:6px"><button class="btn sm ghost" data-act="nuR7Mov" data-d="-7">‹</button><button class="btn sm ghost" data-act="nuR7Mov" data-d="7">›</button></div></div>
+    return `<section class="section"><div class="section-head"><h2>Registro de comidas · su semana</h2><div class="row" style="gap:6px"><button class="btn sm ghost" data-act="nuR7Mov" data-d="-7">‹</button><button class="btn sm ghost" data-act="nuR7Mov" data-d="7">›</button></div></div>
       <div class="small muted" style="margin:-6px 0 8px">${esc(fLarga(dias[0]))} – ${esc(fLarga(dias[6]))} · ${l.length} registros en ${new Set(l.map(x => x.fecha)).size} de 7 días</div>
       <div class="r7-wrap"><div class="r7-grid" style="--n:${dias.length}"><div class="r7-h"></div>${dias.map(d => `<div class="r7-h"><b>${DIA3[fecha(d).getDay()]}</b> ${fecha(d).getDate()}</div>`).join('')}
         ${filas.map(i => `<div class="r7-f">${i === 9 ? 'Sin nº' : i + 'ª'}</div>${dias.map(d => `<div class="r7-cel">${celda(d, i)}</div>`).join('')}`).join('')}</div></div>
