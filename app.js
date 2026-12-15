@@ -2388,6 +2388,23 @@ async function calIr(dia, k) {
   if (!d) return toast('Ese entreno no está en su app ahora mismo');
   C.sel = { dia, k }; S.dia = null; S.sesion = null; await abrirDia(dia, { dia: d, fecha: sumaDias(C.lunes, k) }); window.scrollTo(0, 0);
 }
+/* Entreno con carrera: zonas que usa (por el tipo de cada paso, sus objetivos de ritmo/FC o «Zona N» en el texto). null si no hay carrera; [] si la hay sin zonas */
+function zonasDeCarrera(d) {
+  const bl = (d?.bloques_sesion || []).filter(b => b.tipo === 'cardio' && esCorrer(b.maquina || '')); if (!bl.length) return null;
+  const s = new Set(), mete = t => (String(t || '').match(/zona\s*[1-5]/gi) || []).forEach(x => s.add(+x.slice(-1)));
+  bl.forEach(b => { mete([b.nombre, b.duracion, b.notas].join(' ')); carreraFases(b.carrera).forEach(F => (F.tramos || []).forEach(t => { mete(t.tipo); objsDe(t).forEach(o => { if (+o.zona >= 1 && +o.zona <= 5) s.add(+o.zona); }); })); });
+  return [...s].sort((a, b) => a - b);
+}
+/* Portada de un entreno de carrera: sus 5 zonas de pulsaciones y de ritmo (sin la gráfica) con las de hoy resaltadas, y su test VAM (Jesús, 15 dic) */
+function vZonasEntreno(d) {
+  const hoy = zonasDeCarrera(d); if (!hoy) return '';
+  const al = S.obj ? (S.c?.perfiles || []).find(p => p.id === S.obj.id) || S.obj : S.perfil, srv = S.d?.servicio, mx = fcMaxDe(undefined, al), tv = testVAM(), vam = tv?.vam || null;
+  const R = z => rangoZona(z, mx, srv, true), hayFC = ZONAS_FC5.some(z => R(z)); if (!hayFC && !vam) return '';
+  const on = n => !hoy.length || hoy.includes(n), lab = `<div class="zonas-lab">${ZONAS_FC5.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>`;
+  const fc = hayFC ? `<span class="zr-t">♥ Pulsaciones (ppm)</span><div class="zonas-mini">${ZONAS_FC5.map(z => `<div class="${on(z.n) ? '' : 'off'}" style="background:${z.col};color:${z.tx || '#111'}"><b>${z.n}</b><span class="num">${R(z) ? R(z)[0] + '–' + R(z)[1] : '—'}</span></div>`).join('')}</div>` : '';
+  const txtHoy = hoy.length ? `Hoy: ${hoy.length === 1 ? 'zona ' + hoy[0] : 'zonas ' + hoy.slice(0, -1).join(', ') + ' y ' + hoy[hoy.length - 1]}` : '';
+  return `<div class="card stack pv-zonas" style="gap:6px"><div class="row"><span class="eyebrow grow">${S.obj ? 'Sus' : 'Tus'} zonas en este entreno</span>${txtHoy ? `<span class="small muted">${txtHoy}</span>` : ''}</div>${fc}${vam ? vFilaRitmos(vam, true, hoy) : lab}${vTestVAM(tv, !!S.obj)}</div>`;
+}
 function vPrevia(d) {
   const sx = sexoDe(S.obj?.id || S.user?.id), tema = temaDe(d, sx), nomT = TEMAS.find(t => t[0] === tema)?.[1] || '', bl = d.bloques_sesion || [];
   const fz = bl.filter(b => b.tipo === 'fuerza'), ejs = fz.flatMap(b => b.ejercicios_sesion);
@@ -2410,7 +2427,7 @@ function vPrevia(d) {
   return `<div class="pv">
     <div class="pv-hero" style="${img ? `background-image:url('${esc(img)}')` : ''}"><button class="pv-volver" data-act="cerrarDia" aria-label="Volver"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 5l-7 7 7 7"/></svg></button></div>
     <div class="pv-card">
-      <div class="pv-stats"><div><span>⏱</span><b>~${minT} min</b><small>Duración</small></div><div><span>📶</span><b>${esc(intens || '—')}</b><small>Complejidad</small></div><div><span>🔥</span><b>${series || ejs.length || bl.length}</b><small>${series ? 'Series' : 'Bloques'}</small></div></div>
+      <div class="pv-stats"><div><span>⏱</span><b>~${minT} min</b><small>Duración</small></div><div><span>📶</span><b>${esc(intens || '—')}</b><small>Complejidad</small></div><div><span>🔥</span><b>${series || ejs.length || bl.length}</b><small>${series ? 'Series' : 'Bloques'}</small></div></div>${vZonasEntreno(d)}
       <span class="eyebrow">${esc(d.nombre || '')}</span><h1 class="pv-tit">${esc(d.titulo || titAuto(d) || d.foco || d.nombre || 'Entreno')}</h1>
       ${obj ? `<p class="pv-desc">${esc(obj)}</p>` : ''}
       <div class="pv-tags">${[vol && 'Volumen ' + vol.toLowerCase(), intens && 'Complejidad ' + intens.toLowerCase(), d.foco && 'Foco: ' + d.foco, nomT, ...grupos].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).map(t => `<span>${esc(t)}</span>`).join('')}</div>
@@ -11137,7 +11154,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v657';
+const APP_VER = 'v658';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
