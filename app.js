@@ -1005,17 +1005,41 @@ const fcMaxDe = (vals, perfil) => {
   const medida = numDe(pr[0]?.datos?.[0]?.valor); if (medida) return Math.round(medida);
   const e = edadDe((perfil || S.perfil)?.fecha_nacimiento); return e ? Math.round(208.75 - 0.7 * e) : null;
 };
+/* Test de carrera de 5 minutos más reciente: fecha, distancia, ritmo /km y VAM. Sin test: VAM estimada con su mejor 1000 m (sin fecha ni distancia) */
+function testVAM(vals) {
+  for (const v of (vals || S.d?.valoraciones || [])) for (const p of (v.pruebas || []).filter(x => x.tipo === 'ritmos')) {
+    const g = re => (p.datos || []).find(x => re.test(x.nombre || ''))?.valor, vam = numDe(g(/vam|velocidad/i)); if (!vam) continue;
+    const dn = numDe(g(/distancia/i)), dist = dn ? Math.round(dn < 10 ? dn * 1000 : dn) : Math.round(vam * 1000 / 12);   /* 5 min a la VAM = VAM/12 km */
+    return { fecha: v.fecha || '', dist, ritmo: ritmoTxt(vam), vam };
+  }
+  const e = vamEstimada(vals); return e ? { est: true, vam: e, ritmo: ritmoTxt(e) } : null;
+}
+/* Fila de ritmos (min/km) por zona, en el color de cada zona pero claro, y el test en 4 datos (opción C, Jesús 15 dic). hoy: zonas que usa el entreno (las demás se atenúan) */
+const ZTINTE = ['#E8F0F9', '#E6F7DC', '#FDF4D3', '#FBE5D3', '#F8D9D6'];
+function vFilaRitmos(vam, conLab, hoy) {
+  if (!vam) return ''; const on = n => !hoy?.length || hoy.includes(n);
+  return `<span class="zr-t">🏃 Ritmo (min/km)</span><div class="zonas-rit" role="group" aria-label="Ritmos de carrera por zona">${ZONAS_VAM.map(([n, a, b]) => `<div class="${on(n) ? '' : 'off'}" style="background:${ZTINTE[n - 1]}" aria-label="Zona ${n}: de ${ritmoTxt(vam * a)} a ${ritmoTxt(vam * b)} min/km"><span class="num">${ritmoTxt(vam * a)}</span><span class="num">${ritmoTxt(vam * b)}</span></div>`).join('')}</div>
+    ${conLab ? `<div class="zonas-lab">${ZONAS_FC5.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>` : ''}`;
+}
+function vTestVAM(t, coach) {
+  if (!t) return ''; const tile = (k, v) => `<div><small>${k}</small><b class="num">${v}</b></div>`;
+  return t.est ? `<div class="zt-tiles zt-2">${tile('VAM estimada', fmtNum(t.vam) + ' km/h')}${tile('Ritmo', t.ritmo + ' /km')}</div><p class="small muted" style="margin:0">Estimada con ${coach ? 'su' : 'tu'} mejor 1000 m: con un test de carrera de 5 minutos será más exacta.</p>`
+    : `<div class="zt-tiles">${tile('Test VAM', t.fecha ? fCorta(t.fecha) : '—')}${tile('Distancia', fmtNum(t.dist, 0) + ' m')}${tile('Ritmo', t.ritmo + ' /km')}${tile('VAM', fmtNum(t.vam) + ' km/h')}</div>`;
+}
 function vZonasFC(o = {}) {
   const srv = 'srv' in o ? o.srv : S.d?.servicio, fut = o.futbol ?? cincoZ(srv), mx = fcMaxDe(o.vals, o.perfil), Z = zonasDe(fut), manual = !!srv?.fc_zonas?.[fut ? 5 : 3]?.length; S._zsrv = srv;
   const editar = o.coach ? `<button class="btn sm ghost" data-act="editarZonasFC">✎ Modelo y zonas</button>` : '';
-  if (!mx && !manual) return o.coach ? `<section class="section"><div class="card stack"><div class="small muted">Para ver sus zonas de frecuencia cardiaca, pon su fecha de nacimiento en "Datos del alumno", añade un test de FC máxima o ajústalas a mano.</div>${editar}</div></section>` : '';
+  const tv = testVAM(o.vals), vam = tv?.vam || null;
+  if (!mx && !manual) return (o.coach ? `<section class="section"><div class="card stack"><div class="small muted">Para ver sus zonas de frecuencia cardiaca, pon su fecha de nacimiento en "Datos del alumno", añade un test de FC máxima o ajústalas a mano.</div>${editar}</div></section>` : '')
+    + (vam ? `<section class="section"><div class="card stack zonas-fc"><span class="eyebrow">${o.coach ? 'Sus' : 'Tus'} ritmos de carrera</span>${vFilaRitmos(vam, true)}${vTestVAM(tv, o.coach)}</div></section>` : '');
   if (false) return o.coach ? `<section class="section"><div class="card small muted">Para ver sus zonas de frecuencia cardiaca, pon su fecha de nacimiento en "Datos del alumno" o añade un test de FC máxima.</div></section>` : '';
   const R = z => rangoZona(z, mx, srv, fut);
   const img = fut ? ['img/zonas-fc5.jpg', 'Gráfico de 5 zonas: lactato en sangre según la intensidad, con el umbral aeróbico (VT1) en la zona 2 y el anaeróbico (VT2) en la zona 4'] : ['img/zonas-fc.jpg', 'Gráfico de 3 zonas de frecuencia cardiaca'];
   return `<section class="section"><div class="card stack zonas-fc"><div class="row"><span class="eyebrow grow">${o.coach ? 'Sus zonas de frecuencia cardiaca' : 'Tus zonas de frecuencia cardiaca'}</span>${mx ? `<span class="pill num">FC máx ${mx} ppm</span>` : ''}</div>
     <img src="${img[0]}" alt="${img[1]}" loading="lazy" style="width:100%;border-radius:12px;display:block">
-    <div class="zonas-bar" role="group" aria-label="Zonas de frecuencia cardiaca">${Z.map(z => `<button type="button" data-act="zonaFC" data-z="${z.n}" data-f="${fut ? 1 : 0}" data-mx="${mx || 0}" style="background:${z.col};color:${z.tx || '#111'}" aria-label="${esc(z.nom)}, de ${R(z)[0]} a ${R(z)[1]} ppm"><b>${z.n}</b><span class="num">${R(z)[0]}–${R(z)[1]}</span></button>`).join('')}</div>
-    <div class="zonas-lab">${Z.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>
+    ${vam ? '<span class="zr-t">♥ Pulsaciones (ppm)</span>' : ''}<div class="zonas-bar" role="group" aria-label="Zonas de frecuencia cardiaca">${Z.map(z => `<button type="button" data-act="zonaFC" data-z="${z.n}" data-f="${fut ? 1 : 0}" data-mx="${mx || 0}" style="background:${z.col};color:${z.tx || '#111'}" aria-label="${esc(z.nom)}, de ${R(z)[0]} a ${R(z)[1]} ppm"><b>${z.n}</b><span class="num">${R(z)[0]}–${R(z)[1]}</span></button>`).join('')}</div>
+    ${vam && fut ? vFilaRitmos(vam, true) : `<div class="zonas-lab">${Z.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>${vam ? vFilaRitmos(vam, true) : ''}`}
+    ${vTestVAM(tv, o.coach)}
     <div class="row"><p class="small muted grow" style="margin:0">${manual ? 'Zonas ajustadas a tu medida. ' : ''}Toca una zona para saber qué significa.</p>${editar}</div></div></section>`;
 }
 /* Cardio: máquinas con foto propia (se guarda en la biblioteca como «Cardio · Cinta»…) y FC por zonas */
@@ -1511,7 +1535,7 @@ function vEntreno() {
   return como + `<section class="stack"><span class="eyebrow">${esc(p.nombre)}</span><h1>Entreno</h1>${P && !P.antes && !P.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${P.ciclo}</span><span class="pill gold">Semana ${P.semCiclo} de ${P.cc.sem}</span><span class="pill">${Pn} ${(S.d.programaBase || p).dias_semana ? 'de ' + previstosCiclo(P.cc, S.d.uid, (S.d.programaBase || p).dias_semana) + ' ' : ''}entrenos del ciclo</span></div>` : ''}</section>
   ${S.d.servicio?.modulo_futbol ? vCalFutAlumno() : vCalPlanAlumno()}${vEntrenoHoy()}${vAvisoContexto()}<section class="section"><h2>Tus entrenos</h2>${S.d.servicio?.modulo_futbol ? `<details class="card fx-ban"><summary><span class="fx-ban-ic">🏋️</span><span class="grow"><b>${p.dias.filter(d => !(d.tipo_dia === 'descanso' && !d.bloques_sesion.length)).length} entrenos</b><span class="small muted"> · toca para verlos</span></span></summary>` : ''}<div class="te-lista${S.d.servicio?.modulo_futbol ? ' fx-in' : ''}">${vTusEntrenos(p, hechoSemana, hoyN)}</div>${S.d.servicio?.modulo_futbol ? '</details>' : ''}</section>
   ${vAlternativos(hechoSemana)}
-  ${(() => { const z = vZonasFC() + vRitmosVAM(); return !z ? '' : S.d.servicio?.modulo_futbol ? `<section class="section"><h2>Tus zonas</h2><details class="card fx-ban"><summary><span class="fx-ban-ic">🫀</span><span class="grow"><b>Zonas de frecuencia cardiaca y ritmos</b><span class="small muted"> · toca para verlas</span></span></summary><div class="fx-in">${z}</div></details></section>` : `<section class="section" style="margin-bottom:-12px"><h2>Tus zonas</h2></section>${z}`; })()}
+  ${(() => { const z = vZonasFC(); return !z ? '' : S.d.servicio?.modulo_futbol ? `<section class="section"><h2>Tus zonas</h2><details class="card fx-ban"><summary><span class="fx-ban-ic">🫀</span><span class="grow"><b>Zonas de frecuencia cardiaca y ritmos</b><span class="small muted"> · toca para verlas</span></span></summary><div class="fx-in">${z}</div></details></section>` : `<section class="section" style="margin-bottom:-12px"><h2>Tus zonas</h2></section>${z}`; })()}
   ${(() => { const t = vLineaTiempo(S.d.servicio, 'Tus ciclos de entrenamiento', false, p); if (!t) return ''; const P2 = proceso(S.d.servicio);
     return `<section class="section"><h2>Tus ciclos</h2><details class="card fx-ban"><summary><span class="fx-ban-ic">🧱</span><span class="grow"><b>${P2 && !P2.antes && !P2.fuera ? `Ciclo ${P2.ciclo} de ${P2.ciclos.length} · semana ${P2.semCiclo} de ${P2.cc.sem}` : 'Tus ciclos de entrenamiento'}</b>${P2 && !P2.antes && !P2.fuera ? `<span class="small muted"> · ${P2.sinFin ? '' : Math.round(P2.pctTotal) + ' % del proceso'}</span><div class="track" style="margin-top:6px"><i style="width:${Math.round(Math.min(100, (P2.semCiclo / P2.cc.sem) * 100))}%"></i></div>` : ''}</span></summary><div class="fx-ban-in">${t}</div></details></section>`; })()}
   ${S.obj ? '' : vCalendarioPres()}
@@ -6909,7 +6933,7 @@ function vFichaSub(f, a) {
     const dpwB = f.prog?.dias_semana || 0, dpw = dpwEn(a.id, lunes, dpwB), dpw4 = [0, 1, 2, 3].reduce((t, k) => t + dpwEn(a.id, sumaDias(lunes, -7 * k), dpwB), 0), P = proceso(srv), linea = s2 => `<div class="line" data-act="verSesion" data-id="${s2.id}" style="cursor:pointer"><span class="small muted num" style="width:64px;flex:none">${esc(fCorta(s2.fecha))}</span><div class="grow"><div class="small"><b>${esc(nomDia(s2.dias))}</b> · ${esc(s2.dias?.foco || '')} · ${nSeriesReg(s2.registros_series)} series${s2.duracion_min ? ` · ${s2.duracion_min} min` : ''}${s2.cansancio ? ` · cansancio ${s2.cansancio}/5` : ''}${(s2.omitidos || []).length ? ` · ${s2.omitidos.length} no realizado${s2.omitidos.length > 1 ? 's' : ''}` : ''}</div>${s2.nota ? `<div class="small muted">"${esc(s2.nota)}"</div>` : ''}</div><span class="small" style="color:var(--blue-text)">›</span></div>`;
     const semana = f.ses.filter(x => x.fecha >= lunes), bloque = P && !P.antes ? f.ses.filter(x => x.fecha >= P.cc.ini && x.fecha <= P.cc.fin && x.fecha < lunes) : [];
     const unicas = l => new Set(l.map(x => x.fecha + x.dia_id)).size, mes = unicas(f.todas.filter(x => x.fecha >= sumaDias(hoy, -27)));
-    return cab('Bloques, contextos y zonas de FC') + vBloquesHist(f, a) + vContextos(f, a) + vCambiosPeso(a.id) + vZonasFC({ vals: f.val, perfil: a, srv, coach: true }) + vRitmosVAM({ vals: f.val, perfil: a, coach: true }) + `
+    return cab('Bloques, contextos y zonas de FC') + vBloquesHist(f, a) + vContextos(f, a) + vCambiosPeso(a.id) + vZonasFC({ vals: f.val, perfil: a, srv, coach: true }) + `
     <section class="section"><h2>Esta semana</h2><div class="card">${dpw ? barra('Entrenos de la semana', unicas(semana), dpw, '') + barra('Últimas 4 semanas', mes, dpw4, '') : ''}${semana.map(linea).join('') || '<div class="empty">Aún no ha entrenado esta semana.</div>'}</div></section>
     ${P && !P.antes ? `<section class="section"><h2>Resto del bloque · ${esc(nomCiclo(P.cc))}</h2><div class="card">${bloque.map(linea).join('') || '<div class="empty">Sin entrenamientos anteriores en este bloque.</div>'}</div></section>` : ''}
     ${vLineaTiempo(srv, 'Ciclos de entrenamiento', true, progDeCiclo(f, P))}
@@ -11113,7 +11137,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v656';
+const APP_VER = 'v657';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
