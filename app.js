@@ -3908,7 +3908,7 @@ function vListaAlertas(aid, e, conResueltas = false) {
   const nota = x => Alertas.de(aid).notas?.[x.k];
   const sil = Alertas.silenciado(aid);
   return `<div class="stack" style="gap:6px">${sil ? `<div class="aprox small">🔕 Avisos silenciados ${sil >= '9999' ? 'hasta que los reactives' : 'hasta el ' + esc(fLarga(sil))}. <button class="linkbtn small" data-act="alConfig" data-id="${aid}">Cambiar</button></div>` : ''}
-    ${pend.map(g => `<div class="row small" style="gap:8px;align-items:flex-start"><span class="al-dot-s" style="background:var(--${g.n})"></span><span class="grow" data-act="alIr" data-id="${aid}" data-m="${esc(g.items[0].m)}" data-todos="${esc(g.items.filter(x => !x.comp).map(x => x.m).join('\n'))}" data-g="${g.items.length > 1 ? g.t : ''}" role="button" style="cursor:pointer"><span style="text-decoration:underline dotted;color:var(--bad);font-weight:700">${esc(g.m)}</span>${g.sub ? `<span class="muted" style="display:block">${esc(g.sub)}</span>` : ''}${g.nueva || g.items.some(x => S.ficha?.recien?.has(x.k)) ? ' <span class="pill bad">Nueva</span>' : ''}</span><span class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn sm ghost" data-act="cq" data-q="hilo" data-v="${aid}">💬 Chat</button>${g.items.some(x => x.t === 'devolucion') ? `<button class="btn sm ghost" data-act="devVisto" data-id="${aid}" title="No necesita respuesta: se quita sin enviarle nada">👁 Visto</button>` : ''}${g.items.every(x => x.comp) ? `<button class="btn sm" data-act="alIr" data-id="${aid}" data-m="${esc(g.items[0].m)}" title="Se quita sola cuando lo haces">Hacerlo ›</button>` : `<button class="btn sm" data-act="alResolver" data-id="${aid}" data-m="${esc(msDe(g))}" data-on="1">✓ Solventado</button>`}</span></div>`).join('')}
+    ${pend.map(g => `<div class="row small" style="gap:8px;align-items:flex-start"><span class="al-dot-s" style="background:var(--${g.n})"></span><span class="grow" data-act="alIr" data-id="${aid}" data-m="${esc(g.items[0].m)}" data-todos="${esc(g.items.filter(x => !x.comp).map(x => x.m).join('\n'))}" data-g="${g.items.length > 1 ? g.t : ''}" role="button" style="cursor:pointer"><span style="text-decoration:underline dotted;color:var(--bad);font-weight:700">${esc(g.m)}</span>${g.sub ? `<span class="muted" style="display:block">${esc(g.sub)}</span>` : ''}${g.nueva || g.items.some(x => S.ficha?.recien?.has(x.k)) ? ' <span class="pill bad">Nueva</span>' : ''}</span><span class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn sm ghost" data-act="cq" data-q="hilo" data-v="${aid}">💬 Chat</button>${g.items.some(x => x.t === 'devolucion') ? `<button class="btn sm ghost" data-act="devVisto" data-id="${aid}" title="No necesita respuesta: se quita sin enviarle nada">👁 Visto</button>` : ''}${g.items.some(x => x.t === 'revision') ? `<button class="btn sm" data-act="revHecha" data-aid="${aid}" data-n="${(/mensual (\d+)/.exec(g.items.find(x => x.t === 'revision').m) || [])[1] || ''}">✓ Ya la hice</button><button class="btn sm ghost" data-act="agendarRev" data-aid="${aid}">📅 Calendarizar</button>` : g.items.every(x => x.comp) ? `<button class="btn sm" data-act="alIr" data-id="${aid}" data-m="${esc(g.items[0].m)}" title="Se quita sola cuando lo haces">Hacerlo ›</button>` : `<button class="btn sm" data-act="alResolver" data-id="${aid}" data-m="${esc(msDe(g))}" data-on="1">✓ Solventado</button>`}</span></div>`).join('')}
     ${hechas.map(x => `<div class="row small" style="gap:8px;align-items:flex-start"><span class="al-dot-s" style="background:var(--ok)"></span><span class="grow" style="text-decoration:line-through;color:var(--muted)">${esc(x.m)}${nota(x) ? `<span style="display:block;text-decoration:none;color:var(--ok)">✓ ${esc(nota(x).t || 'Atendida')} · ${esc(fCorta(nota(x).f))}</span>` : ''}</span><button class="btn sm ghost" data-act="alResolver" data-id="${aid}" data-m="${esc(x.m)}" data-on="0">Deshacer</button></div>`).join('')}</div>`;
 }
 function verAlertas(id) {
@@ -4408,19 +4408,32 @@ function formRevision(n, id) {
   $('#f-rev').addEventListener('submit', e => { e.preventDefault(); guardar(true); });
 }
 /* Marcar una revisión mensual como hecha poniendo la fecha (sin rellenar todo el formulario) */
-function formRevHecha(n) {
-  const f = S.ficha; if (!f) return;
-  abrirSheet(`<form class="stack" id="f-rvh"><h2>Revisión mensual${n ? ' ' + n : ''} hecha</h2><p class="small muted">Queda como hecha (✓) con esta fecha. Si quieres, luego la abres y completas el acuerdo.</p>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">¿Cuándo la hicisteis?<input type="date" id="rvh-f" value="${hoyISO()}" max="${hoyISO()}" required></label><label class="f">Formato<select id="rvh-t">${['Videollamada', 'Llamada', 'Presencial'].map(v => `<option>${v}</option>`).join('')}</select></label></div>
-    <label class="f">Nota (opcional)<input type="text" id="rvh-r" placeholder="Ej. bien, mantenemos el plan"></label>
-    <button class="btn full" type="submit">✓ Marcar como hecha</button></form>`);
-  $('#f-rvh').addEventListener('submit', async e => { e.preventDefault();
-    const row = { alumno_id: f.id, control_n: n || null, fecha: $('#rvh-f').value, formato: $('#rvh-t').value, resumen: $('#rvh-r').value.trim() || null, estado: 'publicada' };
+function formRevHecha(n, aid0) {
+  const aid = aid0 || S.ficha?.id; if (!aid) return; const a = S.c.perfiles.find(p => p.id === aid) || {}, nom = (a.nombre || '').split(' ')[0];
+  abrirSheet(`<form class="stack" id="f-rvh"><h2>Revisión mensual${n ? ' ' + n : ''} de ${esc(nom)} · hecha</h2><p class="small muted" style="margin-top:-6px">Para revisiones rápidas (una llamada, un audio…). Cuenta como la revisión de este mes y el aviso se quita.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap" id="rvh-ts">${[['Llamada', '📞 Llamada'], ['Videollamada', '🎥 Videollamada'], ['Presencial', '📍 Presencial'], ['WhatsApp', '💬 WhatsApp']].map(([v, t], i) => `<button type="button" class="pill" style="cursor:pointer;border:0;font:inherit;font-size:13px;padding:6px 10px" data-v="${v}" aria-pressed="${i === 0}">${t}</button>`).join('')}</div>
+    <label class="f">¿Cuándo?<input type="date" id="rvh-f" value="${hoyISO()}" max="${hoyISO()}" required></label>
+    <label class="f">Lo hablado y el acuerdo<textarea id="rvh-r" rows="3" placeholder="Ej. va bien con los entrenos; cuesta la cena: probamos a adelantarla"></textarea></label>
+    <label class="f">Prioridad del próximo mes (opcional)<input type="text" id="rvh-p" placeholder="Una sola cosa, la más importante"></label>
+    <label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="rvh-v" checked> <span class="small">Que lo vea en su app como devolución</span></label>
+    <p class="err" id="rvh-err"></p>
+    <button class="btn full" type="submit">✓ Guardar</button>
+    ${S.ficha?.id === aid ? '<button type="button" class="btn ghost full" id="rvh-mas">Guardar y rellenar la revisión completa ›</button>' : ''}</form>`);
+  $('#rvh-ts').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; $('#rvh-ts').querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+  const guardar = async completar => {
+    const txt = $('#rvh-r').value.trim(), ver = $('#rvh-v').checked, prio = $('#rvh-p').value.trim() || null, formato = $('#rvh-ts [aria-pressed="true"]')?.dataset.v || 'Llamada';
+    if (!txt && !completar) return $('#rvh-err').textContent = 'Escribe en una línea lo hablado (te servirá en la próxima revisión).';
+    const row = { alumno_id: aid, control_n: n || null, fecha: $('#rvh-f').value, formato, resumen: ver ? txt || null : null, prioridad: prio, cambia: ver ? null : null, estado: 'publicada' };
     let r = await sb.from('revisiones').insert(row).select().single();
-    if (r.error && /estado/.test(r.error.message || '')) { delete row.estado; r = await sb.from('revisiones').insert(row).select().single(); }
+    if (r.error && /prioridad|estado|cambia/.test(r.error.message || '')) { delete row.prioridad; delete row.cambia; delete row.estado; r = await sb.from('revisiones').insert(row).select().single(); }
     if (r.error) return fallo(r.error, 'No se ha podido guardar.');
-    (S.c.revisiones ||= []).unshift(r.data); S.c.revisiones.sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)));
-    cerrarSheet(); toast('Revisión marcada como hecha'); render(); });
+    if (txt && !ver) await sb.from('notas_coach').insert({ alumno_id: aid, texto: `Revisión mensual${n ? ' ' + n : ''} (${formato.toLowerCase()}): ${txt}` }).then(() => { }, () => { });
+    (S.c.revisiones ||= []).unshift(r.data); S.c.revisiones.sort((x, y) => String(y.fecha).localeCompare(String(x.fecha))); Compromisos.invalidar();
+    cerrarSheet(); toast(ver && txt ? 'Revisión guardada: ya ve la devolución en su app' : 'Revisión guardada'); render();
+    if (completar) formRevision(n || null, r.data.id);
+  };
+  $('#f-rvh').addEventListener('submit', e => { e.preventDefault(); guardar(false); });
+  $('#rvh-mas')?.addEventListener('click', () => guardar(true));
 }
 function vRevisionesFicha(a) {
   const l = (S.c.revisiones || []).filter(r => r.alumno_id === a.id).sort((x, y) => String(y.fecha).localeCompare(String(x.fecha))), ult = l[0];
@@ -11009,7 +11022,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v642';
+const APP_VER = 'v643';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11270,7 +11283,7 @@ document.addEventListener('click', async e => {
       toast(`Fotos puestas en ${n} de ${datos.filter(x => x.nombre).length} ejercicios. Revisa cuáles son en ✎ Editar prueba`); await cargarValoraciones(); break; }
     case 'omitir': formOmitir(+b.dataset.es, b.dataset.n); break;
     case 'deshacerOmitir': await deshacerOmitir(+b.dataset.es); break;
-    case 'revHecha': formRevHecha(+b.dataset.n || null); break;
+    case 'revHecha': formRevHecha(+b.dataset.n || null, b.dataset.aid || null); break;
     case 'cargaN': S.cargaN = +b.dataset.n; render(); break;
     case 'fTab': { const t0 = b.dataset.t, t = ['plan', 'pagos'].includes(t0) ? 'inicio' : t0; if (t !== t0) S.fBan = t0 === 'pagos' ? 'pagos' : 'plan'; (S.fTab ||= {})[S.ficha.id] = t; } render(); document.querySelector('.ft-tabs')?.scrollIntoView({ block: 'nearest' }); break;
     case 'abrirReporte': await abrirReporte(b.dataset.id || null); break;
