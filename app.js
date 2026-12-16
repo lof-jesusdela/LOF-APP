@@ -3178,6 +3178,7 @@ async function gcalPendientes(avisar) {
 function numSesion(p) {
   if (!p?.alumno_id || noCuentaPres(p) || ['cancelada', 'falta'].includes(p.estado)) return null; const srv = srvDe(p.alumno_id); if (!srv) return null;
   const D = datosPres(srv, (S.c?.presenciales || []).filter(x => x.alumno_id === p.alumno_id)), orden = [...D.hechas, ...D.prox], i = orden.findIndex(x => x.id === p.id);
+  if (i >= 0 && D.tramos) { const t = D.tramos.T.find(x => x.l.some(y => y.id === p.id)); if (t) return { n: t.l.findIndex(y => y.id === p.id) + 1, total: t.n, tramo: t.nom }; const k = D.tramos.fuera.findIndex(y => y.id === p.id); if (k >= 0) return { n: D.total + k + 1, total: D.total }; }
   return i < 0 ? null : { n: i + 1, total: D.total };
 }
 /* Por qué una cita no tiene número en el bono de ese alumno (para el coach, en el detalle de la agenda) */
@@ -3190,7 +3191,7 @@ function porQueNoCuenta(p) {
   if (!+srv.sesiones_incluidas) return 'su servicio no tiene sesiones presenciales indicadas';
   return 'no aparece en su bono'; }
 const txtNumSesion = (p, nombre) => { const g = p?.grupo ? (S.c?.presenciales || []).filter(x => x.grupo === p.grupo) : [p], l = g.map(x => [x, numSesion(x)]).filter(x => x[1]);
-  return l.map(([x, k]) => `${g.length > 1 ? (S.c.perfiles.find(a => a.id === x.alumno_id)?.nombre || '').split(' ')[0] + ': ' : ''}Entrenamiento ${k.n}${k.total ? ` de ${k.total}` : ''} de tu bono`).join('\n'); };
+  return l.map(([x, k]) => `${g.length > 1 ? (S.c.perfiles.find(a => a.id === x.alumno_id)?.nombre || '').split(' ')[0] + ': ' : ''}Entrenamiento ${k.n}${k.total ? ` de ${k.total}` : ''} de tu bono${k.tramo ? ` (${k.tramo})` : ''}`).join('\n'); };
 /* Los 11 colores de evento de Google Calendar (colorId → nombre y tono) */
 const GC_COLS = [['1', 'Lavanda', '#7986CB'], ['2', 'Salvia', '#33B679'], ['3', 'Uva', '#8E24AA'], ['4', 'Flamenco', '#E67C73'], ['5', 'Plátano', '#F6BF26'], ['6', 'Mandarina', '#F4511E'], ['7', 'Pavo real', '#039BE5'], ['8', 'Grafito', '#616161'], ['9', 'Arándano', '#3F51B5'], ['10', 'Albahaca', '#0B8043'], ['11', 'Tomate', '#D50000']];
 const gcHex = id => GC_COLS.find(c => c[0] === String(id))?.[2] || '';
@@ -3989,7 +3990,7 @@ function estadoAlumno0(a) {
   const mes = new Set(ses.filter(s => s.fecha >= sumaDias(hoy, -27)).map(s => s.fecha + s.dia_id)).size;
   const seg = conSeguimiento(srv);
   const control = !seg ? null : revisionPendiente(srv, (c.revisiones || []).filter(r => r.alumno_id === a.id), c.revisionesErr) || (c.revisionesErr ? controlEnSemana(srv, lunes) : null);
-  { const bn = bonoDe(a.id, srv); if (bn && bn.total) { const usadas = bn.hechas.length; const fb = fueraDeBono(bn); if (fb) { sube('warn'); motivos.push(`Bono agotado: ${usadas >= bn.total ? `ha usado las ${bn.total} sesiones` : `${usadas} de ${bn.total} usadas`} y tiene ${fb.n === 1 ? '1 reserva' : fb.n + ' reservas'} fuera del bono (desde el ${fCorta(fb.primera)})`); } else if (usadas >= bn.total && !bn.prox.length) { sube('warn'); const ci = cierreBono(srv, S.c.presenciales.filter(p => p.alumno_id === a.id)); motivos.push(`Bono agotado: ha usado las ${bn.total} sesiones${ci ? ` · tiene su resumen y la oferta en la app; se archiva el ${fCorta(ci.limite)}` : ''}`); } else if (bn.quedan <= 2 && usadas > 0) { sube('warn'); motivos.push(`Le ${bn.quedan === 1 ? 'queda 1 sesión' : `quedan ${bn.quedan} sesiones`} del bono (de ${bn.total})`); } } }
+  { const bn = bonoDe(a.id, srv); if (bn && bn.total) { const usadas = bn.hechas.length; const fb = fueraDeBono(bn); if (fb) { sube('warn'); motivos.push(`Bono agotado: ${usadas >= bn.total ? `ha usado las ${bn.total} sesiones` : `${usadas} de ${bn.total} usadas`} y tiene ${fb.n === 1 ? '1 reserva' : fb.n + ' reservas'} fuera del bono (desde el ${fCorta(fb.primera)})`); } else if (bn.quedan <= 0 && !bn.prox.length) { sube('warn'); const ci = cierreBono(srv, S.c.presenciales.filter(p => p.alumno_id === a.id)); motivos.push(`Bono agotado: ha usado las ${bn.total} sesiones${ci ? ` · tiene su resumen y la oferta en la app; se archiva el ${fCorta(ci.limite)}` : ''}`); } else if (bn.quedan <= 2 && usadas > 0) { sube('warn'); motivos.push(`Le ${bn.quedan === 1 ? 'queda 1 sesión' : `quedan ${bn.quedan} sesiones`} del bono (de ${bn.total})`); } } }
   if (control?.atrasada && !pausa && !citaRev(a.id, sumaDias(control.fecha, -10))) {   /* calendarizada (aunque sea esta semana y ya pasada) → no avisa */ sube('warn'); motivos.push(`Revisión mensual ${control.n} pendiente desde el ${fCorta(control.fecha)}`); }
   const st = Alertas.de(a.id), items = esFamilia(a.id) ? [] : motivos.map((m, i) => ({ m, n: niveles[i], k: Alertas.clave(m), t: tipoAlerta(m) })).map(x => ({ ...x, comp: T_COMPROMISO.includes(x.t) })).filter(x => (seg || ['pago', 'bono', 'salud', 'foco'].includes(x.t)) && (x.comp ? !(Alertas.cfg(a.id).off || []).includes(x.t) : Alertas.activa(a.id, x.m))).map(x => ({ ...x, ok: !x.comp && st.resueltas.includes(x.k), nueva: !st.vistas.includes(x.k) }));
   const pend = items.filter(x => !x.ok);
@@ -4088,7 +4089,7 @@ function modalidadDe(id) {
 /* Sesiones del bono: cuántas quedan sin usar ni reservar (para el aviso de bono por agotarse) */
 /* Bono sin sesiones con reservas de más (Jesús, 16 dic): cuántas, cuáles y la primera fecha. null si no pasa del bono */
 function fueraDeBono(D) {
-  if (!D?.total) return null; const ocup = [...D.hechas, ...D.prox], l = ocup.slice(D.total).filter(p => !p.previa);
+  if (!D?.total) return null; const ocup = [...D.hechas, ...D.prox], l = (D.tramos ? D.tramos.fuera : ocup.slice(D.total)).filter(p => !p.previa);
   return l.length ? { n: l.length, lista: l, prox: l.filter(p => D.prox.includes(p)), primera: l.find(p => D.prox.includes(p))?.fecha || l[0]?.fecha || '' } : null;
 }
 const waRenovar = (aid, D, fb) => { const n = waNum(aid), nom = ((S.c?.perfiles || []).find(x => x.id === aid)?.nombre || '').split(' ')[0];
@@ -9014,7 +9015,10 @@ function datosPres(srv, lista) {
   const vDe = re => { const l = todas.filter(p => esValPres(p) && re.test(p.tipo) && p.estado !== 'cancelada').sort(ordPres); return l.find(p => p.estado !== 'programada' || (p.fecha && p.fecha < hoyISO())) || l[0] || null; };
   const val = { ini: srv?.valoracion_inicial ? { p: vDe(/inicial/i) } : null, fin: srv?.valoracion_final ? { p: vDe(/final/i) } : null };
   const regalos = lista.filter(p => noGasta(p) && p.estado !== 'cancelada').sort(ordPres);
-  return { total, hechas, prox, val, antes, regalos, quedan: Math.max(0, total - hechas.length - prox.length) }; // quedan = sin usar ni reservar
+  const D = { total, hechas, prox, val, antes, regalos, quedan: Math.max(0, total - hechas.length - prox.length) }; // quedan = sin usar ni reservar
+  /* Con programa + extensiones/bonos: cada tramo lleva su propia cuenta (Jesús, 16 dic). Lo que queda es la suma de huecos de cada tramo */
+  const TR = total ? tramosPres(srv, D) : null; if (TR) { D.tramos = TR; D.quedan = TR.T.reduce((s, t) => s + Math.max(0, t.n - t.l.length), 0); }
+  return D;
 }
 /* De dónde salen sus entrenamientos contigo: el programa + cada ampliación o bono con sesiones */
 function desglosePres(srv) {
@@ -9033,8 +9037,8 @@ function tramosPres(srv, D) {
   const ocup = [...D.hechas, ...D.prox], cnt = T.map(() => 0), auto = new Map(); let ti = 0;
   ocup.forEach(p => { while (ti < T.length && cnt[ti] >= T[ti].n) ti++; if (ti < T.length) { auto.set(p, ti); cnt[ti]++; } else auto.set(p, -1); });   /* reparto automático de TODAS, como si no hubiera cambios a mano */
   ocup.forEach(p => { const t = p.id != null && T.find(x => x.k === man[p.id]); if (t) t.l.push(p); else { const i = auto.get(p); if (i >= 0) T[i].l.push(p); else fuera.push(p); } });
-  T.forEach((t, i) => { t.libres = Math.max(0, t.n - cnt[i]); });   /* huecos reales para las próximas: los que el reparto automático aún no ha llenado */
-  T.forEach(t => t.l.sort((a, b) => a.previa && !b.previa ? -1 : b.previa && !a.previa ? 1 : ordPres(a, b)));
+  fuera.splice(0).forEach(p => { const t = T.find(x => x.l.length < x.n); if (t) t.l.push(p); else fuera.push(p); });   /* cada tramo cuenta lo suyo: si a uno le queda sitio, la siguiente va ahí antes de quedar fuera */
+  T.forEach(t => { t.libres = Math.max(0, t.n - t.l.length); t.l.sort((a, b) => a.previa && !b.previa ? -1 : b.previa && !a.previa ? 1 : ordPres(a, b)); });
   return { T, fuera, man };
 }
 function vPresenciales(srv, lista, coach) {
@@ -9051,7 +9055,7 @@ function vPresenciales(srv, lista, coach) {
     return rgAntes('') + `<button class="caja libre" data-act="${coach ? 'nuevaPres' : 'reservarPres'}" aria-label="Sesión ${k + 1}: ${coach ? 'programar' : 'reservar'}"><b>${k + 1}</b><span>${coach ? '＋' : 'Reservar'}</span></button>`; }).join('');
   const cajas = cajas0 + rgAntes('');
   /* Agrupado por programa / extensión / bono: los completos, plegados; el que está en curso, abierto. Numeración dentro de cada tramo */
-  const TR = tramosPres(srv, D), vTramosF = () => !TR ? '' : (() => {
+  const TR = D.tramos || null, vTramosF = () => !TR ? '' : (() => {
     const rg = [...(D.regalos || [])], hoy = hoyISO(), deTramo = t => { const f0 = t.l.find(p => p.fecha)?.fecha, f1 = [...t.l].reverse().find(p => p.fecha)?.fecha; return rg.filter(p => (!f0 || p.fecha >= f0) && (!f1 || p.fecha <= f1 || t === TR.T[TR.T.length - 1])); };
     let abierto = TR.T.findIndex(t => t.l.length < t.n || t.l.some(p => D.prox.includes(p))); if (abierto < 0) abierto = TR.T.length - 1;
     const caja = (p, k, t) => { if (p.previa) return ''; const man = TR.man[p.id] === t.k ? ' manual' : ''; return `<button class="caja ${estP(p)}${man}${coach ? ' tr-drag' : ''}" data-act="verPres" data-id="${p.id}" data-tk="${esc(t.k)}" aria-label="${esc(t.nom)}: sesión ${k + 1}, ${esc(fLargaP(p))}${man ? ' (asignada a mano)' : ''}"><b>${k + 1}</b><span>${fNumP(p)}</span></button>`; };
@@ -9067,7 +9071,7 @@ function vPresenciales(srv, lista, coach) {
     const vExpl = coach && TR.fuera.length && (extra || huecos) ? `<span class="small muted">Ha usado sus ${D.total} sesiones contratadas (sin contar regalos ni pagadas aparte). ${extra ? `Hay ${extra} de más en algún tramo` : ''}${extra && huecos ? ' y ' : ''}${huecos ? `${huecos} ${huecos === 1 ? 'hueco' : 'huecos'} en otros` : ''} por cambios a mano: se compensan entre sí, así que la siguiente queda fuera del bono.</span>` : '';
     const vReset = coach && nMan ? `<button class="btn sm ghost" data-act="presTramoReset" style="align-self:flex-start">↺ Volver todo al reparto automático (${nMan} ${nMan === 1 ? 'sesión movida' : 'sesiones movidas'} a mano)</button>` : '';
     const fueraH = TR.fuera.length || rgSueltos.length ? `<details class="tramo fuera-t" open><summary><span class="grow"><b>${TR.fuera.length ? 'Fuera del bono' : 'Otras sesiones'}</b><small>${TR.fuera.length ? 'reservas o sesiones de más' : 'no gastan del bono'}</small></span>${TR.fuera.length ? `<span class="tr-bad">${TR.fuera.length}</span>` : ''}</summary><div class="cajas">${TR.fuera.map((p, k) => `<button class="caja ${estP(p)} fuera" data-act="verPres" data-id="${p.id}"><b>+${k + 1}</b><span>${fNumP(p)}</span></button>`).join('')}${rgSueltos.map(cajaRg).join('')}</div></details>` : '';
-    return `<div class="stack" style="gap:8px">${html}${fueraH}${vExpl}${vReset}${coach ? '<span class="small muted">Si una sesión está en el tramo equivocado, mantenla pulsada y arrástrala a su tramo (también vale soltarla sobre el título de un tramo plegado), o tócala y cambia «Pertenece a». No se mueve ninguna otra.</span>' : ''}</div>`; })();
+    return `<div class="stack" style="gap:8px">${html}${fueraH}${vReset}${coach ? '<span class="small muted">Si una sesión está en el tramo equivocado, mantenla pulsada y arrástrala a su tramo (también vale soltarla sobre el título de un tramo plegado), o tócala y cambia «Pertenece a». No se mueve ninguna otra.</span>' : ''}</div>`; })();
   const nRg = (D.regalos || []).filter(p => p.no_gasta.tipo === 'regalo').length, pAp = (D.regalos || []).filter(p => p.no_gasta.tipo === 'pagada'), eurAp = pAp.reduce((t, p) => t + (+p.no_gasta.importe || 0), 0);
   const vRegalos = nRg || pAp.length ? `<span class="small muted">Además: ${[nRg ? `🎁 ${nRg} ${nRg === 1 ? 'sesión de regalo' : 'sesiones de regalo'}` : '', pAp.length ? `💶 ${pAp.length} pagada${pAp.length === 1 ? '' : 's'} aparte${coach && eurAp ? ` (${fmtNum(eurAp, 0)} €)` : ''}` : ''].filter(Boolean).join(' y ')}. No gastan del bono.</span>` : '';
   const cajaVal = (v, t) => { if (!v) return ''; const p = v.p, hecha = p && (p.estado !== 'programada' || (p.fecha && p.fecha < hoyISO()));
@@ -9140,7 +9144,7 @@ function verPres(id) {
   const D = datosPres(coach ? S.ficha.srv : S.d.servicio, lista), num = D.hechas.indexOf(p) + 1, ng = p.no_gasta?.tipo || '';
   const vNg = ng ? `<span class="pill gold" style="align-self:flex-start">${ng === 'pagada' ? `💶 Pagada aparte${coach && p.no_gasta.importe ? ` · ${fmtNum(+p.no_gasta.importe, 0)} € · ${esc(p.no_gasta.forma || '')}` : ''}` : `🎁 Sesión de regalo${coach && p.no_gasta.motivo ? ` · ${esc(p.no_gasta.motivo)}` : ''}`} · no gasta del bono</span>` : '';
   const bNg = coach && p.estado !== 'cancelada' && !esCitaPres(p) ? `<div class="card stack" style="gap:6px"><b class="small">¿Gasta de su bono?</b><div class="row" style="gap:6px;flex-wrap:wrap">${[['', 'Sí, cuenta'], ['regalo', '🎁 Regalo'], ['pagada', '💶 Pagada aparte']].map(([v, t]) => `<button class="btn sm ${ng === v ? '' : 'ghost'}" data-act="presNoGasta" data-id="${p.id}" data-v="${v}">${t}</button>`).join('')}</div></div>` : '';
-  const srvP = coach ? S.ficha.srv : S.d.servicio, TR = tramosPres(srvP, D), enT = TR && TR.T.find(t => t.l.includes(p)), numT = enT ? enT.l.indexOf(p) + 1 : 0;
+  const srvP = coach ? S.ficha.srv : S.d.servicio, TR = D.tramos || null, enT = TR && TR.T.find(t => t.l.includes(p)), numT = enT ? enT.l.indexOf(p) + 1 : 0;
   const bTr = coach && TR && (D.hechas.includes(p) || D.prox.includes(p)) ? `<div class="card stack" style="gap:6px"><b class="small">Pertenece a</b><div class="row" style="gap:6px;flex-wrap:wrap">${TR.T.map(t => `<button class="btn sm ${enT === t ? '' : 'ghost'}" data-act="presTramo" data-id="${p.id}" data-k="${esc(t.k)}">${esc(t.nom)}</button>`).join('')}${TR.man[p.id] ? `<button class="btn sm ghost" data-act="presTramo" data-id="${p.id}" data-k="">↺ Automático</button>` : ''}</div>${TR.man[p.id] ? '<span class="small muted">Asignada a mano.</span>' : ''}</div>` : '';
   abrirSheet(`<div class="stack"><span class="eyebrow">Sesión presencial ${enT ? `${numT} · ${esc(enT.nom)}` : num || ''}</span><h2>${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</h2>${vNg}
     <span class="pill ${p.estado === 'tarde' ? 'bad' : p.estado === 'dada' ? 'ok' : ''}" style="align-self:flex-start">${esc(PRES_EST[p.estado] || p.estado)}</span>
@@ -9235,7 +9239,7 @@ async function formPres(id) {
   const sesDia = f => S.ficha.ses.filter(s => s.fecha === f);
   let dias = S.ficha.prog?.dias || (S.ficha.programas || []).find(x => x.activo)?.dias || [];
   if (!dias.length) { const r = await sb.from('programas').select('id,activo,dias(id,numero,nombre,foco)').eq('alumno_id', S.ficha.id).eq('activo', true).order('id', { ascending: false }).limit(1); dias = (r.data?.[0]?.dias || []).sort((a, b) => a.numero - b.numero); }
-  const bnF = !p && S.ficha.srv?.sesiones_incluidas ? datosPres(S.ficha.srv, S.ficha.pres || []) : null, sinBono = !!(bnF && bnF.hechas.length + bnF.prox.length >= bnF.total);
+  const bnF = !p && S.ficha.srv?.sesiones_incluidas ? datosPres(S.ficha.srv, S.ficha.pres || []) : null, sinBono = !!(bnF && bnF.quedan <= 0);
   const avisoBono = sinBono ? `<div class="bono-fuera"><b>No le quedan sesiones en su bono (${Math.min(bnF.hechas.length, bnF.total)} de ${bnF.total}${bnF.prox.length ? `, ${bnF.prox.length} reservadas` : ''}).</b> Si es un entrenamiento, será la nº ${bnF.hechas.length + bnF.prox.length + 1}, fuera del bono.${waNum(S.ficha.id) ? `<div style="margin-top:6px"><a class="btn sm ghost" href="${waRenovar(S.ficha.id, bnF, fueraDeBono(bnF))}" target="_blank" rel="noopener">Proponer renovación primero</a></div>` : ''}</div>` : '';
   abrirSheet(`<form class="stack" id="f-pres"><h2>${p ? 'Editar sesión presencial' : 'Sesión presencial'}</h2>${avisoBono}
     <div style="display:grid;grid-template-columns:1fr 110px;gap:8px"><label class="f">Fecha<input type="date" id="pr-f" value="${p?.fecha || hoyISO()}"></label><label class="f">Hora${inHora('pr-h', p?.hora)}</label></div>
@@ -11315,7 +11319,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v668';
+const APP_VER = 'v669';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
