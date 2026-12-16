@@ -72,10 +72,28 @@ Deno.serve(async (req) => {
     for (const x of todas || []) { const s = sv[x.alumno_id]; if (!s || noCuenta(x, s) || (s.inicio && x.fecha < s.inicio)) continue; cu[x.alumno_id] ??= Math.max(0, +s.sesiones_previas || 0); const n = ++cu[x.alumno_id]; num[x.id] = `entrenamiento ${n}${s.sesiones_incluidas ? `/${s.sesiones_incluidas}` : ""}`; }
 
     const hechos = new Set<string>();
+    /* Reservas de Calendly (Jesús, 16 dic): Calendly ya crea su propio evento en tu Google Calendar. En vez de crear otro (duplicado),
+       la app «adopta» ese evento: lo busca ese día por el correo o el nombre del alumno, guarda su id y, desde entonces, al mover la cita mueve ESE evento.
+       Si ya habíamos creado uno nuestro, lo borra. Del evento de Calendly no se tocan la descripción ni los invitados (llevan sus enlaces de cancelar/cambiar). */
+    const esCalendly = (e: any) => /calendly/i.test(`${e?.description || ""} ${e?.location || ""} ${e?.organizer?.email || ""} ${e?.creator?.email || ""}`);
+    const eventoCalendly = async (r: any, als: any[], ids: number[]) => {
+      const d0 = new Date(r.fecha + "T00:00:00Z"); d0.setUTCDate(d0.getUTCDate() - 1); const d1 = new Date(r.fecha + "T00:00:00Z"); d1.setUTCDate(d1.getUTCDate() + 2);
+      const q = als.find((a: any) => a.email)?.email || (als[0]?.nombre || "").split(" ")[0] || "calendly";
+      const rr = await fetch(`${base}?singleEvents=true&timeMin=${d0.toISOString()}&timeMax=${d1.toISOString()}&q=${encodeURIComponent(q)}&maxResults=20`, { headers: H }); if (!rr.ok) return null;
+      const items = ((await rr.json()).items || []).filter((e: any) => e.status !== "cancelled" && esCalendly(e) && !e.extendedProperties?.private?.lof_id);
+      const t0 = new Date(`${r.fecha}T${r.hora ? hm(r.hora) : "12:00"}:00Z`).getTime(), dist = (e: any) => Math.abs(new Date(e.start?.dateTime || e.start?.date).getTime() - t0);
+      for (const e of items.sort((a: any, b: any) => dist(a) - dist(b))) { const { data: otra } = await admin.from("presenciales").select("id").eq("gcal_id", e.id).not("id", "in", `(${ids.join(",")})`).limit(1); if (!otra?.length) return e; }
+      return null;
+    };
     const sync = async (r: any, pool: any[], suX: string) => {
       const clave = r.grupo || String(r.id); if (hechos.has(clave)) return; hechos.add(clave);
       const g = r.grupo ? pool.filter((x: any) => x.grupo === r.grupo) : [r], als = g.map((x: any) => P[x.alumno_id]).filter(Boolean);
-      const gid = g.map((x: any) => x.gcal_id).find(Boolean);
+      let gid = g.map((x: any) => x.gcal_id).find(Boolean); const deCalendly = g.some((x: any) => x.calendly_uri);
+      if (deCalendly && r.estado !== "cancelada") { try {
+        const ya = gid ? await fetch(`${base}/${encodeURIComponent(gid)}`, { headers: H }).then(x => x.ok ? x.json() : null) : null;
+        if (!ya || !esCalendly(ya)) { const ce = await eventoCalendly(r, als, g.map((x: any) => x.id));
+          if (ce) { if (gid) { await fetch(`${base}/${encodeURIComponent(gid)}?sendUpdates=none`, { method: "DELETE", headers: H }); out.duplicadosBorrados = ((out.duplicadosBorrados as number) || 0) + 1; } gid = ce.id; } }
+      } catch (_) { /* si falla la búsqueda, sigue como siempre */ } }
       if (r.estado === "cancelada") { if (gid) await fetch(`${base}/${encodeURIComponent(gid)}?${suX}`, { method: "DELETE", headers: H }); await admin.from("presenciales").update({ gcal_id: null }).in("id", g.map((x: any) => x.id)); return; }
       const tipo = r.tipo || "Entrenamiento", quien = als.length ? als.map((a: any) => a.nombre).join(" + ") : r.persona || "";
       const lineas = g.map((x: any) => num[x.id] && (g.length > 1 ? (P[x.alumno_id]?.nombre || "").split(" ")[0] + ": " : "") + num[x.id]).filter(Boolean).join("\n");
@@ -93,7 +111,8 @@ Deno.serve(async (req) => {
         colorId: r.color || colorDe(r, hoyMadrid()),   // color elegido a mano en la cita; si no, el del tipo
         extendedProperties: { private: { lof_id: String(r.id) } },
       };
-      let res = gid ? await fetch(`${base}/${encodeURIComponent(gid)}?${suX}`, { method: "PATCH", headers: H, body: JSON.stringify(ev) }) : null;
+      if (deCalendly && gid) { delete ev.description; delete ev.attendees; }   /* evento de Calendly: se mueve y se renombra, pero conserva sus enlaces e invitados */
+      let res = gid ? await fetch(`${base}/${encodeURIComponent(gid)}?${deCalendly ? "sendUpdates=none" : suX}`, { method: "PATCH", headers: H, body: JSON.stringify(ev) }) : null;
       if (!res || res.status === 404 || res.status === 410) res = await fetch(`${base}?${suX}`, { method: "POST", headers: H, body: JSON.stringify(ev) });
       const j = await res.json(); if (!res.ok) { (out.errores as string[]).push(`${r.id}: ${j.error?.message || res.status}`); return; }
       if (j.id !== gid) await admin.from("presenciales").update({ gcal_id: j.id }).in("id", g.map((x: any) => x.id));
