@@ -9021,15 +9021,17 @@ function desglosePres(srv) {
   return [[srv.producto || 'Programa', base], ...ex.map(x => [x.nombre || 'Ampliación', +x.sesiones])];
 }
 /* Tramos del bono (Jesús, 16 dic): programa + cada extensión/bono con sesiones, con las sesiones que le tocan a cada uno.
-   Por orden de fecha se van llenando; las que asignes a mano (avisos_alumno.tramo_pres = {id de la cita: clave}) van a su tramo primero. */
+   Por orden de fecha se van llenando. Las que asignes a mano (avisos_alumno.tramo_pres = {id de la cita: clave}) van a ese tramo SIN mover a ninguna otra
+   (Jesús, 16 dic): el resto se queda donde estaba, aunque un tramo acabe con más sesiones de las suyas y otro con huecos. */
 const claveTramo = x => 'e:' + (x.fecha || x.desde || '') + ':' + (x.nombre || '');
 function tramosPres(srv, D) {
   const ex = extensionesDe(srv).filter(x => +x.sesiones > 0), tot = +srv?.sesiones_incluidas || 0, base = tot - ex.reduce((t, x) => t + (+x.sesiones || 0), 0);
   if (!ex.length || base < 0) return null;
   const T = [{ k: 'base', nom: srv.producto || 'Programa', n: base, l: [] }, ...ex.map(x => ({ k: claveTramo(x), nom: x.nombre || 'Ampliación', n: +x.sesiones, desde: x.desde || x.fecha || '', l: [] }))], man = srv?.avisos_alumno?.tramo_pres || {}, fuera = [];
-  const ocup = [...D.hechas, ...D.prox], resto = [];
-  ocup.forEach(p => { const t = p.id != null && T.find(x => x.k === man[p.id]); if (t) t.l.push(p); else resto.push(p); });
-  resto.forEach(p => { const t = T.find(x => x.l.length < x.n); if (t) t.l.push(p); else fuera.push(p); });
+  const ocup = [...D.hechas, ...D.prox], cnt = T.map(() => 0), auto = new Map(); let ti = 0;
+  ocup.forEach(p => { while (ti < T.length && cnt[ti] >= T[ti].n) ti++; if (ti < T.length) { auto.set(p, ti); cnt[ti]++; } else auto.set(p, -1); });   /* reparto automático de TODAS, como si no hubiera cambios a mano */
+  ocup.forEach(p => { const t = p.id != null && T.find(x => x.k === man[p.id]); if (t) t.l.push(p); else { const i = auto.get(p); if (i >= 0) T[i].l.push(p); else fuera.push(p); } });
+  T.forEach((t, i) => { t.libres = Math.max(0, t.n - cnt[i]); });   /* huecos reales para las próximas: los que el reparto automático aún no ha llenado */
   T.forEach(t => t.l.sort((a, b) => a.previa && !b.previa ? -1 : b.previa && !a.previa ? 1 : ordPres(a, b)));
   return { T, fuera, man };
 }
@@ -9050,17 +9052,17 @@ function vPresenciales(srv, lista, coach) {
   const TR = tramosPres(srv, D), vTramosF = () => !TR ? '' : (() => {
     const rg = [...(D.regalos || [])], hoy = hoyISO(), deTramo = t => { const f0 = t.l.find(p => p.fecha)?.fecha, f1 = [...t.l].reverse().find(p => p.fecha)?.fecha; return rg.filter(p => (!f0 || p.fecha >= f0) && (!f1 || p.fecha <= f1 || t === TR.T[TR.T.length - 1])); };
     let abierto = TR.T.findIndex(t => t.l.length < t.n || t.l.some(p => D.prox.includes(p))); if (abierto < 0) abierto = TR.T.length - 1;
-    const caja = (p, k, t) => { if (p.previa) return ''; const man = TR.man[p.id] === t.k ? ' manual' : ''; return `<button class="caja ${estP(p)}${man}" data-act="verPres" data-id="${p.id}" aria-label="${esc(t.nom)}: sesión ${k + 1}, ${esc(fLargaP(p))}${man ? ' (asignada a mano)' : ''}"><b>${k + 1}</b><span>${fNumP(p)}</span></button>`; };
+    const caja = (p, k, t) => { if (p.previa) return ''; const man = TR.man[p.id] === t.k ? ' manual' : ''; return `<button class="caja ${estP(p)}${man}${coach ? ' tr-drag' : ''}" data-act="verPres" data-id="${p.id}" data-tk="${esc(t.k)}" aria-label="${esc(t.nom)}: sesión ${k + 1}, ${esc(fLargaP(p))}${man ? ' (asignada a mano)' : ''}"><b>${k + 1}</b><span>${fNumP(p)}</span></button>`; };
     const usados = new Set();
     const html = TR.T.map((t, i) => { const nPv = t.l.filter(p => p.previa).length, hechasT = t.l.filter(p => D.hechas.includes(p)).length, rgT = deTramo(t).filter(p => !usados.has(p)); rgT.forEach(p => usados.add(p));
-      const ok = hechasT >= t.n, est = ok ? `<span class="tr-ok">${hechasT} de ${t.n} ✓</span>` : `<span class="tr-now">${hechasT} de ${t.n}</span>`;
-      const libres = Math.max(0, t.n - t.l.length), sub = [t.desde ? 'desde el ' + fCorta(t.desde) : '', `${t.n} sesiones`].filter(Boolean).join(' · ');
+      const ok = hechasT >= t.n, mas = t.l.length - t.n, est = (ok ? `<span class="tr-ok">${hechasT} de ${t.n} ✓</span>` : `<span class="tr-now">${hechasT} de ${t.n}</span>`) + (mas > 0 ? ` <span class="tr-mas">+${mas} de más</span>` : '');
+      const libres = t.libres, sub = [t.desde ? 'desde el ' + fCorta(t.desde) : '', `${t.n} sesiones`].filter(Boolean).join(' · ');
       const cajasT = (nPv ? `<span class="caja dada previa" title="Sesiones hechas antes de la app"><b>${nPv > 1 ? '1–' + nPv : '1'}</b><span>antes</span></span>` : '') + t.l.map((p, k) => caja(p, k, t)).join('') + rgT.map(cajaRg).join('')
         + [...Array(libres)].map((_, j) => `<button class="caja libre" data-act="${coach ? 'nuevaPres' : 'reservarPres'}" aria-label="${esc(t.nom)}: sesión ${t.l.length + j + 1}"><b>${t.l.length + j + 1}</b><span>${coach ? '＋' : 'Reservar'}</span></button>`).join('');
-      return `<details class="tramo${i === abierto ? ' actual' : ''}"${i === abierto ? ' open' : ''}><summary><span class="grow"><b>${esc(t.nom)}</b><small>${esc(sub)}</small></span>${est}</summary><div class="cajas">${i === 0 ? cajaVal(D.val.ini, 'Valoración inicial') : ''}${cajasT}${i === TR.T.length - 1 ? cajaVal(D.val.fin, 'Valoración final') : ''}</div></details>`; }).join('');
+      return `<details class="tramo${i === abierto ? ' actual' : ''}" data-tk="${esc(t.k)}"${i === abierto ? ' open' : ''}><summary><span class="grow"><b>${esc(t.nom)}</b><small>${esc(sub)}</small></span>${est}</summary><div class="cajas">${i === 0 ? cajaVal(D.val.ini, 'Valoración inicial') : ''}${cajasT}${i === TR.T.length - 1 ? cajaVal(D.val.fin, 'Valoración final') : ''}</div></details>`; }).join('');
     const rgSueltos = rg.filter(p => !usados.has(p));
     const fueraH = TR.fuera.length || rgSueltos.length ? `<details class="tramo fuera-t" open><summary><span class="grow"><b>${TR.fuera.length ? 'Fuera del bono' : 'Otras sesiones'}</b><small>${TR.fuera.length ? 'reservas o sesiones de más' : 'no gastan del bono'}</small></span>${TR.fuera.length ? `<span class="tr-bad">${TR.fuera.length}</span>` : ''}</summary><div class="cajas">${TR.fuera.map((p, k) => `<button class="caja ${estP(p)} fuera" data-act="verPres" data-id="${p.id}"><b>+${k + 1}</b><span>${fNumP(p)}</span></button>`).join('')}${rgSueltos.map(cajaRg).join('')}</div></details>` : '';
-    return `<div class="stack" style="gap:8px">${html}${fueraH}${coach ? '<span class="small muted">Si una sesión está en el tramo equivocado, tócala y cambia «Pertenece a».</span>' : ''}</div>`; })();
+    return `<div class="stack" style="gap:8px">${html}${fueraH}${coach ? '<span class="small muted">Si una sesión está en el tramo equivocado, mantenla pulsada y arrástrala a su tramo (también vale soltarla sobre el título de un tramo plegado), o tócala y cambia «Pertenece a». No se mueve ninguna otra.</span>' : ''}</div>`; })();
   const nRg = (D.regalos || []).filter(p => p.no_gasta.tipo === 'regalo').length, pAp = (D.regalos || []).filter(p => p.no_gasta.tipo === 'pagada'), eurAp = pAp.reduce((t, p) => t + (+p.no_gasta.importe || 0), 0);
   const vRegalos = nRg || pAp.length ? `<span class="small muted">Además: ${[nRg ? `🎁 ${nRg} ${nRg === 1 ? 'sesión de regalo' : 'sesiones de regalo'}` : '', pAp.length ? `💶 ${pAp.length} pagada${pAp.length === 1 ? '' : 's'} aparte${coach && eurAp ? ` (${fmtNum(eurAp, 0)} €)` : ''}` : ''].filter(Boolean).join(' y ')}. No gastan del bono.</span>` : '';
   const cajaVal = (v, t) => { if (!v) return ''; const p = v.p, hecha = p && (p.estado !== 'programada' || (p.fecha && p.fecha < hoyISO()));
@@ -9284,6 +9286,26 @@ async function formPres(id) {
   $('#pr-del')?.addEventListener('click', async ev => { const x = ev.currentTarget; if (!x.dataset.ok) { x.dataset.ok = 1; x.textContent = 'Pulsa otra vez para eliminarla'; return; } const otros = p.grupo ? (S.c.presenciales || []).filter(y => y.grupo === p.grupo && y.id !== p.id) : [];
     const { error } = await sb.from('presenciales').delete().eq('id', p.id); if (error) return fallo(error); gcalSync(otros.map(y => y.id), otros.length ? [] : [p.gcal_id]); cerrarSheet(); toast('Eliminada'); await cargarPresCoach(); await cargarPres(); });
 }
+/* Arrastrar una sesión de un tramo del bono a otro (Jesús, 16 dic): mantener ~0,35 s (o arrastrar con ratón) y soltar sobre otro tramo, abierto o plegado */
+async function asignarTramo(id, k) { const aid = S.ficha?.id; if (!aid) return;
+  await Seg.guardarAv(aid, av => { const m = { ...(av.tramo_pres || {}) }; if (k) m[id] = k; else delete m[id]; if (Object.keys(m).length) av.tramo_pres = m; else delete av.tramo_pres; }); render(); }
+(() => { let t = null, el = null, gh = null, x0 = 0, y0 = 0, on = false;
+  const limpiar = () => { clearTimeout(t); t = null; gh?.remove(); gh = null; document.querySelectorAll('.tramo.tr-sobre').forEach(c => c.classList.remove('tr-sobre')); el?.classList.remove('cal-cogido'); el = null; on = false; };
+  const trEn = (x, y) => document.elementsFromPoint(x, y).map(n => n.closest?.('details.tramo[data-tk]')).find(Boolean) || null;
+  const empezar = () => { on = true; navigator.vibrate?.(15); el.classList.add('cal-cogido'); gh = el.cloneNode(true); gh.className = 'caja tr-ghost ' + [...el.classList].filter(c => ['dada', 'tarde', 'programada'].includes(c)).join(' '); document.body.appendChild(gh); mover(x0, y0); };
+  const mover = (x, y) => { if (!gh) return; gh.style.left = (x - 30) + 'px'; gh.style.top = (y - 30) + 'px'; document.querySelectorAll('.tramo.tr-sobre').forEach(c => c.classList.remove('tr-sobre')); const c = trEn(x, y); if (c && c.dataset.tk !== el?.dataset.tk) c.classList.add('tr-sobre'); };
+  const soltar = (x, y) => { if (!on) return limpiar(); S._trArr = Date.now(); const c = trEn(x, y), id = el?.dataset.id, de = el?.dataset.tk; limpiar();
+    if (c && id && c.dataset.tk !== de) { const nom = c.querySelector('summary b')?.textContent || 'ese tramo'; asignarTramo(id, c.dataset.tk).then(() => toast(`Sesión pasada a «${nom}» · no se ha movido ninguna otra`)); } };
+  document.addEventListener('pointerdown', ev => { const d = ev.target.closest?.('.caja.tr-drag'); if (!d || S.modo !== 'coach' || ev.button > 0) return; limpiar(); el = d; x0 = ev.clientX; y0 = ev.clientY;
+    t = setTimeout(() => { t = null; if (el) empezar(); }, ev.pointerType === 'mouse' ? 200 : 350); });
+  document.addEventListener('pointermove', ev => { if (!el) return; if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { if (ev.pointerType === 'mouse' && t) { clearTimeout(t); t = null; empezar(); } else limpiar(); } return; } ev.preventDefault(); mover(ev.clientX, ev.clientY); }, { passive: false });
+  document.addEventListener('pointerup', ev => { if (el) soltar(ev.clientX, ev.clientY); });
+  document.addEventListener('pointercancel', () => { if (!on) limpiar(); });
+  document.addEventListener('touchmove', ev => { if (!on) return; ev.preventDefault(); const p = ev.touches[0]; if (p) mover(p.clientX, p.clientY); }, { passive: false });
+  document.addEventListener('touchend', ev => { if (!on) return; const p = ev.changedTouches[0]; if (p) soltar(p.clientX, p.clientY); }, { passive: true });
+  document.addEventListener('click', ev => { if (ev.target.closest?.('.caja.tr-drag') && Date.now() - (S._trArr || 0) < 600) { ev.stopPropagation(); ev.preventDefault(); } }, true);   /* tras soltar, no abre la sesión */
+  document.addEventListener('contextmenu', ev => { if (ev.target.closest?.('.caja.tr-drag')) ev.preventDefault(); });
+})();
 /* Citas mezcladas entre dos alumnos (p. ej. dos «Javier» al pasar del Calendar): eliges cuáles y a quién van. No borra nada: solo cambia el alumno de esas citas.
    Se puede deshacer desde la ficha del otro alumno con esta misma herramienta. */
 function formMoverPres() {
@@ -11288,7 +11310,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v664';
+const APP_VER = 'v665';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11608,9 +11630,7 @@ document.addEventListener('click', async e => {
     case 'historicoPres': historicoPres(); break;
     case 'verPres': verPres(+b.dataset.id); break;
     case 'presMover': if (S.ficha) formMoverPres(); break;
-    case 'presTramo': { const aid = S.ficha?.id, id = b.dataset.id, k = b.dataset.k; if (!aid) break;
-      await Seg.guardarAv(aid, av => { const m = { ...(av.tramo_pres || {}) }; if (k) m[id] = k; else delete m[id]; if (Object.keys(m).length) av.tramo_pres = m; else delete av.tramo_pres; });
-      cerrarSheet(); toast(k ? 'Sesión movida de tramo' : 'Vuelve a su tramo automático'); render(); break; }
+    case 'presTramo': { const id = b.dataset.id, k = b.dataset.k; cerrarSheet(); await asignarTramo(id, k); toast(k ? 'Sesión movida de tramo · no se ha movido ninguna otra' : 'Vuelve a su tramo automático'); break; }
     case 'presNoGasta': { const p = (S.ficha?.pres || []).find(x => x.id === +b.dataset.id); if (p) await guardarNoGasta(p, b.dataset.v); break; }
     case 'presEst': { const { error } = await sb.from('presenciales').update({ estado: b.dataset.v }).eq('id', +b.dataset.id); if (error) return fallo(error); cerrarSheet(); toast({ dada: 'Marcada como hecha', tarde: 'No vino sin avisar: cuenta como usada', cancelada: 'Avisó a tiempo: no cuenta' }[b.dataset.v] || 'Guardado'); await cargarPresCoach(); await cargarPres(); render(); break; }
     case 'presDesde': { const f = b.dataset.f || '', aid = S.ficha?.id; if (!aid) break;
