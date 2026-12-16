@@ -8972,7 +8972,8 @@ function datosPres(srv, lista) {
   /* Valoraciones (Jesús, 7 dic): solo NO gastan bono si en su servicio están marcadas como incluidas (de regalo).
      Si no están marcadas y se hacen, cuentan como una sesión más del bono. */
   const valIncl = p => /final/i.test(p?.tipo || '') ? !!srv?.valoracion_final : !!srv?.valoracion_inicial;
-  const noCuenta = p => esCitaPres(p) || (esValPres({ tipo: sinSuf(p?.tipo) }) && valIncl(p));
+  const noGasta = p => !!p?.no_gasta?.tipo;   /* 🎁 regalo o 💶 pagada aparte (Jesús, 16 dic): sesión hecha que no resta del bono */
+  const noCuenta = p => esCitaPres(p) || noGasta(p) || (esValPres({ tipo: sinSuf(p?.tipo) }) && valIncl(p));
   const cuenta = p => !noCuenta(p) && (p.estado === 'dada' || p.estado === 'tarde' || (p.estado === 'programada' && yaPasoPres(p)));
   /* Las sesiones anteriores al inicio del programa actual pertenecen a un proceso anterior: no gastan su bono */
   const ini = bonoDesde(srv), esAntes = p => !!(ini && !noCuenta(p) && p.fecha && p.fecha < ini), todas = lista, antes = todas.filter(p => esAntes(p) && cuenta(p)).length;
@@ -8984,7 +8985,8 @@ function datosPres(srv, lista) {
   /* Valoraciones incluidas de regalo: van aparte (V0 / VF) y no cuentan como sesión */
   const vDe = re => { const l = todas.filter(p => esValPres(p) && re.test(p.tipo) && p.estado !== 'cancelada').sort(ordPres); return l.find(p => p.estado !== 'programada' || (p.fecha && p.fecha < hoyISO())) || l[0] || null; };
   const val = { ini: srv?.valoracion_inicial ? { p: vDe(/inicial/i) } : null, fin: srv?.valoracion_final ? { p: vDe(/final/i) } : null };
-  return { total, hechas, prox, val, antes, quedan: Math.max(0, total - hechas.length - prox.length) }; // quedan = sin usar ni reservar
+  const regalos = lista.filter(p => noGasta(p) && p.estado !== 'cancelada').sort(ordPres);
+  return { total, hechas, prox, val, antes, regalos, quedan: Math.max(0, total - hechas.length - prox.length) }; // quedan = sin usar ni reservar
 }
 /* De dónde salen sus entrenamientos contigo: el programa + cada ampliación o bono con sesiones */
 function desglosePres(srv) {
@@ -8998,10 +9000,15 @@ function vPresenciales(srv, lista, coach) {
   if (!srv?.modulo_presencial && !srv?.sesiones_incluidas && !lista.length) return '';
   const D = datosPres(srv, lista), ocup = [...D.hechas, ...D.prox], n = Math.max(D.total, ocup.length);
   const npv = D.hechas.filter(p => p.previa).length;
-  const cajas = (npv ? `<span class="caja dada previa" title="Sesiones hechas antes de la app" aria-label="${npv} sesiones antes de la app"><b>${npv > 1 ? '1–' + npv : '1'}</b><span>antes</span></span>` : '') + [...Array(n)].map((_, k) => { const p = ocup[k];
+  const cajaRg = p => `<button class="caja regalo" data-act="verPres" data-id="${p.id}" aria-label="${p.no_gasta.tipo === 'pagada' ? 'Sesión pagada aparte' : 'Sesión de regalo'}, ${esc(fLargaP(p))}"><b>${p.no_gasta.tipo === 'pagada' ? '💶' : '🎁'}</b><span>${fNumP(p)}</span></button>`;
+  const rgQ = [...(D.regalos || [])], rgAntes = f => { let h = ''; while (rgQ.length && (rgQ[0].fecha || '') <= (f || '9999')) h += cajaRg(rgQ.shift()); return h; };
+  const cajas0 = (npv ? `<span class="caja dada previa" title="Sesiones hechas antes de la app" aria-label="${npv} sesiones antes de la app"><b>${npv > 1 ? '1–' + npv : '1'}</b><span>antes</span></span>` : '') + [...Array(n)].map((_, k) => { const p = ocup[k];
     if (p?.previa) return '';
-    if (p) return `<button class="caja ${estP(p)}${coach && D.total && k >= D.total ? ' fuera' : ''}" data-act="verPres" data-id="${p.id}" aria-label="Sesión ${k + 1}, ${esc(fLargaP(p))}${coach && D.total && k >= D.total ? ', fuera del bono' : ''}"><b>${k + 1}</b><span>${fNumP(p)}</span></button>`;
-    return `<button class="caja libre" data-act="${coach ? 'nuevaPres' : 'reservarPres'}" aria-label="Sesión ${k + 1}: ${coach ? 'programar' : 'reservar'}"><b>${k + 1}</b><span>${coach ? '＋' : 'Reservar'}</span></button>`; }).join('');
+    if (p) return rgAntes(p.fecha) + `<button class="caja ${estP(p)}${coach && D.total && k >= D.total ? ' fuera' : ''}" data-act="verPres" data-id="${p.id}" aria-label="Sesión ${k + 1}, ${esc(fLargaP(p))}${coach && D.total && k >= D.total ? ', fuera del bono' : ''}"><b>${k + 1}</b><span>${fNumP(p)}</span></button>`;
+    return rgAntes('') + `<button class="caja libre" data-act="${coach ? 'nuevaPres' : 'reservarPres'}" aria-label="Sesión ${k + 1}: ${coach ? 'programar' : 'reservar'}"><b>${k + 1}</b><span>${coach ? '＋' : 'Reservar'}</span></button>`; }).join('');
+  const cajas = cajas0 + rgAntes('');
+  const nRg = (D.regalos || []).filter(p => p.no_gasta.tipo === 'regalo').length, pAp = (D.regalos || []).filter(p => p.no_gasta.tipo === 'pagada'), eurAp = pAp.reduce((t, p) => t + (+p.no_gasta.importe || 0), 0);
+  const vRegalos = nRg || pAp.length ? `<span class="small muted">Además: ${[nRg ? `🎁 ${nRg} ${nRg === 1 ? 'sesión de regalo' : 'sesiones de regalo'}` : '', pAp.length ? `💶 ${pAp.length} pagada${pAp.length === 1 ? '' : 's'} aparte${coach && eurAp ? ` (${fmtNum(eurAp, 0)} €)` : ''}` : ''].filter(Boolean).join(' y ')}. No gastan del bono.</span>` : '';
   const cajaVal = (v, t) => { if (!v) return ''; const p = v.p, hecha = p && (p.estado !== 'programada' || (p.fecha && p.fecha < hoyISO()));
     return p ? `<button class="caja val ${hecha ? 'dada' : 'programada'}" data-act="${coach ? 'editarPres' : 'verPres'}" data-id="${p.id}" aria-label="${t}"><b>${t === 'Valoración inicial' ? 'V0' : 'VF'}</b><span>${hecha ? '✓ ' : ''}${fNumP(p)}</span></button>`
       : `<button class="caja val libre" data-act="${coach ? 'nuevaPresVal' : 'reservarPres'}" data-t="${t}" aria-label="${t}: ${coach ? 'programar' : 'reservar'}"><b>${t === 'Valoración inicial' ? 'V0' : 'VF'}</b><span>${coach ? '＋' : 'Reservar'}</span></button>`; };
@@ -9024,7 +9031,7 @@ function vPresenciales(srv, lista, coach) {
     ${(() => { const fb = coach ? fueraDeBono(D) : null; if (!fb) return ''; const aid = S.ficha?.id;
       return `<div class="bono-fuera"><b>Bono agotado · ${D.hechas.length >= D.total ? D.total : D.hechas.length} de ${D.total}.</b> ${fb.n === 1 ? 'Tiene 1 reserva' : `Tiene ${fb.n} reservas`} fuera del bono (${fb.lista.map(p => fCorta(p.fecha)).join(', ')}).
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${aid && waNum(aid) ? `<a class="btn sm" style="background:#E24B4A;color:#fff" href="${waRenovar(aid, D, fb)}" target="_blank" rel="noopener">Proponer renovación por WhatsApp</a>` : ''}<button class="btn sm ghost" data-act="editarServicio">Cambiar sesiones del bono</button></div></div>`; })()}
-    ${vDes}${vals}${vFuera}${D.antes ? `<span class="small muted">Antes del ${esc(fCorta(lim || bonoDesde(srv)))} hizo <b>${D.antes}</b> ${D.antes === 1 ? 'sesión' : 'sesiones'} contigo que no gastan este bono (se consideran de un proceso anterior).</span>` : ''}${n || D.val.ini || D.val.fin ? `<div class="cajas">${cajaVal(D.val.ini, 'Valoración inicial')}${cajas}${cajaVal(D.val.fin, 'Valoración final')}</div><div class="row small muted" style="gap:12px;flex-wrap:wrap"><span><i class="lp hecha"></i> Hecha</span><span><i class="lp tarde"></i> Aviso &lt; 24 h (cuenta)</span>${coach && fueraDeBono(D) ? '<span><i class="lp fuera"></i> Fuera del bono</span>' : ''}<span><i class="lp prog"></i> Reservada</span><span><i class="lp libre"></i> Por usar</span></div>` : ''}
+    ${vDes}${vals}${vFuera}${vRegalos}${D.antes ? `<span class="small muted">Antes del ${esc(fCorta(lim || bonoDesde(srv)))} hizo <b>${D.antes}</b> ${D.antes === 1 ? 'sesión' : 'sesiones'} contigo que no gastan este bono (se consideran de un proceso anterior).</span>` : ''}${n || D.val.ini || D.val.fin ? `<div class="cajas">${cajaVal(D.val.ini, 'Valoración inicial')}${cajas}${cajaVal(D.val.fin, 'Valoración final')}</div><div class="row small muted" style="gap:12px;flex-wrap:wrap"><span><i class="lp hecha"></i> Hecha</span><span><i class="lp tarde"></i> Aviso &lt; 24 h (cuenta)</span>${coach && fueraDeBono(D) ? '<span><i class="lp fuera"></i> Fuera del bono</span>' : ''}<span><i class="lp prog"></i> Reservada</span><span><i class="lp libre"></i> Por usar</span></div>` : ''}
     ${coach ? `<details class="pres-hist"><summary class="small" style="cursor:pointer;font-weight:700">Próximos e histórico (${D.prox.length + D.hechas.filter(p => !p.previa).length})</summary><div class="stack" style="gap:10px;margin-top:10px">` : ''}
     <div class="stack" style="gap:6px"><span class="eyebrow">Próximos entrenamientos</span>${D.prox.map(p => `<div class="line" data-act="${coach ? 'editarPres' : 'verPres'}" data-id="${p.id}" style="cursor:pointer"><div class="ico">${svg('cal')}</div><div class="grow"><b class="small">${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</b>${p.tipo ? `<div class="small"><b>${esc(p.tipo)}</b></div>` : ''}${p.nota ? `<div class="small muted clamp2">${esc(p.nota)}</div>` : ''}</div><span class="small" style="color:var(--blue-text)">${coach ? 'Editar' : 'Ver / cancelar'} ›</span></div>`).join('') || '<div class="small muted">No hay ninguno programado.</div>'}</div>
     ${D.hechas.length ? `<div class="stack" style="gap:6px"><span class="eyebrow">Ya canjeados</span>${D.hechas.filter(p => !p.previa).slice().reverse().map(p => `<div class="line" data-act="verPres" data-id="${p.id}" style="cursor:pointer"><span class="caja mini ${estP(p)}"><b>${ocup.indexOf(p) + 1}</b></span><div class="grow"><b class="small">${esc(fLargaP(p))}</b><div class="small muted">${esc(qEntreno(p, coach) || (p.estado === 'tarde' ? 'Aviso con menos de 24 h' : (p.nota || '').split('\n')[0].slice(0, 90) || 'Sesión presencial'))}</div></div><span class="small muted">›</span></div>`).join('')}</div>` : ''}
@@ -9039,16 +9046,44 @@ function qEntreno(p, coach) {
   const dia = ses.dias || (S.d?.programa?.dias || []).find(d => d.id === ses.dia_id);
   return dia ? [dia.nombre, dia.foco].filter(Boolean).join(' · ') : 'Entrenamiento registrado';
 }
+/* Regalo o pagada aparte: la sesión queda hecha y calendarizada, pero no resta del bono. La pagada aparte apunta el cobro en Pagos (caja en Economía) */
+async function guardarNoGasta(p, v) {
+  const g = async val => { const { error } = await sb.from('presenciales').update({ no_gasta: val }).eq('id', p.id); if (error) { if (/no_gasta/.test(error.message || '')) toast('Falta ejecutar el Bloque 126 en Supabase'); else fallo(error); return false; } return true; };
+  const fin = async t => { cerrarSheet(); toast(t); await cargarPresCoach(); await cargarPres(); render(); };
+  const prev = p.no_gasta, avisoCobro = prev?.tipo === 'pagada' && prev.pago_id ? ` · el cobro de ${fmtNum(+prev.importe || 0, 0)} € sigue en Pagos: bórralo allí si no lo cobraste` : '';
+  if (!v) { if (await g(null)) fin('Vuelve a contar en su bono' + avisoCobro); return; }
+  const motivos = ['Llegué tarde', 'Cumpleaños', 'Cortesía'];
+  abrirSheet(`<form class="stack" id="f-ng"><h2>${v === 'regalo' ? '🎁 Sesión de regalo' : '💶 Pagada aparte'}</h2><p class="small muted">${esc(fLargaP(p))} · cuenta como sesión hecha, pero no le resta del bono.</p>
+    ${v === 'regalo' ? `<span class="small muted">Motivo (solo lo ves tú)</span><div class="row" style="gap:6px;flex-wrap:wrap" id="ng-m">${motivos.map((m, i) => `<button type="button" class="pill ${(prev?.motivo || motivos[0]) === m ? 'blue' : ''}" data-m="${m}">${m}</button>`).join('')}</div><label class="f">Otro motivo<input type="text" id="ng-o" value="${esc(prev?.motivo && !motivos.includes(prev.motivo) ? prev.motivo : '')}" placeholder="Opcional"></label>`
+      : `<label class="f">Importe (€)<input type="text" inputmode="decimal" id="ng-i" value="${prev?.importe ? esc(prev.importe) : ''}" required></label><span class="small muted">¿Cómo te pagó?</span><div class="row" style="gap:6px;flex-wrap:wrap" id="ng-f">${['Efectivo', 'Bizum', 'Transferencia', 'Tarjeta'].map(x => `<button type="button" class="pill ${(prev?.forma || 'Efectivo') === x ? 'gold' : ''}" data-f="${x}">${x}</button>`).join('')}</div><p class="small muted">Se apunta como cobro en sus Pagos con la fecha de la sesión (entra en tu caja de Economía).</p>`}
+    <button class="btn full" type="submit">Guardar</button></form>`);
+  let mot = prev?.motivo && motivos.includes(prev.motivo) ? prev.motivo : motivos[0], forma = prev?.forma || 'Efectivo';
+  $('#ng-m')?.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; mot = b.dataset.m; $('#ng-m').querySelectorAll('[data-m]').forEach(x => x.classList.toggle('blue', x === b)); });
+  $('#ng-f')?.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; forma = b.dataset.f; $('#ng-f').querySelectorAll('[data-f]').forEach(x => x.classList.toggle('gold', x === b)); });
+  $('#f-ng').addEventListener('submit', async e => { e.preventDefault();
+    if (v === 'regalo') { if (await g({ tipo: 'regalo', motivo: $('#ng-o').value.trim() || mot })) fin('🎁 Sesión de regalo: no gasta del bono' + avisoCobro); return; }
+    const imp = numero($('#ng-i').value); if (!imp || imp <= 0) return toast('Escribe el importe');
+    let pago_id = prev?.tipo === 'pagada' ? prev.pago_id || null : null, f = p.fecha || hoyISO();
+    if (pago_id) { const r = await sb.from('pagos').update({ importe: imp, forma_pago: forma }).eq('id', pago_id); if (r.error) return fallo(r.error); }
+    else { let r = await sb.from('pagos').insert({ alumno_id: pagadorDe(p.alumno_id), concepto: conceptoDe(p.alumno_id, `Sesión pagada aparte · ${fCorta(f)}`), importe: imp, vence: f, pagado_at: f + 'T12:00:00', forma_pago: forma }).select().single();
+      if (r.error && /forma_pago/.test(r.error.message || '')) r = await sb.from('pagos').insert({ alumno_id: pagadorDe(p.alumno_id), concepto: conceptoDe(p.alumno_id, `Sesión pagada aparte · ${fCorta(f)}`), importe: imp, vence: f, pagado_at: f + 'T12:00:00' }).select().single();
+      if (r.error) return fallo(r.error); pago_id = r.data.id; if (S.c?.pagos) S.c.pagos.push(r.data); }
+    if (await g({ tipo: 'pagada', importe: imp, forma, pago_id })) fin(`💶 Pagada aparte: ${fmtNum(imp, 0)} € apuntados en Pagos · no gasta del bono`);
+  });
+}
 function verPres(id) {
   const coach = S.modo === 'coach' && S.ficha && !S.obj, lista = coach ? S.ficha.pres : S.d.presenciales, p = (lista || []).find(x => x.id === id); if (!p) return;
   const ses = coach ? S.ficha.ses.find(s => s.id === p.sesion_id) : S.d.sesiones.find(s => s.id === p.sesion_id);
   const dia = ses && (ses.dias || (S.d?.programa?.dias || []).find(d => d.id === ses.dia_id));
-  const D = datosPres(coach ? S.ficha.srv : S.d.servicio, lista), num = D.hechas.indexOf(p) + 1;
-  abrirSheet(`<div class="stack"><span class="eyebrow">Sesión presencial ${num || ''}</span><h2>${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</h2>
+  const D = datosPres(coach ? S.ficha.srv : S.d.servicio, lista), num = D.hechas.indexOf(p) + 1, ng = p.no_gasta?.tipo || '';
+  const vNg = ng ? `<span class="pill gold" style="align-self:flex-start">${ng === 'pagada' ? `💶 Pagada aparte${coach && p.no_gasta.importe ? ` · ${fmtNum(+p.no_gasta.importe, 0)} € · ${esc(p.no_gasta.forma || '')}` : ''}` : `🎁 Sesión de regalo${coach && p.no_gasta.motivo ? ` · ${esc(p.no_gasta.motivo)}` : ''}`} · no gasta del bono</span>` : '';
+  const bNg = coach && p.estado !== 'cancelada' && !esCitaPres(p) ? `<div class="card stack" style="gap:6px"><b class="small">¿Gasta de su bono?</b><div class="row" style="gap:6px;flex-wrap:wrap">${[['', 'Sí, cuenta'], ['regalo', '🎁 Regalo'], ['pagada', '💶 Pagada aparte']].map(([v, t]) => `<button class="btn sm ${ng === v ? '' : 'ghost'}" data-act="presNoGasta" data-id="${p.id}" data-v="${v}">${t}</button>`).join('')}</div></div>` : '';
+  abrirSheet(`<div class="stack"><span class="eyebrow">Sesión presencial ${num || ''}</span><h2>${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</h2>${vNg}
     <span class="pill ${p.estado === 'tarde' ? 'bad' : p.estado === 'dada' ? 'ok' : ''}" style="align-self:flex-start">${esc(PRES_EST[p.estado] || p.estado)}</span>
     ${dia ? `<div class="card stack"><span class="eyebrow">Qué entrenamos</span><b>${esc(nomDia(dia))} · ${esc(dia.foco || '')}</b>${ses.registros_series ? `<div class="small muted">${nSeriesReg(ses.registros_series)} series registradas</div>` : ''}${ses.duracion_min ? `<div class="small muted">${ses.duracion_min} minutos</div>` : ''}</div>` : `<p class="small muted">${p.estado === 'tarde' ? 'No se entrenó: se avisó con menos de 24 horas.' : 'Sin entrenamiento registrado en la app.'}</p>`}
     ${vLugar(p)}${p.nota ? `<div class="small" style="white-space:pre-line"><span class="muted">Mensaje:</span> ${esc(p.nota)}</div>` : ''}
     ${coach && p.estado === 'programada' && p.fecha && p.fecha <= hoyISO() ? `<div class="card stack" style="gap:6px"><b class="small">¿Qué pasó con esta sesión?</b><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="presEst" data-id="${p.id}" data-v="dada">✓ Vino</button><button class="btn sm ghost" data-act="presEst" data-id="${p.id}" data-v="tarde" style="color:var(--bad)">✗ No vino sin avisar · cuenta</button><button class="btn sm ghost" data-act="presEst" data-id="${p.id}" data-v="cancelada">Avisó a tiempo · no cuenta</button></div></div>` : ''}
+    ${bNg}
     ${coach ? `<div class="row" style="gap:8px">${p.sesion_id ? `<button class="btn sm" data-act="presVerSesion" data-id="${p.sesion_id}">Ver entrenamiento</button>` : ''}<button class="btn sm ghost" data-act="editarPres" data-id="${p.id}">✎ Editar</button></div>` : ''}
     ${!coach && p.estado === 'programada' && p.fecha >= hoyISO() ? `<button class="btn ghost full" data-act="cancelarPres" data-id="${p.id}" style="color:var(--bad)">Cancelar esta sesión</button>` : ''}
     <button class="btn ghost full" data-act="cerrarSheet">Cerrar</button></div>`);
@@ -11167,7 +11202,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v659';
+const APP_VER = 'v660';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11486,6 +11521,7 @@ document.addEventListener('click', async e => {
     case 'entrenarCita': await entrenarAhora(b.dataset.id, { fecha: hoyISO(), presencial: true, presProg: +b.dataset.p || b.dataset.p }); break;
     case 'historicoPres': historicoPres(); break;
     case 'verPres': verPres(+b.dataset.id); break;
+    case 'presNoGasta': { const p = (S.ficha?.pres || []).find(x => x.id === +b.dataset.id); if (p) await guardarNoGasta(p, b.dataset.v); break; }
     case 'presEst': { const { error } = await sb.from('presenciales').update({ estado: b.dataset.v }).eq('id', +b.dataset.id); if (error) return fallo(error); cerrarSheet(); toast({ dada: 'Marcada como hecha', tarde: 'No vino sin avisar: cuenta como usada', cancelada: 'Avisó a tiempo: no cuenta' }[b.dataset.v] || 'Guardado'); await cargarPresCoach(); await cargarPres(); render(); break; }
     case 'presDesde': { const f = b.dataset.f || '', aid = S.ficha?.id; if (!aid) break;
       if (f && !(await confirmarApp(`Su bono contará también las sesiones desde el ${fCorta(f)}. Le cambia las sesiones que le quedan (también lo ve ${((S.c?.perfiles || []).find(x => x.id === aid)?.nombre || 'el alumno').split(' ')[0]}). Se puede deshacer.`, 'Contarlas'))) break;
