@@ -13,6 +13,7 @@ const Compromisos = (() => {
     acc: { n: 'Próximas acciones', uno: 'Próxima acción', ico: '➡️', min: 10, hacer: 'La acción que te apuntaste' },
     tarea: { n: 'Tareas con alumnos', uno: 'Tarea', ico: '📝', min: 15, hacer: 'Tarea que te apuntaste para este alumno' },
     pausa: { n: 'Regresos de pausa', uno: 'Regreso de pausa', ico: '⏸', min: 5, hacer: 'Pasarlo a Regreso o Activo' },
+    bono: { n: 'Bonos por renovar', uno: 'Bono por renovar', ico: '💳', min: 5, hacer: 'Proponerle la renovación (o cancelar esas reservas)' },
     fin: { n: 'Fin de proceso', uno: 'Fin de proceso', ico: '🏁', min: 10, hacer: 'Hablar de extensión o cierre' },
     blq: { n: 'Bloques por preparar', uno: 'Siguiente bloque', ico: '🧱', min: 30, hacer: 'Preparar el siguiente bloque de entrenamiento' },
     gasto: { n: 'Pagos a realizar', uno: 'Pago a realizar', ico: '🧾', min: 5, hacer: 'Pagarlo y marcarlo como pagado' },
@@ -21,7 +22,7 @@ const Compromisos = (() => {
     chat: { n: 'Mensajes sin responder', uno: 'Mensaje sin responder', ico: '💬', min: 5, hacer: 'Responderle por chat' },
     ajuste: { n: 'Conversaciones de ajuste', uno: 'Conversación de ajuste', ico: '🤝', min: 15, hacer: 'Proponerle una conversación corta para ajustar el seguimiento' },
   };
-  const ORDEN = ['ayuda', 'chat', 'ajuste', 'rev', 'dev', 'blq', 'acc', 'tarea', 'pausa', 'fin', 'cobro', 'gasto'];
+  const ORDEN = ['ayuda', 'chat', 'ajuste', 'rev', 'dev', 'blq', 'acc', 'tarea', 'pausa', 'bono', 'fin', 'cobro', 'gasto'];
   const VIVOS = ['pendiente', 'programada', 'en_curso', 'esperando'];
   const EST = { pendiente: ['', 'Pendiente'], hoy: ['blue', 'Para hoy'], programado: ['', 'Programado'], en_curso: ['blue', 'En curso'], esperando: ['gold', 'Esperando respuesta'], resuelto: ['ok', 'Resuelto'] };
   const tipoDe = id => String(id || '').split(':')[0];
@@ -38,6 +39,8 @@ const Compromisos = (() => {
     try { if (typeof Seg !== 'undefined') Seg.asuntos(a).forEach(x => out.push(x)); } catch (e) { console.warn('Seg', e); }   /* piloto: ayuda (al momento), chat sin responder, dos revisiones sin enviar */
     // Cuotas vencidas (siempre: tenga o no seguimiento)
     (c.pagos || []).filter(p => p.alumno_id === aid && !p.pagado_at && p.vence < hoy).forEach(p => add('cobro', p.id, { t: 'pago', vence: p.vence, titulo: `${eur0(p.importe)} · ${p.concepto || 'cuota'}`, m: `Pago vencido: ${p.importe} €`, pago: p.id }));
+    // Bono agotado con reservas de más (Jesús, 16 dic): vence el día de la primera reserva fuera del bono; se cierra al renovar (cambian las sesiones) o al cancelar esas reservas
+    { const bn = typeof bonoDe === 'function' ? bonoDe(aid, srv) : null, fb = bn && fueraDeBono(bn); if (fb) add('bono', bn.total, { t: 'bono', vence: fb.primera || hoy, titulo: `Renovar su bono · ${Math.min(bn.hechas.length, bn.total)} de ${bn.total} · ${fb.n === 1 ? '1 reserva' : fb.n + ' reservas'} fuera del bono`, m: `Bono agotado: ${fb.n === 1 ? '1 reserva' : fb.n + ' reservas'} fuera del bono`, ev: `primera reserva de más: ${fCorta(fb.primera)}` }); }
     // Siguiente bloque de entrenamiento: aviso 7 días antes de que termine el último y no hay otro detrás.
     // Se queda hasta que lo creas; mientras tanto el alumno sigue entrenando el último bloque semana a semana (no se queda sin entreno).
     if (!semanaFija(srv) && !pausa) {
