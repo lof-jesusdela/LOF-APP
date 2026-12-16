@@ -9033,7 +9033,8 @@ const claveTramo = x => 'e:' + (x.fecha || x.desde || '') + ':' + (x.nombre || '
 function tramosPres(srv, D) {
   const ex = extensionesDe(srv).filter(x => +x.sesiones > 0), tot = +srv?.sesiones_incluidas || 0, base = tot - ex.reduce((t, x) => t + (+x.sesiones || 0), 0);
   if (!ex.length || base < 0) return null;
-  const T = [{ k: 'base', nom: srv.producto || 'Programa', n: base, l: [] }, ...ex.map(x => ({ k: claveTramo(x), nom: x.nombre || 'Ampliación', n: +x.sesiones, desde: x.desde || x.fecha || '', l: [] }))], man = srv?.avisos_alumno?.tramo_pres || {}, fuera = [];
+  const semEx = ex.reduce((t, x) => t + (+x.semanas || 0), 0), semBase = Math.max(0, (+srv.duracion_semanas || 0) - extensionesDe(srv).reduce((t, x) => t + (+x.semanas || 0), 0));
+  const T = [{ k: 'base', nom: srv.producto || 'Programa', n: base, l: [], ini: srv.inicio || '', sem: semBase }, ...ex.map(x => ({ k: claveTramo(x), nom: x.nombre || 'Ampliación', n: +x.sesiones, desde: x.desde || x.fecha || '', ini: x.desde || x.fecha || '', sem: +x.semanas || 0, l: [] }))], man = srv?.avisos_alumno?.tramo_pres || {}, fuera = [];
   const ocup = [...D.hechas, ...D.prox], cnt = T.map(() => 0), auto = new Map(); let ti = 0;
   ocup.forEach(p => { while (ti < T.length && cnt[ti] >= T[ti].n) ti++; if (ti < T.length) { auto.set(p, ti); cnt[ti]++; } else auto.set(p, -1); });   /* reparto automático de TODAS, como si no hubiera cambios a mano */
   ocup.forEach(p => { const t = p.id != null && T.find(x => x.k === man[p.id]); if (t) t.l.push(p); else { const i = auto.get(p); if (i >= 0) T[i].l.push(p); else fuera.push(p); } });
@@ -9198,8 +9199,32 @@ async function confirmarCancelPres(id) {
 }
 /* Calendario de próximas sesiones presenciales (pestaña Entreno) */
 /* Histórico de entrenamientos con Jesús: nº de sesión del bono, fecha y hora, para que el alumno compruebe los que lleva */
+/* Histórico del alumno dividido por programa / ampliaciones / bonos (Jesús, 16 dic): el tramo en curso arriba y abierto, los demás plegados con sus fechas */
+function historicoTramos(srv, D) {
+  const TR = D.tramos, rg = [...(D.regalos || [])], usados = new Set();
+  const rango = t => t.ini ? (t.sem ? `${fCorta(t.ini)} – ${fCorta(sumaDias(t.ini, t.sem * 7 - 1))}` : `desde el ${fCorta(t.ini)}`) : '';
+  const linea = (n, p, txt) => { const hecha = n === 'V0' ? p.estado !== 'programada' || (p.fecha && p.fecha < hoyISO()) : cuentaPres(p); return `<div class="line"><span class="ht-n ${hecha ? '' : 'r'}">${n}</span><div class="grow"><b class="small">${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</b><div class="small muted">${esc(txt || 'Entrenamiento con Jesús')}</div></div><span class="pill ${hecha ? 'ok' : 'blue'}">${hecha ? '✓ Hecho' : 'Reservado'}</span></div>`; };
+  const lRg = p => `<div class="line"><span class="ht-n rg">🎁</span><div class="grow"><b class="small">${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</b><div class="small muted">${p.no_gasta?.tipo === 'pagada' ? 'Entrenamiento aparte · no gasta de tu bono' : 'Entrenamiento de regalo · no gasta de tu bono'}</div></div><span class="pill ok">✓</span></div>`;
+  let abierto = TR.T.findIndex(t => t.l.length < t.n || t.l.some(p => D.prox.includes(p))); if (abierto < 0) abierto = TR.T.length - 1;
+  const bloques = TR.T.map((t, i) => {
+    const f0 = t.l.find(p => p.fecha)?.fecha, f1 = [...t.l].reverse().find(p => p.fecha)?.fecha, ultimo = i === TR.T.length - 1;
+    const rgT = rg.filter(p => !usados.has(p) && (!f0 || p.fecha >= f0) && (!f1 || p.fecha <= f1 || ultimo)); rgT.forEach(p => usados.add(p));
+    const nPv = t.l.filter(p => p.previa).length, hechasT = t.l.filter(p => D.hechas.includes(p)).length, libres = Math.max(0, t.n - t.l.length);
+    const items = [...t.l.filter(p => !p.previa).map(p => ({ p, h: linea(t.l.indexOf(p) + 1, p) })), ...rgT.map(p => ({ p, h: lRg(p) }))].sort((a, b) => ordPres(a.p, b.p)).map(x => x.h).join('');
+    const v0 = i === 0 && D.val.ini?.p ? linea('V0', D.val.ini.p, 'Valoración inicial') : '';
+    const pv = nPv ? `<div class="line"><span class="ht-n">${nPv > 1 ? '1–' + nPv : '1'}</span><div class="grow"><b class="small">${nPv === 1 ? 'Entrenamiento 1' : `Entrenamientos 1–${nPv}`}</b><div class="small muted">Hechos antes de usar la app</div></div><span class="pill ok">✓</span></div>` : '';
+    const est = hechasT >= t.n ? `<span class="tr-ok">${hechasT} de ${t.n} ✓</span>` : `<span class="tr-now">${hechasT} de ${t.n}</span>`;
+    return `<details class="tramo${i === abierto ? ' actual' : ''}"${i === abierto ? ' open' : ''}><summary><span class="grow"><b>${esc(t.nom)}</b><small>${[rango(t), `${t.n} entrenamientos${i === 0 && D.val.ini ? ' + valoración inicial' : ''}`].filter(Boolean).join(' · ')}</small></span>${est}</summary>
+      <div class="stack" style="gap:0;padding-bottom:8px">${v0}${pv}${items}${libres ? `<div class="line"><span class="ht-n libre">${t.l.length + 1}</span><div class="grow small muted">${libres === 1 ? 'Te queda 1 por reservar' : `Te quedan ${libres} por reservar`}</div></div>` : ''}</div></details>`; });
+  const sueltos = rg.filter(p => !usados.has(p)), fuera = TR.fuera.filter(p => !p.previa);
+  const vFuera = fuera.length || sueltos.length ? `<details class="tramo fuera-t" open><summary><span class="grow"><b>${fuera.length ? 'Fuera de tu bono' : 'Otros entrenamientos'}</b><small>${fuera.length ? 'habla con Jesús para renovarlo' : 'no gastan de tu bono'}</small></span></summary><div class="stack" style="gap:0;padding-bottom:8px">${[...fuera.map(p => ({ p, h: linea('+', p) })), ...sueltos.map(p => ({ p, h: lRg(p) }))].sort((a, b) => ordPres(a.p, b.p)).map(x => x.h).join('')}</div></details>` : '';
+  const act = TR.T[abierto], qAct = act ? Math.max(0, act.n - act.l.length) : 0;
+  return `<p class="small" style="margin:0"><b>${D.hechas.length}</b> ${D.hechas.length === 1 ? 'hecho' : 'hechos'}${D.prox.length ? ` · ${D.prox.length} ${D.prox.length === 1 ? 'reservado' : 'reservados'}` : ''} · te ${D.quedan === 1 ? 'queda' : 'quedan'} <b>${D.quedan}</b>${qAct && qAct === D.quedan ? ` en «${esc(act.nom)}»` : ''}.</p>
+    <div class="stack" style="gap:8px">${vFuera}${bloques.reverse().join('')}</div><p class="small muted" style="margin:0">Toca un bloque para ver sus entrenamientos con fecha y hora.</p>`;
+}
 function historicoPres() {
   const srv = S.d.servicio, lista = S.d.presenciales || [], D = datosPres(srv, lista), orden = [...D.hechas, ...D.prox], previas = D.hechas.filter(p => p.previa).length;
+  if (D.tramos) return abrirSheet(`<div class="stack"><h2>Histórico de entrenamientos</h2>${historicoTramos(srv, D)}<button class="btn full" data-act="cerrarSheet">Cerrar</button></div>`);
   const filas = orden.map((p, i) => ({ p, k: i + 1 })).filter(x => !x.p.previa).reverse();
   abrirSheet(`<div class="stack"><h2>Histórico de entrenamientos</h2>
     ${D.total ? `<p class="small"><b>${D.hechas.length} de ${D.total}</b> entrenamientos hechos${D.prox.length ? ` · ${D.prox.length} ${D.prox.length === 1 ? 'reservado' : 'reservados'}` : ''} · te ${D.quedan === 1 ? 'queda' : 'quedan'} <b>${D.quedan}</b> ${D.quedan === 1 ? 'disponible' : 'disponibles'}.</p>` : ''}
@@ -11319,7 +11344,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v669';
+const APP_VER = 'v670';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
