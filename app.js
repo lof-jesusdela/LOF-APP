@@ -9057,7 +9057,7 @@ function vPresenciales(srv, lista, coach) {
     const html = TR.T.map((t, i) => { const nPv = t.l.filter(p => p.previa).length, hechasT = t.l.filter(p => D.hechas.includes(p)).length, rgT = deTramo(t).filter(p => !usados.has(p)); rgT.forEach(p => usados.add(p));
       const ok = hechasT >= t.n, mas = t.l.length - t.n, est = (ok ? `<span class="tr-ok">${hechasT} de ${t.n} ✓</span>` : `<span class="tr-now">${hechasT} de ${t.n}</span>`) + (mas > 0 ? ` <span class="tr-mas">+${mas} de más</span>` : '');
       const libres = t.libres, sub = [t.desde ? 'desde el ' + fCorta(t.desde) : '', `${t.n} sesiones`].filter(Boolean).join(' · ');
-      const cajasT = (nPv ? `<span class="caja dada previa" title="Sesiones hechas antes de la app"><b>${nPv > 1 ? '1–' + nPv : '1'}</b><span>antes</span></span>` : '') + t.l.map((p, k) => caja(p, k, t)).join('') + rgT.map(cajaRg).join('')
+      const cajasT = (nPv ? `<span class="caja dada previa" title="Sesiones hechas antes de la app"><b>${nPv > 1 ? '1–' + nPv : '1'}</b><span>antes</span></span>` : '') + [...t.l.map((p, k) => ({ p, h: caja(p, k, t) })), ...rgT.map(p => ({ p, h: cajaRg(p) }))].sort((x, y) => (x.p.previa ? -1 : 0) - (y.p.previa ? -1 : 0) || ordPres(x.p, y.p)).map(x => x.h).join('')   /* regalos en su sitio por fecha (Jesús, 16 dic) */
         + [...Array(libres)].map((_, j) => `<button class="caja libre" data-act="${coach ? 'nuevaPres' : 'reservarPres'}" aria-label="${esc(t.nom)}: sesión ${t.l.length + j + 1}"><b>${t.l.length + j + 1}</b><span>${coach ? '＋' : 'Reservar'}</span></button>`).join('');
       return `<details class="tramo${i === abierto ? ' actual' : ''}" data-tk="${esc(t.k)}"${i === abierto ? ' open' : ''}><summary><span class="grow"><b>${esc(t.nom)}</b><small>${esc(sub)}</small></span>${est}</summary><div class="cajas">${i === 0 ? cajaVal(D.val.ini, 'Valoración inicial') : ''}${cajasT}${i === TR.T.length - 1 ? cajaVal(D.val.fin, 'Valoración final') : ''}</div></details>`; }).join('');
     const rgSueltos = rg.filter(p => !usados.has(p));
@@ -11310,7 +11310,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v665';
+const APP_VER = 'v666';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
