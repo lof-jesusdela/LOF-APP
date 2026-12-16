@@ -8904,6 +8904,7 @@ function formExtension() {
       <label class="row small" style="gap:8px;align-items:flex-start"><input type="checkbox" id="ex-fin" ${conSeguimiento(srv) ? '' : 'checked'} style="width:20px;height:20px;flex:none;margin-top:1px"> <span>Termina su acompañamiento: pasa a <b>bono sin seguimiento</b> (sin revisiones ni avisos)</span></label></div>
     <div id="ex-sem-w" class="stack" style="gap:10px"><p class="small muted" style="margin:0">Su proceso actual tiene ${total} semanas y termina el ${esc(fLarga(sumaDias(desde, -1)))}. La extensión empieza justo después y se añade como nuevos bloques al final, así que conserva todo su historial.</p>
     <label class="f">Nombre<input type="text" id="ex-n" value="Extensión${n > 1 ? ' ' + n : ''}" required></label>
+    <label class="f">Empieza el<input type="date" id="ex-d" value="${desde}"><span class="small muted">Por defecto, justo al terminar su proceso (${esc(fCorta(desde))}). Cámbiala si empezó otro día.</span></label>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">Semanas<input type="number" step="any" id="ex-s" min="1" max="104" value="12" required></label><label class="f">Bloques de<input type="number" step="any" id="ex-b" min="1" max="52" value="${SEM_CICLO}"><span class="small muted">semanas cada uno</span></label></div>
     <label class="f">Entrenamientos personales extra <span class="muted">(regalo o comprados aparte, además de los de la frecuencia)</span><input type="number" step="any" id="ex-xtra" min="0" max="200" value="0"></label>
     <label class="f">Objetivo de la extensión (opcional)<textarea id="ex-o" rows="2"></textarea></label></div>
@@ -8925,8 +8926,8 @@ function formExtension() {
   const res = () => {
     pintaPagoX();
     if (ex.tipo === 'bono') { const n = Math.max(1, +$('#ex-ses').value || 1); $('#ex-res').innerHTML = `Su bono pasa de ${srv.sesiones_incluidas || 0} a <b>${(srv.sesiones_incluidas || 0) + n} sesiones</b>.${$('#ex-fin').checked ? ' Sin revisiones ni avisos de seguimiento.' : ''}`; return; }
-    const s2 = Math.max(1, +$('#ex-s').value || 1), ses = (ex.tipo === 'pt' && ex.op ? sesionesDe(ex.op, 3) + (ex.forma === 'unico' ? tarAmp()?.bonusUnico || 0 : 0) : 0) + Math.max(0, +$('#ex-xtra').value || 0);
-    $('#ex-res').innerHTML = `Desde el <b>${esc(fCorta(desde))}</b> hasta el <b>${esc(fCorta(sumaDias(desde, s2 * 7 - 1)))}</b> · proceso total ${total + s2} semanas.${ses ? ` Suma <b>${ses} entrenamientos personales</b> a su bono (${(srv.sesiones_incluidas || 0) + ses} en total).` : ''}${ex.tipo === 'incluida' ? '<br>Sin coste: no crea cuotas ni cuenta como renovación. Es tiempo de acompañamiento que le regalas (por ejemplo, para terminar sus entrenamientos).' : ''}`;
+    const d0 = $('#ex-d').value || desde, dW = Math.round((fecha(d0) - fecha(desde)) / 864e5 / 7), s2 = Math.max(1, +$('#ex-s').value || 1), ses = (ex.tipo === 'pt' && ex.op ? sesionesDe(ex.op, 3) + (ex.forma === 'unico' ? tarAmp()?.bonusUnico || 0 : 0) : 0) + Math.max(0, +$('#ex-xtra').value || 0);
+    $('#ex-res').innerHTML = `Desde el <b>${esc(fCorta(d0))}</b> hasta el <b>${esc(fCorta(sumaDias(d0, s2 * 7 - 1)))}</b> · proceso total ${total + s2 + Math.max(0, dW)} semanas.${dW > 0 ? ` <span class="muted">Empieza ${dW} ${dW === 1 ? 'semana' : 'semanas'} después de terminar su proceso: quedan entre medias, sin planificar.</span>` : dW < 0 ? ` <span class="muted">Empieza antes de que termine su proceso: se guarda esa fecha, pero sus bloques siguen tras el final del actual.</span>` : ''}${ses ? ` Suma <b>${ses} entrenamientos personales</b> a su bono (${(srv.sesiones_incluidas || 0) + ses} en total).` : ''}${ex.tipo === 'incluida' ? '<br>Sin coste: no crea cuotas ni cuenta como renovación. Es tiempo de acompañamiento que le regalas (por ejemplo, para terminar sus entrenamientos).' : ''}`;
   };
   const pinta = () => {
     document.querySelectorAll('#ex-tipo .pill').forEach(b => b.classList.toggle('blue', b.dataset.v === ex.tipo));
@@ -8945,6 +8946,7 @@ function formExtension() {
   $('#f-ext').addEventListener('submit', async e => {
     e.preventDefault(); const bt = e.target.querySelector('[type=submit]'); if (bt.disabled) return; bt.disabled = true;
     const nombre = $('#ex-n').value.trim() || 'Extensión', sem = Math.max(1, +$('#ex-s').value || 12), tb = Math.max(1, +$('#ex-b').value || SEM_CICLO), obj = $('#ex-o').value.trim();
+    const dX = $('#ex-d').value || desde, dXw = Math.max(0, Math.round((fecha(dX) - fecha(desde)) / 864e5 / 7));   /* fecha de inicio elegida (Jesús, 16 dic): si empieza más tarde, esas semanas quedan entre medias (sin planificar); si antes, se guarda la fecha y sus semanas siguen tras su proceso */
     const fallar = (err, m) => { bt.disabled = false; fallo(err, m); };
     if (ex.tipo === 'bono') {
       const nS = Math.max(1, +$('#ex-ses').value || 1), fin = $('#ex-fin').checked;
@@ -8959,8 +8961,8 @@ function formExtension() {
     const xtra = Math.max(0, +$('#ex-xtra').value || 0), sesPT = (ex.tipo === 'pt' && ex.op ? sesionesDe(ex.op, 3) + (ex.forma === 'unico' ? tX?.bonusUnico || 0 : 0) : 0) + xtra;
     if (cuotasX.length) { let { error: ep } = await sb.from('pagos').insert(cuotasX.map(c => ({ ...c, concepto: conceptoDe(f.id, c.concepto), alumno_id: pagadorDe(f.id), tarifa: tX.id })));
       if (ep && /tarifa/.test(ep.message || '')) ({ error: ep } = await sb.from('pagos').insert(cuotasX.map(c => ({ ...c, concepto: conceptoDe(f.id, c.concepto), alumno_id: pagadorDe(f.id) })))); if (ep) toast('Las cuotas no se han podido crear: ' + (ep.message || '')); }
-    const ext = [...extensionesDe(srv), { nombre, semanas: sem, desde, tipo: ex.tipo, ...(sesPT ? { sesiones: sesPT } : {}), ...(xtra ? { extra: xtra } : {}), ...(ex.tipo === 'pt' ? { frecuencia: ex.op, sesiones: sesPT } : {}), ...(ex.tipo === 'online' ? { meses: ex.op } : {}) }];
-    const upd = { duracion_semanas: total + sem, extensiones: ext }; if (srv.fin_manual) upd.fin_manual = sumaDias(desde, sem * 7 - 1) > srv.fin_manual ? sumaDias(desde, sem * 7 - 1) : srv.fin_manual; if (sesPT) Object.assign(upd, { sesiones_incluidas: (srv.sesiones_incluidas || 0) + sesPT, modulo_presencial: true });
+    const ext = [...extensionesDe(srv), { nombre, semanas: sem, desde: dX, tipo: ex.tipo, ...(sesPT ? { sesiones: sesPT } : {}), ...(xtra ? { extra: xtra } : {}), ...(ex.tipo === 'pt' ? { frecuencia: ex.op, sesiones: sesPT } : {}), ...(ex.tipo === 'online' ? { meses: ex.op } : {}) }];
+    const upd = { duracion_semanas: Math.max(1, total + sem + dXw), extensiones: ext }; if (srv.fin_manual) upd.fin_manual = sumaDias(dX, sem * 7 - 1) > srv.fin_manual ? sumaDias(dX, sem * 7 - 1) : srv.fin_manual; if (sesPT) Object.assign(upd, { sesiones_incluidas: (srv.sesiones_incluidas || 0) + sesPT, modulo_presencial: true });
     let { error } = await sb.from('servicios').update(upd).eq('id', srv.id);
     if (error) return fallar(error, /extensiones/.test(error.message || '') ? 'Falta ejecutar el Bloque 50 en Supabase.' : undefined);
     // Bloques: si aún no tenía, se crean los del proceso original (como los ve ahora) y luego los de la extensión
@@ -8968,7 +8970,7 @@ function formExtension() {
     let orden = Math.max(1, ...(f.ruta || []).map(r => r.orden || 0));
     if (!bl.length) P.ciclos.forEach(c => filas.push({ alumno_id: f.id, orden: ++orden, nombre: nomCiclo(c), semana_inicio: c.s0, semana_fin: c.s0 + c.sem - 1, objetivos: [], es_bloque: true }));
     const nb = Math.ceil(sem / tb);
-    for (let k = 0; k < nb; k++) { const s0 = total + 1 + k * tb, s1 = Math.min(total + sem, s0 + tb - 1); filas.push({ alumno_id: f.id, orden: ++orden, nombre: nb > 1 ? `${nombre} · Bloque ${k + 1}` : nombre, semana_inicio: s0, semana_fin: s1, objetivos: obj ? [obj] : [], es_bloque: true }); }
+    for (let k = 0; k < nb; k++) { const s0 = total + 1 + dXw + k * tb, s1 = Math.min(total + sem + dXw, s0 + tb - 1); filas.push({ alumno_id: f.id, orden: ++orden, nombre: nb > 1 ? `${nombre} · Bloque ${k + 1}` : nombre, semana_inicio: s0, semana_fin: s1, objetivos: obj ? [obj] : [], es_bloque: true }); }
     ({ error } = await sb.from('hoja_ruta').insert(filas));
     if (error) return fallar(error);
     cerrarSheet(); toast('Extensión añadida'); const sub = S.fichaSub; await cargarCoach(); await abrirFicha(f.id); if (sub) await abrirSub(sub);
@@ -11313,7 +11315,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v667';
+const APP_VER = 'v668';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
