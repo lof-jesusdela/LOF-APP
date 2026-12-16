@@ -3180,6 +3180,15 @@ function numSesion(p) {
   const D = datosPres(srv, (S.c?.presenciales || []).filter(x => x.alumno_id === p.alumno_id)), orden = [...D.hechas, ...D.prox], i = orden.findIndex(x => x.id === p.id);
   return i < 0 ? null : { n: i + 1, total: D.total };
 }
+/* Por qué una cita no tiene número en el bono de ese alumno (para el coach, en el detalle de la agenda) */
+function porQueNoCuenta(p) {
+  if (!p?.alumno_id) return 'no está asignada a ningún alumno'; if (['cancelada', 'falta'].includes(p.estado)) return 'está cancelada';
+  const srv = srvDe(p.alumno_id); if (!srv) return 'no tiene un servicio activo en la app';
+  if (p.no_gasta?.tipo) return p.no_gasta.tipo === 'pagada' ? 'pagada aparte (no gasta del bono)' : 'de regalo (no gasta del bono)';
+  if (esCitaPres(p)) return 'es una cita, no un entrenamiento'; if (esValPres({ tipo: sinSuf(p.tipo) })) return 'es una valoración';
+  const lim = bonoDesde(srv); if (lim && p.fecha && p.fecha < lim) return `es anterior a la fecha desde la que cuenta su bono (${fCorta(lim)}): en su ficha → Entreno → «Citas que no cuentan» puedes contarla`;
+  if (!+srv.sesiones_incluidas) return 'su servicio no tiene sesiones presenciales indicadas';
+  return 'no aparece en su bono'; }
 const txtNumSesion = (p, nombre) => { const g = p?.grupo ? (S.c?.presenciales || []).filter(x => x.grupo === p.grupo) : [p], l = g.map(x => [x, numSesion(x)]).filter(x => x[1]);
   return l.map(([x, k]) => `${g.length > 1 ? (S.c.perfiles.find(a => a.id === x.alumno_id)?.nombre || '').split(' ')[0] + ': ' : ''}Entrenamiento ${k.n}${k.total ? ` de ${k.total}` : ''} de tu bono`).join('\n'); };
 /* Los 11 colores de evento de Google Calendar (colorId → nombre y tono) */
@@ -3416,7 +3425,7 @@ function agendaEvento(pid) {
         ${als.map(x => `<button type="button" data-fi="${x.id}">👤 Abrir ficha de ${esc(x.nombre.split(' ')[0])}</button>`).join('')}
         <button type="button" id="ae-del" style="color:var(--bad)">🗑 Eliminar</button></div></details></div>
     <div class="row" style="gap:12px;align-items:flex-start;margin-bottom:10px"><span style="width:16px;height:16px;border-radius:4px;background:${col};margin-top:8px;flex:none"></span>
-      <div class="stack" style="gap:2px"><h2 style="margin:0">${esc(nom)}</h2><span>${esc(fLarga(p.fecha))}${p.hora ? ` · ${hhmm(p.hora)} – ${hF}` : ' · todo el día'}</span><span class="small muted">${esc(p.tipo || 'Entrenamiento')} · ${esc(est)}${p.serie ? ' · 🔁 se repite' : ''}</span>${txtNumSesion(p) ? `<span class="small"><b>🏋️ ${esc(txtNumSesion(p).replace(/ de tu bono/g, ' del bono')).replace(/\n/g, '<br>')}</b></span>` : ''}</div></div>
+      <div class="stack" style="gap:2px"><h2 style="margin:0">${esc(nom)}</h2><span>${esc(fLarga(p.fecha))}${p.hora ? ` · ${hhmm(p.hora)} – ${hF}` : ' · todo el día'}</span><span class="small muted">${esc(p.tipo || 'Entrenamiento')} · ${esc(est)}${p.serie ? ' · 🔁 se repite' : ''}</span>${txtNumSesion(p) ? `<span class="small"><b>🏋️ ${esc(txtNumSesion(p).replace(/ de tu bono/g, ' del bono')).replace(/\n/g, '<br>')}</b></span>` : ''}${grp.filter(x => x.alumno_id && !numSesion(x)).map(x => `<span class="small" style="color:var(--warn)">⚠️ ${esc((S.c.perfiles.find(a => a.id === x.alumno_id)?.nombre || '').split(' ')[0])}: no cuenta en su bono · ${esc(porQueNoCuenta(x))}</span>`).join('')}</div></div>
     ${p.lugar ? fila(esEnlace(p.lugar) ? '🎥' : '📍', vLugar(p).replace(/^<span class="small">(📍|🎥) /, '<span>')) : ''}
     ${als.length ? fila('👥', `<span>${als.length} ${als.length === 1 ? 'alumno' : 'alumnos'}</span>${als.map(x => `<span class="small">${esc(x.nombre)}${x.email ? ` <span class="muted">· ${esc(x.email)}</span>` : ''}</span>`).join('')}`) : ''}
     ${p.nota ? fila('☰', `<div style="white-space:pre-line">${esc(notaCita(p.nota, grp.map(x => x.alumno_id)))}</div>`) : ''}
@@ -11279,7 +11288,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v663';
+const APP_VER = 'v664';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
