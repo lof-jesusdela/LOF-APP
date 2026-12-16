@@ -9077,6 +9077,7 @@ function vPresenciales(srv, lista, coach) {
       return `<div class="bono-fuera"><b>Bono agotado · ${D.hechas.length >= D.total ? D.total : D.hechas.length} de ${D.total}.</b> ${fb.n === 1 ? 'Tiene 1 reserva' : `Tiene ${fb.n} reservas`} fuera del bono (${fb.lista.map(p => fCorta(p.fecha)).join(', ')}).
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${aid && waNum(aid) ? `<a class="btn sm" style="background:#E24B4A;color:#fff" href="${waRenovar(aid, D, fb)}" target="_blank" rel="noopener">Proponer renovación por WhatsApp</a>` : ''}<button class="btn sm ghost" data-act="editarServicio">Cambiar sesiones del bono</button></div></div>`; })()}
     ${vDes}${vals}${vFuera}${vRegalos}${D.antes ? `<span class="small muted">Antes del ${esc(fCorta(lim || bonoDesde(srv)))} hizo <b>${D.antes}</b> ${D.antes === 1 ? 'sesión' : 'sesiones'} contigo que no gastan este bono (se consideran de un proceso anterior).</span>` : ''}${n || D.val.ini || D.val.fin ? `${vTramosF() || `<div class="cajas">${cajaVal(D.val.ini, 'Valoración inicial')}${cajas}${cajaVal(D.val.fin, 'Valoración final')}</div>`}<div class="row small muted" style="gap:12px;flex-wrap:wrap"><span><i class="lp hecha"></i> Hecha</span><span><i class="lp tarde"></i> Aviso &lt; 24 h (cuenta)</span>${coach && fueraDeBono(D) ? '<span><i class="lp fuera"></i> Fuera del bono</span>' : ''}<span><i class="lp prog"></i> Reservada</span><span><i class="lp libre"></i> Por usar</span></div>` : ''}
+    ${coach && lista.length ? `<button class="btn sm ghost" data-act="presMover" style="align-self:flex-start">↔ Estas citas no son suyas: pasarlas a otro alumno</button>` : ''}
     ${coach ? `<details class="pres-hist"><summary class="small" style="cursor:pointer;font-weight:700">Próximos e histórico (${D.prox.length + D.hechas.filter(p => !p.previa).length})</summary><div class="stack" style="gap:10px;margin-top:10px">` : ''}
     <div class="stack" style="gap:6px"><span class="eyebrow">Próximos entrenamientos</span>${D.prox.map(p => `<div class="line" data-act="${coach ? 'editarPres' : 'verPres'}" data-id="${p.id}" style="cursor:pointer"><div class="ico">${svg('cal')}</div><div class="grow"><b class="small">${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</b>${p.tipo ? `<div class="small"><b>${esc(p.tipo)}</b></div>` : ''}${p.nota ? `<div class="small muted clamp2">${esc(p.nota)}</div>` : ''}</div><span class="small" style="color:var(--blue-text)">${coach ? 'Editar' : 'Ver / cancelar'} ›</span></div>`).join('') || '<div class="small muted">No hay ninguno programado.</div>'}</div>
     ${D.hechas.length ? `<div class="stack" style="gap:6px"><span class="eyebrow">Ya canjeados</span>${D.hechas.filter(p => !p.previa).slice().reverse().map(p => `<div class="line" data-act="verPres" data-id="${p.id}" style="cursor:pointer"><span class="caja mini ${estP(p)}"><b>${ocup.indexOf(p) + 1}</b></span><div class="grow"><b class="small">${esc(fLargaP(p))}</b><div class="small muted">${esc(qEntreno(p, coach) || (p.estado === 'tarde' ? 'Aviso con menos de 24 h' : (p.nota || '').split('\n')[0].slice(0, 90) || 'Sesión presencial'))}</div></div><span class="small muted">›</span></div>`).join('')}</div>` : ''}
@@ -9273,6 +9274,35 @@ async function formPres(id) {
   $('#pr-gc')?.addEventListener('click', gcal(false)); $('#pr-gci')?.addEventListener('click', gcal(true));
   $('#pr-del')?.addEventListener('click', async ev => { const x = ev.currentTarget; if (!x.dataset.ok) { x.dataset.ok = 1; x.textContent = 'Pulsa otra vez para eliminarla'; return; } const otros = p.grupo ? (S.c.presenciales || []).filter(y => y.grupo === p.grupo && y.id !== p.id) : [];
     const { error } = await sb.from('presenciales').delete().eq('id', p.id); if (error) return fallo(error); gcalSync(otros.map(y => y.id), otros.length ? [] : [p.gcal_id]); cerrarSheet(); toast('Eliminada'); await cargarPresCoach(); await cargarPres(); });
+}
+/* Citas mezcladas entre dos alumnos (p. ej. dos «Javier» al pasar del Calendar): eliges cuáles y a quién van. No borra nada: solo cambia el alumno de esas citas.
+   Se puede deshacer desde la ficha del otro alumno con esta misma herramienta. */
+function formMoverPres() {
+  const f = S.ficha, al = (S.c?.perfiles || []).find(x => x.id === f.id), alta = al?.fecha_alta ? String(al.fecha_alta).slice(0, 10) : '';
+  const L = (f.pres || []).slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || String(b.hora || '').localeCompare(String(a.hora || '')));
+  const otros = (S.c?.perfiles || []).filter(x => x.id !== f.id && x.rol !== 'coach').sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
+  const nom1 = (al?.nombre || '').split(' ')[0], parecidos = otros.filter(x => nom1 && normaliza((x.nombre || '').split(' ')[0]) === normaliza(nom1));
+  abrirSheet(`<form class="stack" id="f-mv"><h2 style="margin:0">Pasar citas a otro alumno</h2><p class="small muted" style="margin:0">Marca las que <b>no</b> son de ${esc(al?.nombre || 'este alumno')}. No se borra nada: solo cambian de alumno.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${alta ? `<button type="button" class="btn sm ghost" data-mv="antes">Marcar las de antes de su alta (${fCorta(alta)})</button>` : ''}<button type="button" class="btn sm ghost" data-mv="nada">Desmarcar todas</button></div>
+    <div class="stack mv-lista" style="gap:0;max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:4px 10px">${L.map(p => `<label class="row small" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" value="${p.id}" data-f="${p.fecha || ''}" style="width:20px;height:20px"><span class="grow"><b>${esc(p.fecha ? fCorta(p.fecha) : 'Sin fecha')}${p.hora ? ' · ' + hhmm(p.hora) : ''}</b> · ${esc(sinSuf(p.tipo) || 'Cita')} <span class="muted">· ${esc(PRES_EST[p.estado] || p.estado || '')}</span>${p.persona || p.nota ? `<br><span class="muted">${esc([p.persona, p.nota].filter(Boolean).join(' · ').slice(0, 90))}</span>` : ''}</span></label>`).join('')}</div>
+    <label class="f">¿De quién son?<select id="mv-a"><option value="">Elige…</option>${parecidos.length ? `<optgroup label="Mismo nombre">${parecidos.map(x => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</optgroup>` : ''}<optgroup label="Todos">${otros.map(x => `<option value="${x.id}">${esc(x.nombre)}${x.activo === false ? ' (antiguo)' : ''}</option>`).join('')}</optgroup><option value="-">Una persona sin ficha en la app</option></select></label>
+    <label class="f" id="mv-pw" hidden>Nombre de esa persona<input type="text" id="mv-p" placeholder="Javier M."></label>
+    <p class="small muted" id="mv-r" style="margin:0"></p>
+    <button class="btn full" type="submit" id="mv-ok">Revisar</button><button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></form>`);
+  let listo = false; const sel = () => [...document.querySelectorAll('.mv-lista input:checked')];
+  const resumen = () => { listo = false; $('#mv-ok').textContent = 'Revisar'; const n = sel().length, a = $('#mv-a').value; $('#mv-pw').hidden = a !== '-'; $('#mv-r').textContent = n ? `${n} ${n === 1 ? 'cita marcada' : 'citas marcadas'}.` : ''; };
+  $('#f-mv').addEventListener('change', resumen);
+  $('#f-mv').addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; document.querySelectorAll('.mv-lista input').forEach(x => { x.checked = b.dataset.mv === 'antes' ? !!x.dataset.f && x.dataset.f < alta : false; }); resumen(); });
+  $('#f-mv').addEventListener('submit', async e => { e.preventDefault();
+    const ids = sel().map(x => +x.value), a = $('#mv-a').value, pers = $('#mv-p').value.trim();
+    if (!ids.length) return toast('Marca las citas que no son suyas'); if (!a) return toast('Elige de quién son'); if (a === '-' && !pers) return toast('Escribe el nombre de esa persona');
+    const dest = a === '-' ? pers : (otros.find(x => x.id === a)?.nombre || 'el otro alumno');
+    if (!listo) { listo = true; $('#mv-ok').textContent = `Sí, pasar ${ids.length} ${ids.length === 1 ? 'cita' : 'citas'} a ${dest}`; $('#mv-r').textContent = `Se quitarán de ${al?.nombre || 'este alumno'} y pasarán a ${dest}. Si alguna tenía un entreno registrado, ese entreno se queda en el historial de ${nom1 || 'este alumno'}.`; return; }
+    ocupado(true, 'Pasando las citas…');
+    try { const { error } = await sb.from('presenciales').update(a === '-' ? { alumno_id: null, persona: pers, sesion_id: null } : { alumno_id: a, sesion_id: null }).in('id', ids); if (error) throw error;
+      await Seg.guardarAv(f.id, av => { const m = { ...(av.tramo_pres || {}) }; ids.forEach(i => delete m[i]); if (Object.keys(m).length) av.tramo_pres = m; else delete av.tramo_pres; });
+      cerrarSheet(); toast(`${ids.length} ${ids.length === 1 ? 'cita pasada' : 'citas pasadas'} a ${dest}`); await cargarPresCoach(); await cargarPres();
+    } catch (err) { fallo(err, 'No se han podido pasar las citas.'); } finally { ocupado(false); } });
 }
 async function cargarPres() {
   const { data } = await sb.from('presenciales').select('*').eq('alumno_id', S.ficha.id).order('fecha');
@@ -11249,7 +11279,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v662';
+const APP_VER = 'v663';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11568,6 +11598,7 @@ document.addEventListener('click', async e => {
     case 'entrenarCita': await entrenarAhora(b.dataset.id, { fecha: hoyISO(), presencial: true, presProg: +b.dataset.p || b.dataset.p }); break;
     case 'historicoPres': historicoPres(); break;
     case 'verPres': verPres(+b.dataset.id); break;
+    case 'presMover': if (S.ficha) formMoverPres(); break;
     case 'presTramo': { const aid = S.ficha?.id, id = b.dataset.id, k = b.dataset.k; if (!aid) break;
       await Seg.guardarAv(aid, av => { const m = { ...(av.tramo_pres || {}) }; if (k) m[id] = k; else delete m[id]; if (Object.keys(m).length) av.tramo_pres = m; else delete av.tramo_pres; });
       cerrarSheet(); toast(k ? 'Sesión movida de tramo' : 'Vuelve a su tramo automático'); render(); break; }
