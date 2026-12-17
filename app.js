@@ -9440,6 +9440,7 @@ async function formPres(id) {
     <div class="stack" style="gap:6px"><span class="small muted">Alumnos en esta sesión: <b>${esc(alF?.nombre || '')}</b>${otros.length ? '' : ' (sesión individual)'}</span><div class="stack" id="pr-mas" style="gap:6px"></div>
       <button type="button" class="btn sm ghost" id="pr-mas-b" style="align-self:flex-start">＋ Añadir otro alumno (sesión conjunta)</button></div>
     ${p ? `<div class="stack" style="gap:6px"><button class="btn ghost full" type="button" id="pr-gc">📅 Añadir a mi Google Calendar</button>${alF?.email ? `<button class="btn ghost full" type="button" id="pr-gci">✉️ Añadir e invitar a ${esc((alF.nombre || '').split(' ')[0])} (Google le envía un correo)</button>` : ''}</div>` : ''}
+    ${gcalOn() ? `<label class="row small" style="gap:8px;align-items:flex-start"><input type="checkbox" id="pr-av" ${p ? '' : 'checked'} style="width:18px;height:18px;flex:none"> <span>${p ? 'Avisar por correo del cambio a los invitados (Google)' : 'Enviar invitación por correo a los invitados (Google)'}${alF && !alF.email ? ` <span class="muted">· ${esc((alF.nombre || '').split(' ')[0])} no tiene correo en su ficha</span>` : ''}</span></label>` : ''}
     <p class="note">${REGLA_24H}</p>
     <button class="btn full" type="submit">${sinBono ? 'Agendar igualmente · fuera del bono' : 'Guardar'}</button>${p ? '<button class="btn ghost full" type="button" id="pr-del" style="color:var(--bad)">Eliminar</button>' : ''}</form>`);
   const llenar = () => { const f = $('#pr-f').value; $('#pr-s').innerHTML = '<option value="">— Ninguno —</option>' + sesDia(f).map(s => `<option value="${s.id}" ${p?.sesion_id === s.id ? 'selected' : ''}>${esc(nomDia(s.dias) + ' · ' + (s.dias?.foco || ''))}</option>`).join(''); };
@@ -9471,8 +9472,10 @@ async function formPres(id) {
     if (masIds.length || p?.grupo) { const base = { ...(p || {}), ...(fila || {}), id: fila?.id || p?.id, alumno_id: S.ficha.id, grupo: p?.grupo || fila?.grupo || null };
       const com = { fecha: row.fecha, hora: row.hora, tipo: row.tipo, nota: row.nota, ...('lugar' in row ? { lugar: row.lugar } : {}), ...('duracion_min' in row ? { duracion_min: row.duracion_min } : {}) };
       const err = base.id ? await syncGrupo(base, [S.ficha.id, ...masIds], com) : null; if (err) return fallo(err, errCita(err)); }
-    cerrarSheet(); toast(aviso || (masIds.length ? 'Guardada como sesión conjunta' : 'Guardado')); await cargarPresCoach(); await cargarPres();
-    { const fid = fila?.id || p?.id, gg = (S.c.presenciales || []).find(x => x.id === fid)?.grupo; gcalSync([fid, ...(gg ? S.c.presenciales.filter(x => x.grupo === gg).map(x => x.id) : [])]); }
+    /* Invitación por correo (Jesús, 17 dic): como en la Agenda. Nueva: marcada por defecto; al editar (p. ej. marcarla hecha), desmarcada para no mandarle correos */
+    const avG = !!$('#pr-av')?.checked;
+    cerrarSheet(); toast(aviso || (masIds.length ? 'Guardada como sesión conjunta' : 'Guardado') + (avG && alF?.email ? ' · invitación enviada' : '')); await cargarPresCoach(); await cargarPres();
+    { const fid = fila?.id || p?.id, gg = (S.c.presenciales || []).find(x => x.id === fid)?.grupo; gcalSync([fid, ...(gg ? S.c.presenciales.filter(x => x.grupo === gg).map(x => x.id) : [])], [], avG); }
   });
   const gcal = inv => () => window.open(gcalLink({ fecha: $('#pr-f').value || hoyISO(), hora: normHora($('#pr-h').value) || null, tipo: $('#pr-tt').value.trim() || null, nota: $('#pr-n').value.trim() || null, lugar: $('#pr-l').value.trim() || null, duracion_min: +$('#pr-d').value || null }, alF?.nombre || 'Alumno', inv ? alF?.email : ''), '_blank', 'noopener');
   $('#pr-gc')?.addEventListener('click', gcal(false)); $('#pr-gci')?.addEventListener('click', gcal(true));
@@ -11503,7 +11506,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v675';
+const APP_VER = 'v676';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
