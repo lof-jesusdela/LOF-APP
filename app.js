@@ -3658,6 +3658,7 @@ function semanaDatos(aid, lunes, src) {
    Se guarda en la tabla alertas_coach (Bloque 51); si no existe, en este dispositivo. */
 /* Tipos de aviso para el coach (por el texto del aviso): sirven para agruparlos y para elegir cuáles te llegan de cada alumno */
 const TIPOS_AL = [
+  ['regla', 'Tus reglas «Avísame si…»', /^🔔/], ['ayuda', 'Te pide ayuda', /^🆘/],
   ['salud', 'Dolor, molestias, lesiones y fatiga alta', /^🩹/], ['foco', 'Foco principal de la revisión', /^🎯/],
   ['pago', 'Pagos vencidos', /pago vencido|cobro/i], ['bono', 'Bono de sesiones por agotarse', /del bono|bono agotado/i], ['revision', 'Revisión mensual pendiente', /revisi[oó]n(es)? mensual/i],
   ['devolucion', 'Check-in sin devolución', /sin devoluci[oó]n|devoluciones/i], ['motivacion', 'Bajadas de motivación', /motivaci[oó]n/i],
@@ -3707,6 +3708,41 @@ const Alertas = {
   async verTodas(aid, motivos) { const x = this.de(aid), nuevas = motivos.map(this.clave).filter(k => !x.vistas.includes(k)); if (!nuevas.length) return false; x.vistas = [...new Set([...x.vistas, ...nuevas])].slice(-60); await this.guardar(aid); return true; },
   async resolver(aid, motivo, on, nota) { const x = this.de(aid), k = this.clave(motivo); x.notas ||= {}; x.resueltas = on ? [...new Set([...x.resueltas, k])].slice(-60) : x.resueltas.filter(z => z !== k); if (on && !x.vistas.includes(k)) x.vistas.push(k); if (on) x.notas[k] = { t: nota || '', f: hoyISO() }; else delete x.notas[k]; await this.guardar(aid); }
 };
+/* ===== «Avísame si…» (Jesús, 17 dic): lo URGENTE de cada alumno = sus reglas + lo fijo (dolor/lesión, petición de ayuda y su foco).
+   Solo eso pinta el color (verde/naranja/rojo), el número del lateral y la lista de avisos. Lo demás (check-ins nuevos, cambios de peso, hábitos…)
+   sigue en los globitos de cada pestaña como soporte semanal o mensual. AVISAME = false vuelve a como estaba. ===== */
+const AVISAME = true;
+const REGLAS_AV = [   // [clave, texto con {v}, unidad, valor por defecto (null = sin número), solo fútbol]
+  ['sin_entrenar', 'Lleva {v} días o más sin entrenar', 'días', 4], ['entrenos_sem', 'Hace menos de {v} entrenos en la semana', 'entrenos', 2],
+  ['pasos', 'Su media de pasos de la semana baja de {v}', 'pasos', 6000], ['sueno', 'Duerme menos de {v} h de media en la semana', 'horas', 6],
+  ['sin_registro', 'Lleva {v} días sin registrar su día', 'días', 3], ['checkin', 'No envía su check-in semanal', '', null],
+  ['motivacion', 'Su motivación en el check-in es de {v} o menos', '/10', 5], ['no_contesta', 'No contesta a mis mensajes en 48 h', '', null],
+  ['fotos', 'No sube sus fotos del mes', '', null], ['peso_ej', 'Cambia el peso de sus ejercicios', '', null],
+  ['futbol', 'Fatiga, molestias o carga alta (fútbol)', '', null, true],
+];
+const reglaTxt = r => { const R = REGLAS_AV.find(x => x[0] === r.k); return R ? R[1].replace('{v}', fmtNum(+r.v || R[3] || 0)) : r.k; };
+const reglasAv = aid => (Alertas.cfg(aid).reglas || []).filter(r => REGLAS_AV.some(x => x[0] === r.k));
+function evalRegla(r, a, srv, c) {
+  const hoy = hoyISO(), lunes = lunesDe(hoy), L0 = sumaDias(lunes, -7), v = +r.v || (REGLAS_AV.find(x => x[0] === r.k) || [])[3] || 0, dias = d => Math.round((fecha(hoy) - fecha(d)) / 864e5), out = [];
+  const semP = () => semanaDatos(a.id, L0, c), tW = `semana del ${fCorta(L0)}`;
+  if (r.k === 'sin_entrenar') { const fs = [...(c.sesiones || []).filter(x => x.alumno_id === a.id).map(x => x.fecha), ...(c.presenciales || []).filter(x => x.alumno_id === a.id && typeof cuentaPres === 'function' && cuentaPres(x)).map(x => x.fecha)].filter(Boolean).sort();
+    const ult = fs.pop() || (srv?.inicio && srv.inicio <= hoy ? srv.inicio : null); if (ult && dias(ult) >= v) out.push(`🔔 Lleva ${dias(ult)} días sin entrenar (último: ${fCorta(ult)})`); }
+  if (r.k === 'entrenos_sem' && (!srv?.inicio || srv.inicio <= L0)) { const n = semP().entrenos; if (n < v) out.push(`🔔 ${n} ${n === 1 ? 'entreno' : 'entrenos'} la ${tW} (tu mínimo: ${v})`); }
+  if (r.k === 'pasos' && (!srv?.inicio || srv.inicio <= L0)) { const m = semP().pasosMedia; out.push(...(m == null ? [`🔔 Sin pasos registrados la ${tW}`] : m < v ? [`🔔 ${fmtNum(m, 0)} pasos de media la ${tW} (tu mínimo: ${fmtNum(v, 0)})`] : [])); }
+  if (r.k === 'sueno' && (!srv?.inicio || srv.inicio <= L0)) { const hs = (c.wellness || []).filter(x => x.alumno_id === a.id && x.tipo === 'diario' && x.fecha >= L0 && x.fecha < lunes && x.datos?.dormir && x.datos?.levantar).map(x => horasSueno(x.datos.dormir, x.datos.levantar)).filter(h => h != null);
+    if (hs.length) { const m = hs.reduce((t, h) => t + h, 0) / hs.length; if (m < v) out.push(`🔔 Durmió ${fmtNum(m)} h de media la ${tW} (tu mínimo: ${fmtNum(v)} h)`); } }
+  if (r.k === 'sin_registro') { const ult = (c.diario || []).filter(x => x.alumno_id === a.id).map(x => x.fecha).sort().pop() || (srv?.inicio && srv.inicio <= hoy ? srv.inicio : null); if (ult && dias(ult) >= v) out.push(`🔔 Lleva ${dias(ult)} días sin registrar su día (último: ${fCorta(ult)})`); }
+  if (r.k === 'checkin' && (!srv?.inicio || srv.inicio <= L0) && (fecha(hoy).getDay() + 6) % 7 >= 1 && !(c.checkins || []).some(k => k.alumno_id === a.id && k.semana_inicio === L0)) out.push(`🔔 Sin check-in de la ${tW}`);
+  if (r.k === 'motivacion') { const k = (c.checkins || []).find(x => x.alumno_id === a.id); if (k?.motivacion != null && k.motivacion <= v) out.push(`🔔 Motivación ${k.motivacion}/10 en su check-in de la semana del ${fCorta(k.semana_inicio)}`); }
+  if (r.k === 'no_contesta') { const sr = Consultas.sinRespuesta?.(a.id); if (sr) out.push(`🔔 No te contesta desde tu mensaje del ${fCorta(sr)}`); }
+  if (r.k === 'fotos' && !srv?.modulo_futbol) { const af = Casos.alertaFotos(a.id, srv); if (af) out.push('🔔 ' + af); }
+  if (r.k === 'peso_ej') (c.cambiosPeso || []).filter(x => x.alumno_id === a.id).forEach(x => out.push(`🔔 Ha cambiado el peso en ${x.ejercicio || 'un ejercicio'}${x.fecha ? ` (${fCorta(x.fecha)})` : ''}`));
+  if (r.k === 'futbol' && srv?.modulo_futbol) alertasFutbol(a.id).forEach(([, m]) => out.push('🔔 ' + m));
+  return out;
+}
+/* Fijo: mensajes urgentes o de ayuda sin responder (chat) */
+const ayudaDe = aid => (S.c?.consultas || []).filter(x => x.alumno_id === aid && !x.respuesta && x.estado !== 'cerrada' && x.texto && (x.urgente || ['ayuda', 'bloqueo'].includes(x.tema))).map(x => `🆘 Te pide ayuda (${fCorta((x.creado_at || '').slice(0, 10) || hoyISO())}): ${String(x.texto).slice(0, 60)}`);
+const T_URG = ['regla', 'ayuda', 'salud', 'foco'];
 /* Alertas: semana anterior incumplida, o semana en curso por debajo del 50 % a partir del sábado */
 /* Compromisos (lo que tienes que hacer tú): no se marcan con ✓ ni se esconden al silenciar; se resuelven al hacerlos */
 const T_COMPROMISO = ['pago', 'revision', 'devolucion', 'proxima', 'proceso'];
@@ -3990,12 +4026,14 @@ function estadoAlumno0(a) {
   const mes = new Set(ses.filter(s => s.fecha >= sumaDias(hoy, -27)).map(s => s.fecha + s.dia_id)).size;
   const seg = conSeguimiento(srv);
   const control = !seg ? null : revisionPendiente(srv, (c.revisiones || []).filter(r => r.alumno_id === a.id), c.revisionesErr) || (c.revisionesErr ? controlEnSemana(srv, lunes) : null);
+  if (AVISAME && !pausa) reglasAv(a.id).forEach(r => evalRegla(r, a, srv, c).forEach(m => { sube(r.rojo ? 'bad' : 'warn'); motivos.push(m); }));
+  if (AVISAME) ayudaDe(a.id).forEach(m => { sube('bad'); motivos.push(m); });
   { const bn = bonoDe(a.id, srv); if (bn && bn.total) { const usadas = bn.hechas.length; const fb = fueraDeBono(bn); if (fb) { sube('warn'); motivos.push(`Bono agotado: ${usadas >= bn.total ? `ha usado las ${bn.total} sesiones` : `${usadas} de ${bn.total} usadas`} y tiene ${fb.n === 1 ? '1 reserva' : fb.n + ' reservas'} fuera del bono (desde el ${fCorta(fb.primera)})`); } else if (bn.quedan <= 0 && !bn.prox.length) { sube('warn'); const ci = cierreBono(srv, S.c.presenciales.filter(p => p.alumno_id === a.id)); motivos.push(`Bono agotado: ha usado las ${bn.total} sesiones${ci ? ` · tiene su resumen y la oferta en la app; se archiva el ${fCorta(ci.limite)}` : ''}`); } else if (bn.quedan <= 2 && usadas > 0) { sube('warn'); motivos.push(`Le ${bn.quedan === 1 ? 'queda 1 sesión' : `quedan ${bn.quedan} sesiones`} del bono (de ${bn.total})`); } } }
   if (control?.atrasada && !pausa && !citaRev(a.id, sumaDias(control.fecha, -10))) {   /* calendarizada (aunque sea esta semana y ya pasada) → no avisa */ sube('warn'); motivos.push(`Revisión mensual ${control.n} pendiente desde el ${fCorta(control.fecha)}`); }
-  const st = Alertas.de(a.id), items = esFamilia(a.id) ? [] : motivos.map((m, i) => ({ m, n: niveles[i], k: Alertas.clave(m), t: tipoAlerta(m) })).map(x => ({ ...x, comp: T_COMPROMISO.includes(x.t) })).filter(x => (seg || ['pago', 'bono', 'salud', 'foco'].includes(x.t)) && (x.comp ? !(Alertas.cfg(a.id).off || []).includes(x.t) : Alertas.activa(a.id, x.m))).map(x => ({ ...x, ok: !x.comp && st.resueltas.includes(x.k), nueva: !st.vistas.includes(x.k) }));
-  const pend = items.filter(x => !x.ok);
+  const st = Alertas.de(a.id), items = esFamilia(a.id) ? [] : motivos.map((m, i) => ({ m, n: niveles[i], k: Alertas.clave(m), t: tipoAlerta(m) })).map(x => ({ ...x, comp: T_COMPROMISO.includes(x.t) })).filter(x => (seg || ['pago', 'bono', 'salud', 'foco', 'regla', 'ayuda'].includes(x.t)) && (x.comp ? !(Alertas.cfg(a.id).off || []).includes(x.t) : Alertas.activa(a.id, x.m))).map(x => ({ ...x, ok: !x.comp && st.resueltas.includes(x.k), nueva: !st.vistas.includes(x.k) }));
+  const urg = AVISAME ? items.filter(x => T_URG.includes(x.t)) : items, pend = urg.filter(x => !x.ok);   /* solo lo urgente pinta el color y el número */
   pend.forEach(x => { const n = est.k === 'regreso' && x.n === 'bad' ? 'warn' : x.n; if (n === 'bad' || nivel === 'ok') nivel = n; });
-  return { nivel, motivos: pend.map(x => x.m), items, nuevas: items.filter(x => x.nueva && !x.ok && !x.comp).length,   /* el número rojo cuenta lo mismo que enseña «Avisos» al tocarlo */ ult, ultSes: ses[0], dpw, dpw4, ctx: ctxDe(a.id), semana, mes, control, ses7: semana };
+  return { nivel, motivos: pend.map(x => x.m), items, urg, nuevas: urg.filter(x => x.nueva && !x.ok && !x.comp).length,   /* el número rojo cuenta lo mismo que enseña «Avisos» al tocarlo */ ult, ultSes: ses[0], dpw, dpw4, ctx: ctxDe(a.id), semana, mes, control, ses7: semana };
 }
 /* Lista de incidencias con su botón de solventado (las solventadas, tachadas y con deshacer) */
 /* Avisos parecidos juntos: dos o más del mismo tipo salen en una sola línea (p. ej. «Cambios de peso en 10 ejercicios») */
@@ -4025,7 +4063,7 @@ function verAlertas(id) {
   const e = estadoAlumno(a), lab = { ok: 'En camino', warn: 'Atención', bad: 'Revisar' };
   abrirSheet(`<div class="stack"><span class="eyebrow">Alertas</span><h2>${esc(a.nombre)}</h2><span class="pill ${e.nivel}" style="align-self:flex-start">${lab[e.nivel]}</span>
     <b class="small">Pendiente de ti</b>${Compromisos.vFicha(a.id, false)}
-    <b class="small">Avisos</b>${e.items.some(x => !x.ok && !x.comp) ? vListaAlertas(a.id, { ...e, items: e.items.filter(x => !x.comp) }) : '<p class="small muted" style="margin:0">Sin avisos.</p>'}
+    <b class="small">Avisos urgentes</b>${(e.urg || e.items).some(x => !x.ok && !x.comp) ? vListaAlertas(a.id, { ...e, items: (e.urg || e.items).filter(x => !x.comp) }) : '<p class="small muted" style="margin:0">Sin avisos urgentes.</p>'}
     <div class="row" style="gap:8px"><button class="btn ghost" data-act="alConfig" data-id="${a.id}">🔔 Ajustes de avisos</button><button class="btn grow" data-act="ficha" data-id="${a.id}">Abrir su ficha</button></div></div>`);
   /* Al verlas, dejan de ser nuevas: se apaga el número rojo del lateral (siguen en la lista hasta que las resuelvas) */
   if (e.nuevas) Alertas.verTodas(a.id, e.items.map(x => x.m)).then(() => { if ($('#lat-al')) { const tmp = document.createElement('div'); tmp.innerHTML = vLateral(S.ctab); const n = tmp.querySelector('#lat-al'); if (n) $('#lat-al').replaceWith(n); } }).catch(() => { });
@@ -5062,6 +5100,29 @@ async function pesoVisto(aid) {
   S.c.cambiosPeso = S.c.cambiosPeso.filter(x => !ids.includes(x.id));
 }
 /* Ajustes de avisos por alumno: silenciar, qué te llega a ti y qué ve él/ella en su app */
+function vReglasAv(a, f) {
+  const R = reglasAv(a.id), fo = typeof Foco !== 'undefined' ? Foco.de(a.id) : null;
+  const fija = (ic, t, s) => `<div class="line small"><span>${ic}</span><span class="grow">${t}</span><span class="pill">${s}</span></div>`;
+  return `<div class="card stack" id="av-reglas"><div class="row"><b class="grow">🔔 Avísame si…</b><button class="btn sm" data-act="avRegla" data-id="${a.id}" data-i="-1">＋ Añadir</button></div>
+    ${fija('🩹', 'Tiene dolor, molestias o una lesión', 'siempre')}${fija('🆘', 'Me pide ayuda o me escribe urgente', 'siempre')}${fo?.tipo ? fija('🎯', 'No cumple su foco', 'mientras lo tenga') : ''}
+    ${R.map((r, i) => `<div class="line small"><span>🔔</span><span class="grow">${esc(reglaTxt(r))}</span><span class="pill ${r.rojo ? 'bad' : 'warn'}">${r.rojo ? 'Rojo' : 'Naranja'}</span><button class="linkbtn small" data-act="avRegla" data-id="${a.id}" data-i="${i}" aria-label="Editar">✎</button><button class="linkbtn small" data-act="avReglaX" data-id="${a.id}" data-i="${i}" aria-label="Quitar" style="color:var(--bad)">✕</button></div>`).join('')}
+    ${R.length ? '' : '<p class="small muted" style="margin:0">Sin reglas: solo te avisa de lo fijo. Añade lo que quieras vigilar de este alumno.</p>'}
+    <span class="small muted">Cada regla avisa una vez por semana (o hasta que cambie) mientras siga pasando. Al marcarla como solventada deja de sonar.</span></div>`;
+}
+function formRegla(aid, i) {
+  const cfg = { ...Alertas.cfg(aid) }, L = [...(cfg.reglas || [])], r0 = L[i] || { k: '', v: null, rojo: false }, srv = srvDe(aid), cat = REGLAS_AV.filter(x => !x[4] || srv?.modulo_futbol);
+  abrirSheet(`<form class="stack" id="f-rg"><h2>${i >= 0 ? 'Editar regla' : '🔔 Avísame si…'}</h2>
+    <div class="stack" style="gap:6px" id="rg-l">${cat.map(x => `<label class="row small" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><input type="radio" name="rg" value="${x[0]}" ${r0.k === x[0] ? 'checked' : ''} style="width:20px;height:20px"><span class="grow">${esc(x[1].replace('{v}', 'X'))}</span></label>`).join('')}</div>
+    <label class="f" id="rg-vw" hidden><span id="rg-vl">Valor</span><input type="text" inputmode="decimal" id="rg-v"></label>
+    <span class="small muted">Color del aviso</span><div class="row" style="gap:6px"><button type="button" class="btn sm ${r0.rojo ? 'ghost' : ''}" data-rojo="0">🟠 Naranja</button><button type="button" class="btn sm ${r0.rojo ? '' : 'ghost'}" data-rojo="1">🔴 Rojo (urgente)</button></div>
+    <button class="btn full" type="submit">Guardar regla</button></form>`);
+  let rojo = !!r0.rojo; const pinta = () => { const k = document.querySelector('#rg-l input:checked')?.value, R = REGLAS_AV.find(x => x[0] === k); $('#rg-vw').hidden = !R || R[3] == null; if (R && R[3] != null) { $('#rg-vl').textContent = `Valor (${R[2]})`; if (!$('#rg-v').value) $('#rg-v').value = r0.k === k && r0.v != null ? r0.v : R[3]; } };
+  pinta(); $('#rg-l').addEventListener('change', () => { $('#rg-v').value = ''; pinta(); });
+  $('#f-rg').addEventListener('click', e => { const b = e.target.closest('[data-rojo]'); if (!b) return; rojo = b.dataset.rojo === '1'; $('#f-rg').querySelectorAll('[data-rojo]').forEach(x => x.classList.toggle('ghost', x !== b)); });
+  $('#f-rg').addEventListener('submit', async e => { e.preventDefault(); const k = document.querySelector('#rg-l input:checked')?.value; if (!k) return toast('Elige de qué quieres que te avise');
+    const R = REGLAS_AV.find(x => x[0] === k), v = R[3] == null ? null : (numero($('#rg-v').value) ?? R[3]), r = { k, v, rojo };
+    if (i >= 0) L[i] = r; else L.push(r); cfg.reglas = L; const ok = await Alertas.guardarCfg(aid, cfg); cerrarSheet(); toast(ok === true ? 'Regla guardada' : 'Guardada en este dispositivo'); render(); });
+}
 function formAvisos(aid) {
   const a = S.c.perfiles.find(x => x.id === aid); if (!a) return;
   const cfg = Alertas.cfg(aid), off = cfg.off || [], sil = Alertas.silenciado(aid), srv = S.c.servicios.find(x => x.alumno_id === aid) || {}, va = srv.avisos_alumno || {}, nom = a.nombre.split(' ')[0];
@@ -6775,9 +6836,9 @@ function vFichaBase() {
   const nivelE = dpw ? (cur.entrenos >= dpw ? 'ok' : pre.entrenos >= dpwPre ? '' : pre.entrenos >= dpwPre / 2 ? 'warn' : 'bad') : '';
   const tile = (sub, t, v, l1, l2, niv) => `<button class="kpi rep tile ${niv}" data-act="fichaSub" data-s="${sub}"><div class="l">${t} ›</div><b class="num">${v}</b><div class="small muted">${l1}</div>${l2 ? `<div class="small muted">${l2}</div>` : ''}</button>`;
   const fF = iso => fecha(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
-  const pend = e.items.filter(x => !x.ok), hechas = e.items.filter(x => x.ok);
+  const pend = e.items.filter(x => !x.ok), hechas = e.items.filter(x => x.ok), pendU = (e.urg || e.items).filter(x => !x.ok);
   const DOT = { 2: /semana|motivaci|check|devoluci|indicaci|partido|wellness|sueño|fatiga|molest|futbol|rpe|carga/i, 3: /proceso|extensi|pausa|regreso/i, 4: /entreno|ha cambiado su peso|contexto/i, 5: /alimentaci|ingesta|comida|nutri/i, 6: /h[aá]bito|pasos|temperamento/i, 7: /medici|composici/i, 8: /revisi[oó]n|presencial|cita/i, 9: /pago|cuota/i, 10: /test|valoraci/i, 11: /foto|caso|medida/i };
-  const dot = n => { const l = n === 1 ? pend : DOT[n] ? pend.filter(x => DOT[n].test(x.m)) : []; return !l.length ? '' : `<span class="fb-dot ${l.some(x => x.n === 'bad') ? 'bad' : ''} ${l.some(x => x.nueva) ? 'nuevo' : ''}" title="${l.length} ${l.length === 1 ? 'aviso' : 'avisos'}">${l.length}</span>`; };
+  const dot = n => { const l = n === 1 ? pendU : DOT[n] ? pend.filter(x => DOT[n].test(x.m)) : []; return !l.length ? '' : `<span class="fb-dot ${l.some(x => x.n === 'bad') ? 'bad' : ''} ${l.some(x => x.nueva) ? 'nuevo' : ''}" title="${l.length} ${l.length === 1 ? 'aviso' : 'avisos'}">${l.length}</span>`; };
   const ab = (S.fbAbiertos ||= {})[f.id] ||= {};  // todos cerrados por defecto; se recuerda lo que abres en cada alumno
   const ban = (id, n, ico, tit, res, html, abierto = false) => `<details class="fb" data-fb="${id}" ${ab[id] ? 'open' : ''}><summary><span class="fb-n">${n}</span><span class="fb-ico">${ico}</span><div class="grow fb-t"><b>${tit}</b>${res ? `<small>${res}</small>` : ''}</div>${dot(n)}<span class="fb-chev" aria-hidden="true"></span></summary><div class="fb-body">${html}</div></details>`;
   const ultM = f.med[0], pagP = pagos.filter(p => !p.pagado_at), pagV = pagP.filter(p => p.vence < hoy);
@@ -6790,8 +6851,9 @@ function vFichaBase() {
     ${(S.c.recordatorios || []).some(x => !x.hecho_at && x.alumno_id === a.id) ? Negocio.vRecordatorios(a.id, true) : ''}</div></section>
     <section class="section" id="ac-pend"><div class="section-head"><h2>Próximos y avisos</h2><button class="btn sm ghost" data-act="alConfig" data-id="${a.id}">🔔 Ajustes de avisos</button></div><div class="stack" style="gap:12px">
     ${`<div class="card stack"><b class="small">Próximos</b><!--PROX--><div class="fx-lista">${cmYa.map(x => Compromisos.fila(x, false, false)).join('')}${cmFut.length ? `<div class="small muted" style="margin-top:6px">Más adelante: ${cmFut.map(x => `${esc(Compromisos.T[x.tipo].uno)} (${esc(fCorta(x.vence))})`).join(' · ')}</div>` : ''}</div></div>`}
-    <div class="card stack"><div class="row"><b class="grow">Avisos</b>${pend.filter(x => !x.comp).length ? `<span class="pill ${e.nivel}">${pend.filter(x => !x.comp).length}</span>` : '<span class="pill">Sin avisos</span>'}</div>
-      ${pend.filter(x => !x.comp).length ? vListaAlertas(a.id, { ...e, items: e.items.filter(x => !x.comp) }, false) : '<p class="small muted" style="margin:0">Señales de su semana (pasos, motivación, cambios de peso…). Las que marcas como vistas pasan al historial.</p>'}
+    ${AVISAME ? vReglasAv(a, f) : ''}
+    <div class="card stack"><div class="row"><b class="grow">${AVISAME ? 'Avisos urgentes' : 'Avisos'}</b>${pendU.filter(x => !x.comp).length ? `<span class="pill ${e.nivel}">${pendU.filter(x => !x.comp).length}</span>` : '<span class="pill">Sin avisos</span>'}</div>
+      ${pendU.filter(x => !x.comp).length ? vListaAlertas(a.id, { ...e, items: (e.urg || e.items).filter(x => !x.comp) }, false) : `<p class="small muted" style="margin:0">${AVISAME ? 'Aquí solo salen tus reglas «Avísame si…», dolor o lesión, peticiones de ayuda y su foco. Lo demás lo ves en los globitos de cada pestaña.' : 'Señales de su semana (pasos, motivación, cambios de peso…). Las que marcas como vistas pasan al historial.'}</p>`}
       ${hechas.length ? `<button class="linkbtn small" data-act="histAvisos" data-id="${a.id}" style="align-self:flex-start">🗂 Historial de avisos solventados (${hechas.length})</button>` : ''}</div>
 </div></section></div>`;
   const resumen1 = [pend.length ? `${pend.length} aviso${pend.length === 1 ? '' : 's'}` : 'Sin avisos', (S.c.tareas || []).filter(t => t.alumno_id === a.id).length ? `${(S.c.tareas || []).filter(t => t.alumno_id === a.id).length} tarea(s)` : '', f.notas.length ? `${f.notas.length} nota(s)` : ''].filter(Boolean).join(' · ');
@@ -11344,7 +11406,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v670';
+const APP_VER = 'v671';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11809,6 +11871,8 @@ document.addEventListener('click', async e => {
       { const r = RevChk.deMensaje(b.dataset.id, b.dataset.m); if (r) { RevChk.abrir(b.dataset.id, r.tipo, r.row); render(); break; } }
       alIr(b.dataset.id, b.dataset.m); break; }
     case 'alConfig': formAvisos(b.dataset.id); break;
+    case 'avRegla': formRegla(b.dataset.id, +b.dataset.i); break;
+    case 'avReglaX': { const aid = b.dataset.id, i = +b.dataset.i, cfg = { ...Alertas.cfg(aid) }, L = [...(cfg.reglas || [])]; if (!L[i] || !await confirmarApp(`¿Quitar la regla «${reglaTxt(L[i])}»?`, 'Quitar')) break; L.splice(i, 1); cfg.reglas = L; await Alertas.guardarCfg(aid, cfg); toast('Regla quitada'); render(); break; }
     case 'pesoVisto': await pesoVisto(b.dataset.id); toast('Cambios de peso revisados'); render(); break;
     case 'irAviso': marcaVisto(...(b.dataset.k ? [`nu|${b.dataset.id}|${b.dataset.k}`] : Nutricion.colaRevisiones().filter(q => q.a.id === b.dataset.id).flatMap(q => q.items.map(x => `nu|${b.dataset.id}|${x.motivo}`)))); irA(b.dataset.id, { tab: b.dataset.tab || null, sub: b.dataset.sub || null, ancla: b.dataset.ancla || null }); break;
     case 'checkin': controlFut(); break;
