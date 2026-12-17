@@ -1236,11 +1236,12 @@ function lineasPend(s) {
       `${c.x.map(p => `${p.concepto || 'Cuota'} · ${eur2(p.importe)}${p.vence < hoyISO() ? ` (venció el ${fCorta(p.vence)})` : ''}`).join(' · ')}. Si ya la has pagado, avisa a Jesús y desaparecerá cuando la registre`,
       `data-act="cuotaAviso"`, 'Avisar a Jesús', c.dias > 3], { _p: 0 })); } }
   const fm = avisoAl('fotos') && Casos.pendienteMes(); if (fm) lineas.push(Object.assign(fm, { _p: 9 }));
-  if (s.modulo_nutricion && (fase === 'recogida' || fase === 'preparacion') && avisoAl('incorporacion')) {
+  const s1 = typeof Nutricion !== 'undefined' && Nutricion.semana1Activa?.();   /* semana 1: todo va en su tarjeta «Primero te conocemos» */
+  if (!s1 && s.modulo_nutricion && (fase === 'recogida' || fase === 'preparacion') && avisoAl('incorporacion')) {
     if (Cuest.estado('estilo') !== 'enviado') lineas.push(['📝', Cuest.estado('estilo') === 'borrador' ? 'Termina tu cuestionario de estilo de vida' : 'Cuestionario de estilo de vida', 'Unos 10 minutos sobre tu trabajo, descanso, actividad, alimentación y estrés: con esto Jesús adapta el plan a tu vida real', 'data-act="cqEstilo"', Cuest.estado('estilo') === 'borrador' ? 'Seguir' : 'Rellenar']);
     if (Cuest.estado('preferencias') !== 'enviado') lineas.push(['🥦', 'Elige los alimentos que no te gustan', 'Tu plan se hará solo con alimentos que te gustan. Es un momento: tocas los que no quieres', 'data-act="cqPref"', 'Elegir']);
   }
-  if (s.modulo_nutricion && fase === 'recogida' && avisoAl('incorporacion')) lineas.push(['🍽', 'Registro de 7 días de comidas', 'Con una foto o una frase de lo que comes, sin cambiar nada: sirve para preparar tu plan a tu medida', 'data-act="tab" data-t="nutri"', 'Apuntar']);
+  if (!s1 && s.modulo_nutricion && fase === 'recogida' && avisoAl('incorporacion')) lineas.push(['🍽', 'Registro de 7 días de comidas', 'Con una foto o una frase de lo que comes, sin cambiar nada: sirve para preparar tu plan a tu medida', 'data-act="tab" data-t="nutri"', 'Apuntar']);
   /* Máximo 3 por persona: primero pago, check-in y foco; fotos y testimonio, lo último */
   const pr = l => l._p ?? (l[0] === '🌱' ? 3 : 5);
   return lineas.map((l, i) => [l, i]).sort((a, b) => pr(a[0]) - pr(b[0]) || a[1] - b[1]).map(x => x[0]).slice(0, PEND_MAX);
@@ -1360,7 +1361,7 @@ function vHoy() {
   const _ali = s.modulo_nutricion ? `<div class="stack" style="gap:8px"><span class="small muted">¿Cómo ha ido hoy la alimentación?</span><div class="choice" role="group">${[['si', 'Cumplido'], ['no', 'No cumplido']].map(([v, l]) => `<button data-act="ali" data-v="${v}" aria-pressed="${r.alimentacion === v}">${l}</button>`).join('')}</div></div>` : '';
   const dur = s.duracion_semanas, semN = s.inicio ? Math.floor((fecha(hoy) - fecha(s.inicio)) / 6048e5) + 1 : null;
   if (typeof Seg !== 'undefined' && Seg.enPilotoAl()) return vHoyPiloto(s, toca);
-  return `${vPendientesHoy(s)}<section class="card hero stack">
+  return `${vPendientesHoy(s)}${typeof Nutricion !== 'undefined' ? Nutricion.vSemana1Hoy?.() || '' : ''}<section class="card hero stack">
     <span class="eyebrow">${esc(fLarga(hoy))}</span>
     <div class="row" style="gap:14px;align-items:center"><div class="grow stack" style="gap:8px"><h1 style="margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">Hola, ${esc((S.perfil.nombre || '').split(' ')[0])}${S.d?.servicio?.modulo_futbol && S.d.servicio.club_escudo ? escudo(S.d.servicio.club_escudo, S.d.servicio.club_nombre, 36).replace('class="esc"', `class="esc" title="${esc(S.d.servicio.club_nombre || '')}"`) : ''}</h1>
       <p class="frase-hoy">${esc(S.perfil.frase_motivacion || FRASE_DEF)}</p></div>${avatarDe(S.perfil, 72)}</div>
@@ -1388,7 +1389,7 @@ function vHoy() {
    y solo lo que forma parte de su acuerdo. Fotos, diario, medidas y cuestionarios siguen en su sección. */
 function vHoyPiloto(s, toca) {
   const hoy = hoyISO(), ac = Seg.acuerdo(s, S.d.revisiones, null), enAc = k => Seg.avisoOpcional(k, ac);
-  return `${vPendientesHoy(s)}<section class="card hero stack" style="padding-bottom:14px">
+  return `${vPendientesHoy(s)}${typeof Nutricion !== 'undefined' ? Nutricion.vSemana1Hoy?.() || '' : ''}<section class="card hero stack" style="padding-bottom:14px">
     <span class="eyebrow">${esc(fLarga(hoy))}</span>
     <div class="row" style="gap:14px;align-items:center"><h1 class="grow" style="margin:0">Hola, ${esc((S.perfil.nombre || '').split(' ')[0])}</h1>${avatarDe(S.perfil, 56)}</div>
   </section>
@@ -11406,7 +11407,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v671';
+const APP_VER = 'v672';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}

@@ -228,6 +228,7 @@ const Nutricion = (() => {
       const resto = planPara + vIncAlumno(n, d) + vAcuerdoAlumno(n, d) + vDocs(docs) + vFase(d) + (prev ? '' : vDiario(n, d));
       return cab + vRegistroFoco(n, d) + (prev ? '' : tarjetaTemporal(d)) + met + (prev ? '' : vBtnSemana()) + hoy + vMisComidas(n, d, prev) + `<details class="section nu-resto"><summary><b>Registro, acuerdos y documentos</b> <span class="muted small">· solo informativo</span></summary>${resto}</details>`;
     }
+    if (!prev && semana1(n, d)) return cab + vSemana1(n, d, false) + planPara + vMisComidas(n, d, prev) + vDocs(docs);
     return cab + vRegistroFoco(n, d) + (act ? '' : vFase(d)) + vIncAlumno(n, d) + (prev ? '' : tarjetaTemporal(d)) + hoy + planPara + vAcuerdoAlumno(n, d) + (prev ? '' : (act ? vBtnSemana() : '')) + vMisComidas(n, d, prev) + vDocs(docs) + (act ? vFase(d) : '') + (prev ? '' : vDiario(n, d));
   }
   /* Lo primero que ve el alumno: su metabolismo, el déficit aplicado y sus contextos (kcal y macros), en números y gráficas */
@@ -607,6 +608,7 @@ const Nutricion = (() => {
       case 'nuEqIng': S.nIngG = +b.dataset.k; S.nDoc = 'equivalencias'; render(); window.scrollTo(0, 0); break;
       case 'nuImportar': formImportar(); break;
       case 'nuFoto7': formFoto7(); break;
+      case 's1Avisar': await avisarSemana1(); break;
       case 'nuR7Obs': formR7Obs(+b.dataset.id); break;
       case 'nuR7Conc': formR7Conc(); break;
       case 'nuR7Copia': await copiarR7(); break;
@@ -1478,6 +1480,71 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       } catch (err) { console.error(err); btn.disabled = false; btn.textContent = 'Guardar'; $('#f7-err').textContent = 'No se ha podido subir' + (err?.message && !/fetch|network/i.test(err.message) ? ` (${err.message.slice(0, 100)})` : '. Revisa la conexión.'); }
     });
   }
+  /* ---------- Semana 1 · «Primero te conocemos» (Jesús, 17 dic) ----------
+     Una sola tarjeta con las 5 tareas de la toma de datos: fotos de todo lo que come (cámara a un toque, hora y nº de comida solos),
+     su registro en calendario (igual que lo ve Jesús), cuestionario de estilo de vida, preferencias, analítica (la sube él: foto o PDF por el chat)
+     y composición corporal. Al terminar: «Registros completados · avisa a Jesús para tu llamada». Se ve en su Hoy (compacta) y arriba en Nutrición. */
+  function semana1(n, d) {
+    if (!d?.servicio?.modulo_nutricion || !n || n.comErr) return null;
+    const f = fase(d), r = resumenInc(n.plan || []), it = r.items || {}, hoy = hoyISO();
+    if (f !== 'recogida' && !(r.inicio && diaInc(r) <= 7 && !['contextos', 'equivalencias', 'menus', 'contexto'].some(k => { const x = docDe(n, k); return !!x && tiene(x); }))) return null;
+    const c0 = n.comidas.map(x => x.fecha).sort()[0], ini = r.inicio || (c0 && c0 >= sumaDias(hoy, -13) ? c0 : hoy), dias = [...Array(7)].map((_, i) => sumaDias(ini, i));
+    const diasCon = dias.filter(x => n.comidas.some(c => c.fecha === x)).length, dia = Math.max(1, Math.min(7, Math.floor((fecha(hoy) - fecha(ini)) / 864e5) + 1));
+    const cq = k => typeof Cuest !== 'undefined' ? Cuest.estado(k, d?.cuest) : null, mod = typeof modalidadSrv === 'function' ? modalidadSrv(d.servicio) : 'online';
+    const anal = (d.consultas || []).find(c => c.tema === 'analitica' && c.foto), med = (d.mediciones || []).some(m => m.fecha >= sumaDias(ini, -14));
+    const items = [
+      { k: 'registro7', ic: '📷', t: 'Fotos de todo lo que comes · 7 días', ok: diasCon >= 7 || incHecho(it.registro7?.estado), sub: `${diasCon} de 7 días con registro` },
+      { k: 'estilo', ic: '📝', t: 'Cuestionario de estilo de vida', ok: cq('estilo') === 'enviado' || incHecho(it.estilo?.estado), sub: cq('estilo') === 'borrador' ? 'A medias · sigue donde lo dejaste' : 'Unos 10 min · lo puedes dejar a medias', act: 'data-act="cqEstilo"', btn: cq('estilo') === 'borrador' ? 'Seguir ›' : 'Empezar ›' },
+      { k: 'preferencias', ic: '🥦', t: 'Preferencias alimentarias', ok: cq('preferencias') === 'enviado' || incHecho(it.preferencias?.estado), sub: 'Toca los alimentos que no te gustan', act: 'data-act="cqPref"', btn: 'Elegir ›' },
+      { k: 'analitica', ic: '🩸', t: 'Analítica de sangre y orina', ok: !!anal || incHecho(it.analitica?.estado), sub: anal ? `Enviada el ${fCorta((anal.creado_at || hoy).slice(0, 10))}` : 'Foto de cada hoja o el PDF del laboratorio', up: 'an' },
+      { k: 'composicion', ic: '📏', t: 'Composición corporal', ok: incHecho(it.composicion?.estado) || med, sub: mod === 'online' ? 'Apunta tu peso y medidas en Progreso' : 'Te la mide Jesús en persona', act: mod === 'online' ? 'data-act="tab" data-t="progreso"' : '', btn: mod === 'online' ? 'Apuntar ›' : '' },
+    ];
+    const avisado = (d.consultas || []).find(c => c.tema === 'semana1');
+    return { ini, dias, diasCon, dia, items, hechos: items.filter(x => x.ok).length, avisado };
+  }
+  function vSemana1(n, d, compacto) {
+    const s = semana1(n, d); if (!s) return '';
+    const hoy = hoyISO(), porDia = x => n.comidas.filter(c => c.fecha === x).length, falta = s.items.filter(x => !x.ok);
+    const tira = `<div class="s1-dias">${s.dias.map(x => `<div class="${porDia(x) ? 'ok' : ''} ${x === hoy ? 'hoy' : ''}">${DIA3[fecha(x).getDay()].slice(0, 1).toUpperCase()}<span>${porDia(x) ? porDia(x) + (x < hoy ? ' ✓' : '') : x > hoy ? '' : '·'}</span></div>`).join('')}</div>`;
+    const lista = s.items.filter(x => x.k !== 'registro7').map(x => `<div class="s1-it ${x.ok ? 'ok' : ''}"><span class="s1-ic">${x.ok ? '✓' : x.ic}</span><div class="grow"><b>${esc(x.t)}</b><small>${esc(x.ok ? (x.k === 'composicion' && !s.items.find(y => y.k === 'composicion').act ? 'Medida' : x.k === 'analitica' ? x.sub : 'Hecho') : x.sub)}</small></div>${x.ok ? '' : x.up ? `<label class="s1-go">Subir ›<input type="file" id="s1-an" accept="image/*,application/pdf" multiple hidden></label>` : x.act ? `<button class="s1-go" ${x.act}>${x.btn}</button>` : ''}</div>`).join('');
+    const listo = !falta.length, aviso = s.avisado ? `<div class="aprox small">✅ Avisaste a Jesús el ${esc(fCorta((s.avisado.creado_at || hoy).slice(0, 10)))}: te escribirá para vuestra llamada.</div>`
+      : `<button class="btn full ${listo ? '' : 'ghost'}" data-act="s1Avisar">${listo ? '✅ Registros completados · avisa a Jesús para tu llamada' : '✅ Ya lo tengo todo · avisa a Jesús para tu llamada'}</button>`;
+    const grid = compacto ? `<button class="linkbtn small" data-act="tab" data-t="nutri" style="align-self:flex-start">Ver mi registro en calendario ›</button>` : rejillaR7(n.comidas.filter(x => x.fecha >= s.dias[0] && x.fecha <= s.dias[6]), s.dias);
+    return `<section class="section" id="s1"><div class="s1-hero"><span class="eyebrow" style="color:#E9C75B">Tu semana 1 · día ${s.dia} de 7</span><b>Primero te conocemos</b><span class="small">${s.hechos} de 5 listos · cuando lo completes, Jesús prepara tu plan</span><div class="s1-bar"><i style="width:${s.hechos * 20}%"></i></div></div>
+      <div class="card stack" style="gap:8px"><label class="s1-cam">📷 Foto de lo que acabo de comer<input type="file" id="s1-cam" accept="image/*" multiple hidden></label>${tira}
+        <span class="small muted">Sin pesar ni escribir: la hora y la comida se ponen solas. <button class="linkbtn small" data-act="nuFoto7">Con nota o de otro día</button></span>${grid}</div>
+      <div class="card stack" style="gap:0;margin-top:8px">${lista}</div>
+      <div style="margin-top:8px">${aviso}</div></section>`;
+  }
+  async function subirRapida(files) {
+    const n = S.d?.nutri; if (!n || !files.length) return; const dia = hoyISO(), hora = new Date().toTimeString().slice(0, 5);
+    const ing = Math.min(8, (n.comidas.filter(x => x.fecha === dia).map(ingDe).filter(Boolean).reduce((a, b) => Math.max(a, b), 0) || 0) + 1);
+    ocupado?.(true, 'Subiendo tu foto…');
+    try { const rutas = []; for (const fl of files) { const blob = await reducirImagen(fl, 1280), ruta = `${S.user.id}/menu/${dia}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.jpg`; const up = await sb.storage.from('comidas').upload(ruta, blob, { contentType: 'image/jpeg' }); if (up.error) throw up.error; rutas.push(ruta); }
+      const base = { alumno_id: S.user.id, fecha: dia, momento: 'Ingesta ' + ing, alimentos: [], foto: rutas.join(';'), nota: null, compartido: false };
+      let r = await sb.from('comidas_registro').insert({ ...base, hora, n_ingesta: ing }).select().single();
+      if (r.error && /hora|n_ingesta|column/i.test(r.error.message || '')) r = await sb.from('comidas_registro').insert({ ...base, nota: hora }).select().single();
+      if (r.error) throw r.error; n.comidas = [...n.comidas, r.data]; await pedirFotos(rutas);
+      toast(`¡Guardada! ${ing}ª comida de hoy · ${hora}`); render();
+    } catch (err) { console.error(err); toast('No se ha podido subir. Revisa la conexión e inténtalo otra vez.'); } finally { ocupado?.(false); }
+  }
+  async function subirAnalitica(files) {
+    if (!files.length) return; ocupado?.(true, 'Enviando tu analítica a Jesús…');
+    try { for (const [i, fl] of [...files].entries()) { const pdf = /pdf$/i.test(fl.type) || /\.pdf$/i.test(fl.name || ''), blob = pdf ? fl : await reducirImagen(fl, 2000), ruta = `${S.user.id}/analitica-${Date.now()}-${i}.${pdf ? 'pdf' : 'jpg'}`;
+        const up = await sb.storage.from('consultas').upload(ruta, blob, { contentType: pdf ? 'application/pdf' : 'image/jpeg' }); if (up.error) throw up.error;
+        const { data, error } = await sb.from('consultas').insert({ alumno_id: S.user.id, tema: 'analitica', texto: i ? `🩸 Analítica (${i + 1})` : '🩸 Te envío mi analítica de sangre y orina', foto: ruta }).select(); if (error) throw error;
+        (S.d.consultas ||= []).unshift(...(data || [])); }
+      toast('Analítica enviada a Jesús ✓'); render();
+    } catch (err) { console.error(err); toast('No se ha podido enviar: ' + (err?.message || 'revisa la conexión').slice(0, 80)); } finally { ocupado?.(false); }
+  }
+  async function avisarSemana1() {
+    const n = S.d?.nutri, s = semana1(n, S.d); if (!s) return; const falta = s.items.filter(x => !x.ok).map(x => x.t.toLowerCase());
+    if (falta.length && !(await confirmarApp(`Aún te falta: ${falta.join(', ')}. ¿Avisar a Jesús igualmente?`, 'Avisar igualmente'))) return;
+    const texto = falta.length ? `✅ He hecho mi semana 1 (me falta: ${falta.join(', ')}). ¿Cuándo hacemos la llamada?` : '✅ He completado mis registros de la semana 1. ¿Cuándo hacemos la llamada?';
+    const { data, error } = await sb.from('consultas').insert({ alumno_id: S.user.id, tema: 'semana1', texto }).select(); if (error) return toast('No se ha podido avisar: ' + error.message.slice(0, 80));
+    (S.d.consultas ||= []).unshift(...(data || [])); toast('¡Avisado! Jesús te escribirá para la llamada'); render();
+  }
+  document.addEventListener('change', e => { const t = e.target; if (t.id === 's1-cam') { const f = [...t.files]; t.value = ''; subirRapida(f); } if (t.id === 's1-an') { const f = [...t.files]; t.value = ''; subirAnalitica(f); } });
   /* Vista semanal del coach: 7 columnas (días) × filas (ingesta 1, 2, 3…) */
   const r7Base = f => { const r = resumenInc(f.plan || []), ult = (f.comidas || []).map(x => x.fecha).sort().pop();
     return r.inicio && r.inicio <= hoyISO() && (!ult || ult <= sumaDias(r.inicio, 6)) ? r.inicio : sumaDias(ult && ult < hoyISO() ? ult : hoyISO(), -6); };
@@ -1558,5 +1625,5 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       '\nCONCLUSIONES DE JESÚS', ...CONC.filter(([k]) => c[k]).map(([k, tt]) => `${tt}: ${c[k]}`), (c.pasos || []).length ? 'Primeros pasos:\n' + c.pasos.map((p, i) => `${i + 1}. ${p}`).join('\n') : ''].filter(v => v !== '').join('\n');
     try { await navigator.clipboard.writeText(t); toast('Copiado: pégalo en ChatGPT junto al resto de su información'); } catch (e) { abrirSheet(`<div class="stack"><h2>Copia este texto</h2><textarea rows="16" style="font-size:12px">${esc(t)}</textarea></div>`); }
   }
-  return { CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe };
+  return { CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), semana1Activa: () => !!semana1(S.d?.nutri, S.d), vSemana1Hoy: aislar(() => vSemana1(S.d?.nutri, S.d, true)), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe };
 })();

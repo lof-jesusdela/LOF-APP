@@ -14,7 +14,9 @@ const Consultas = (() => {
     ['pago', '💳', 'Cuota'],
     ['otro', '❓', 'Otra cosa'],
     ['ayuda', '🆘', 'Necesito ayuda'],
-    ['bloqueo', '🧱', 'Un bloqueo']
+    ['bloqueo', '🧱', 'Un bloqueo'],
+    ['analitica', '🩸', 'Mi analítica'],
+    ['semana1', '✅', 'Semana 1 completada']
   ];
   /* Urgente (no puede esperar 24 h) → WhatsApp */
   const URG = [
@@ -145,7 +147,7 @@ const Consultas = (() => {
     const leidoTxt = yo === 'je' && m.de === 'je' && c.visto_alumno_at ? (() => { const d = new Date(c.visto_alumno_at); return `<div class="wa-leido">Leído ${d.toDateString() === new Date().toDateString() ? 'hoy' : 'el ' + d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} a las ${d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</div>`; })() : '';
     const ej = m.de === 'al' && yo === 'je' ? ejDeMsg(c) : null;
     const ejHtml = ej ? `<button type="button" class="wa-ejref" data-act="cq" data-q="fotourl" data-u="${esc(ej.imagen_url || '')}">${ej.imagen_url ? `<img src="${esc(ej.imagen_url)}" alt="" loading="lazy">` : '<span class="ph">🏋️</span>'}<b>${esc(ej.nombre)}</b></button>` : '';
-    const foto = m.de === 'al' && c.foto ? `<button type="button" class="wa-foto" data-act="cq" data-q="foto" data-p="${esc(c.foto)}"><img data-foto="${esc(c.foto)}" alt="Foto"></button>` : '';
+    const foto = m.de === 'al' && c.foto ? (/\.pdf$/i.test(c.foto) ? `<button type="button" class="btn sm ghost" data-act="cq" data-q="pdf" data-p="${esc(c.foto)}">📄 Ver PDF</button>` : `<button type="button" class="wa-foto" data-act="cq" data-q="foto" data-p="${esc(c.foto)}"><img data-foto="${esc(c.foto)}" alt="Foto"></button>`) : '';
     const marca = MARCA_AV.test(m.txt || ''), txt = marca ? m.txt.replace(MARCA_AV, '').trim() : m.txt;
     return `<div class="wa-msg ${mio ? 'mio' : ''}${yo === 'je' ? ' pulsable' : ''}" id="m-${c.id}-${m.de}"${yo === 'je' ? ` data-cid="${c.id}" data-de="${m.de}"` : ''}>${m.cita ? vCita(m.cita, yo, c.alumno_id) : ''}${m.comida ? vComidaMsg(m.comida) : ''}${chip}${ejHtml}${foto}${txt && !(foto && txt === '📷') ? `<span class="wa-txt">${esc(txt)}</span>` : ''}${marca ? vAvisosMsg(yo) : ''}<span class="wa-hr">${esc(hora(m.t))}${tick}</span></div>${leidoTxt}`;
   }
@@ -643,6 +645,7 @@ Jesús`, 'nutricion']];
       case 'enviar': await enviar(); break;
       case 'sinfoto': { const t = document.getElementById('cq-txt')?.value || ''; S.cq.foto = null; S.cq.fotoUrl = null; pintaAlumno(); const ta = document.getElementById('cq-txt'); if (ta) ta.value = t; break; }
       case 'foto': verFoto(b.dataset.p); break;
+      case 'pdf': { const w = window.open('', '_blank'); const r = await sb.storage.from('consultas').createSignedUrl(b.dataset.p, 3600); if (r.data?.signedUrl) { if (w) w.location = r.data.signedUrl; else location.href = r.data.signedUrl; } else { w?.close(); toast('No se ha podido abrir el PDF'); } break; }
       case 'fe': document.querySelectorAll('#fe-q1 button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); { const bx = document.getElementById('fe-box'); if (bx) bx.hidden = v !== 'si'; } break;
       case 'felim': document.querySelectorAll('#fe-lim button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); { const w = document.getElementById('fe-wa'); if (w) w.hidden = v !== 'si' || !!w.dataset.co; } break;
       case 'wa': { const u = URG.find(x => x[0] === v); if (!u) break; log(v); window.open(waJesus(u[3]), '_blank', 'noopener'); break; }
