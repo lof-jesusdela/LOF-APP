@@ -226,10 +226,11 @@ const Nutricion = (() => {
     const hoy = vHoyCtx(n, d), met = vMetab(n);
     if (act && (hoy || met)) {   // plan en marcha: metabolismo → calculadora → semana y compra; todo lo demás plegado
       const resto = planPara + vIncAlumno(n, d) + vAcuerdoAlumno(n, d) + vDocs(docs) + vFase(d) + (prev ? '' : vDiario(n, d));
-      return cab + vRegistroFoco(n, d) + (prev ? '' : tarjetaTemporal(d)) + met + (prev ? '' : vBtnSemana()) + hoy + vMisComidas(n, d, prev) + `<details class="section nu-resto"><summary><b>Registro, acuerdos y documentos</b> <span class="muted small">· solo informativo</span></summary>${resto}</details>`;
+      return cab + vRegistroFoco(n, d) + (prev ? '' : vBloqueAlumno(d)) + (prev ? '' : tarjetaTemporal(d)) + met + (prev ? '' : vBtnSemana()) + hoy + vMisComidas(n, d, prev) + `<details class="section nu-resto"><summary><b>Registro, acuerdos y documentos</b> <span class="muted small">· solo informativo</span></summary>${resto}</details>`;
     }
-    if (!prev && semana1(n, d)) return cab + vSemana1(n, d, false) + planPara + vMisComidas(n, d, prev) + vDocs(docs);
-    return cab + vRegistroFoco(n, d) + (act ? '' : vFase(d)) + vIncAlumno(n, d) + (prev ? '' : tarjetaTemporal(d)) + hoy + planPara + vAcuerdoAlumno(n, d) + (prev ? '' : (act ? vBtnSemana() : '')) + vMisComidas(n, d, prev) + vDocs(docs) + (act ? vFase(d) : '') + (prev ? '' : vDiario(n, d));
+    /* «Mis comidas» solo con el plan de alimentación activo (Jesús, 17 dic): durante la recogida no sale */
+    if (!prev && semana1(n, d)) return cab + vSemana1(n, d, false) + planPara + vDocs(docs);
+    return cab + vRegistroFoco(n, d) + (act ? '' : vFase(d)) + vIncAlumno(n, d) + (prev ? '' : tarjetaTemporal(d)) + hoy + planPara + vAcuerdoAlumno(n, d) + (prev ? '' : (act ? vBtnSemana() : '')) + (act ? vMisComidas(n, d, prev) : '') + vDocs(docs) + (act ? vFase(d) : '') + (prev ? '' : vDiario(n, d));
   }
   /* Lo primero que ve el alumno: su metabolismo, el déficit aplicado y sus contextos (kcal y macros), en números y gráficas */
   const CTX_COL = ['#3B7BD8', '#7B52A0', '#C98A2E', '#3F8A3F', '#C0504D', '#2E8E94'];
@@ -611,6 +612,8 @@ const Nutricion = (() => {
       case 'nuSinFoto': formComidas([], true, S.cmPre); S.cmPre = null; break;
       case 'nuHueco': S.cmPre = { dia: b.dataset.d, mom: b.dataset.m }; abrirSheet(`<div class="stack"><h2>${esc(momLab(b.dataset.m))} · ${esc(b.dataset.d === hoyISO() ? 'hoy' : fLarga(b.dataset.d))}</h2><label class="btn full">📷 Elegir o hacer foto<input type="file" id="cm-pick" accept="image/*" multiple hidden></label><button class="btn ghost full" data-act="nuSinFoto">✍️ Apuntar sin foto</button></div>`); break;
       case 's1Avisar': await avisarSemana1(); break;
+      case 'nbEd': nbForm(+b.dataset.i); break;
+      case 'nbRep': await nbRepetir(); break;
       case 'nuR7Obs': formR7Obs(+b.dataset.id); break;
       case 'nuR7Conc': formR7Conc(); break;
       case 'nuR7Copia': await copiarR7(); break;
@@ -800,20 +803,36 @@ const Nutricion = (() => {
       ${c.obj ? (o.nota ? `<p class="small" style="margin:0">🎯 ${esc(o.nota)}</p>` : '') : '<p class="small" style="color:var(--warn);margin:0">Falta fijar el objetivo de composición corporal (botón 🎯 Objetivo en su ficha).</p>'}
       <button type="button" class="btn sm ghost" id="inc-cc" style="align-self:flex-start">📋 Copiar para ChatGPT</button></div>`;
   }
-  function vIncCoach(f, a) {
+  function vIncCoach(f, a, o = {}) {
     const plan = f.plan; if (!plan) return '<section class="section"><div class="card small muted">Cargando su incorporación…</div></section>';
     const r = resumenInc(plan), dia = diaInc(r), nom = (a?.nombre || '').split(' ')[0], cc = refComp(f, a);
     let it0 = r.items || {};
     // la composición corporal se rellena sola con la medición de referencia y el objetivo de su ficha
     if (f.cuest === undefined && typeof Cuest !== 'undefined') Cuest.cargarFicha(f).then(() => { if (S.ficha === f) render(); });
     const auto = k => { const ce = typeof Cuest !== 'undefined' && f.cuest ? Cuest.estado(k, f.cuest) : null, cur = it0[k]; if (ce === 'enviado' && (!cur?.estado || cur.estado === 'pendiente')) return { ...(cur || {}), estado: 'recibido', fecha: (f.cuest.find(x => x.tipo === k)?.enviado_at || '').slice(0, 10), calidad: cur?.calidad || 'En la app' }; return cur; };
-    it0 = { ...it0, estilo: auto('estilo'), preferencias: auto('preferencias') };
+    /* La analítica que sube por el chat cuenta como recibida (la ves en su chat) */
+    const anC = (S.c?.consultas || []).filter(c => c.alumno_id === f.id && c.tema === 'analitica' && c.foto).sort((x, y) => String(y.creado_at).localeCompare(String(x.creado_at)));
+    const anA = !anC.length || (it0.analitica?.estado && it0.analitica.estado !== 'pendiente') ? it0.analitica : { ...(it0.analitica || {}), estado: 'recibido', fecha: String(anC[anC.length - 1].creado_at || '').slice(0, 10), calidad: `Por el chat · ${anC.length} archivo${anC.length > 1 ? 's' : ''}` };
+    it0 = { ...it0, estilo: auto('estilo'), preferencias: auto('preferencias'), analitica: anA };
     const it = { ...it0, composicion: it0.composicion?.estado && it0.composicion.estado !== 'pendiente' ? it0.composicion : cc.ref ? { ...(it0.composicion || {}), estado: cc.obj ? 'recibido' : 'revision', fecha: cc.ref.fecha } : it0.composicion };
     const resComp = cc.ref ? `Ref. ${fCorta(cc.ref.fecha)}: ${[cc.ref.peso != null && fmtNum(cc.ref.peso) + ' kg', cc.ref.grasa_pct != null && fmtNum(cc.ref.grasa_pct) + ' %'].filter(Boolean).join(' · ')}${cc.cl ? ' (' + cc.cl.l + ')' : ''}${cc.obj ? ` → 🎯 ${[cc.obj.peso != null && fmtNum(Number(cc.obj.peso)) + ' kg', cc.obj.grasa_pct != null && fmtNum(Number(cc.obj.grasa_pct)) + ' %'].filter(Boolean).join(' · ')}` : ' · falta objetivo'}` : '';
     const filaE = ([k, t, ic, s]) => { const x = plan.find(z => z.clave === 'inc-' + k), e = it[k]?.estado || 'pendiente', st = INC_EST[e], nf = (x?.imagenes || []).length;
       return `<button class="line inc-l" data-act="nuInc" data-k="${k}" style="width:100%;text-align:left;cursor:pointer"><span class="inc-ic">${ic}</span><div class="grow"><b class="small">${esc(t)}</b><div class="small muted">${k === 'composicion' && resComp ? esc(resComp) : `${it[k]?.fecha ? esc(fCorta(it[k].fecha)) + ' · ' : ''}${nf ? `${nf} archivo${nf > 1 ? 's' : ''} · ` : ''}${it[k]?.calidad ? esc(it[k].calidad) + ' · ' : ''}${x?.contenido ? 'con notas' : esc(s)}`}</div></div><span class="pill ${st[1]}">${st[0]}</span></button>`; };
     const pub = k => { const x = plan.find(z => z.clave === k); return !x || !(x.contenido || (x.imagenes || []).length || (x.datos?.ctx || []).length) ? ['Vacío', ''] : x.visible === false ? ['Borrador', 'warn'] : ['Publicado', 'ok']; };
     const hechos = INC.filter(([k]) => incHecho(it[k]?.estado)).length;
+    /* Plegado (pestaña Nutrición): cada entrada es un botón; el registro de 7 días se despliega con su mosaico, la analítica lleva a su chat */
+    if (o.plegado) {
+      const d7 = new Set((f.comidas || []).filter(x => !x.compartido && x.fecha >= sumaDias(hoyISO(), -13)).map(x => x.fecha)).size;
+      const fila7 = ([k, t, ic]) => { const e = it[k]?.estado || 'pendiente', st = INC_EST[e];
+        return `<details class="nt-r7"><summary class="line inc-l"><span class="inc-ic">${ic}</span><div class="grow"><b class="small">${esc(t)}</b><div class="small muted">${d7} de 7 días con registro · tócalo para ver su semana</div></div><span class="pill ${st[1]}">${st[0]}</span></summary>${vSemana7(f, a)}<button class="btn sm ghost" data-act="nuInc" data-k="registro7" style="margin:0 0 10px">✎ Estado y notas</button></details>`; };
+      const filaA = x => anC.length ? filaE(x) + `<button class="linkbtn small" data-act="cq" data-q="hilo" data-v="${f.id}" style="margin:-4px 0 6px 48px">💬 Ver su analítica en el chat</button>` : filaE(x);
+      return `<section class="section" id="nu-inc"><details class="nt-14"${o.abierto ? ' open' : ''}><summary><span class="nt-14-ic">🗓</span><span class="grow"><b>Sus 14 días</b><small>${dia ? (dia <= 14 ? `Día ${dia} de 14 · ` : 'Terminados · ') : 'Sin fecha de inicio · '}${hechos} de ${INC.length} listos${r.items?.reunion?.estado === 'validado' ? ' · reunión hecha' : ''}</small></span><span class="nt-14-b"><i style="width:${Math.round(hechos / INC.length * 100)}%"></i></span><span class="nt-ch">▾</span></summary>
+        <div class="card stack" style="gap:6px;margin-top:8px"><div class="row small" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="grow">Inicio de su incorporación</span><input type="date" id="inc-ini" value="${esc(r.inicio || '')}" style="max-width:170px"><button class="btn sm ghost" data-act="nuIncIni">Guardar</button></div>
+          ${['composicion', 'registro7', 'analitica', 'preferencias', 'estilo'].map(k => INC.find(z => z[0] === k)).map(x => x[0] === 'registro7' ? fila7(x) : x[0] === 'analitica' ? filaA(x) : filaE(x)).join('')}
+          <span class="eyebrow" style="margin-top:6px">Semana 2 · reunión y entrega</span>
+          <button class="line inc-l" data-act="nuInc" data-k="reunion" style="width:100%;text-align:left;cursor:pointer"><span class="inc-ic">🤝</span><div class="grow"><b class="small">Reunión personalizada</b><div class="small muted">${it.reunion?.fecha ? esc(fCorta(it.reunion.fecha)) + ' · ' : ''}Lo que hace bien, lo que le limita y sus 3–4 prioridades</div></div><span class="pill ${INC_EST[it.reunion?.estado || 'pendiente'][1]}">${it.reunion?.estado === 'validado' ? 'Hecha' : it.reunion?.estado === 'recibido' ? 'Programada' : 'Pendiente'}</span></button>
+          <button class="btn sm ghost" data-act="fichaSub" data-s="alimentacion" style="align-self:flex-start;margin-top:6px">Entregas del plan e importar desde ChatGPT ›</button></div></details></section>`;
+    }
     return `<section class="section" id="nu-inc"><div class="section-head"><h2>Primeros 14 días</h2><span class="small muted">${dia ? `Día ${Math.min(dia, 99)}${dia <= 14 ? ' de 14' : ''}` : ''}</span></div>
       <div class="card stack" style="gap:10px"><div class="row small" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="grow">Inicio de su incorporación</span><input type="date" id="inc-ini" value="${esc(r.inicio || '')}" style="max-width:170px"><button class="btn sm ghost" data-act="nuIncIni">Guardar</button></div>
         <div class="inc-bar"><i style="width:${Math.round(hechos / INC.length * 100)}%"></i></div>
@@ -1482,6 +1501,107 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       } catch (err) { console.error(err); btn.disabled = false; btn.textContent = 'Guardar'; $('#f7-err').textContent = 'No se ha podido subir' + (err?.message && !/fetch|network/i.test(err.message) ? ` (${err.message.slice(0, 100)})` : '. Revisa la conexión.'); }
     });
   }
+  /* ---------- Pestaña Nutrición del coach (Jesús, 17 dic · modelo A) ----------
+     Una columna en su orden de uso: 1) su metabolismo, sus contextos y cómo ha organizado la semana; 2) sus 14 días (plegado: cada
+     entrada es un botón); 3) su foco de alimentación por bloques de semanas (el bloque en curso es lo que mide su anillo); 4) accesos. */
+  function vTabCoach(f, a) {
+    if (f.plan === undefined) { if (!f._nPlan) { f._nPlan = 1; cargarPlanificacion(f).then(() => { if (S.ficha === f) render(); }).catch(e => console.warn(e)); } return '<div class="card small muted">Cargando su nutrición…</div>'; }
+    const n = { plan: (f.plan || []).filter(x => x.seccion === 'alimentacion'), url: f.planImg || {}, comidas: f.comidas || [] }, nom = (a?.nombre || '').split(' ')[0] || 'tu alumno';
+    const fz = faseCoach(a.id), r = resumenInc(n.plan), en14 = fz === 'recogida' || (!!r.inicio && diaInc(r) <= 14);
+    return `<div class="nt">${vMetabCoach(n, f, a)}${vIncCoach(f, a, { plegado: true, abierto: en14 })}${vBloquesCoach(f, a)}
+      <section class="section"><div class="nt-links"><button class="btn ghost" data-act="fichaSub" data-s="plan">📑 Su plan de alimentación · editar</button><button class="btn ghost" data-act="fichaSub" data-s="alimentacion">📊 Todo su seguimiento ›</button></div><button class="linkbtn small" data-act="nuPrev" style="margin-top:8px">👁 Ver su Nutrición tal como la ve ${esc(nom)}</button></section></div>`;
+  }
+  function vMetabCoach(n, f, a) {
+    const x = docDe(n, 'contextos'), m = x?.datos?.met || {}, cx = ctxDe(n).filter(c => +c.kcal), r = v => fmtNum(Math.round(v), 0), col = i => CTX_COL[i % CTX_COL.length];
+    const tot = (+m.bmr || 0) + (+m.neat || 0) + (+m.ejer || 0), def = +m.def || 0, exc = m.exc == null ? 15 : +m.exc, obj = tot * (1 - def / 100);
+    const cabS = `<div class="section-head"><h2>Su metabolismo y contextos</h2>${x ? '<button class="btn sm ghost" data-act="editarApartado" data-sec="alimentacion" data-k="contextos">✎ Editar</button>' : ''}</div>`;
+    if (!tot && !cx.length) return `<section class="section">${cabS}<div class="card stack" style="gap:8px"><p class="small muted" style="margin:0">Aún no tiene metabolismo ni contextos: se preparan después de sus 14 días.</p><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="editarApartado" data-sec="alimentacion" data-k="contextos">＋ Crear sus contextos</button><button class="btn sm ghost" data-act="nuImportar">📥 Importar desde ChatGPT</button></div></div></section>`;
+    let h = '';
+    if (tot) { const seg = [['Basal', +m.bmr || 0, '#3B7BD8'], ['NEAT', +m.neat || 0, '#3F8A3F'], ['Ejercicio', +m.ejer || 0, '#C98A2E']].filter(z => z[1] > 0);
+      h += `<div class="card stack nt-met"><div class="row" style="align-items:flex-end;gap:12px;flex-wrap:wrap"><div class="grow"><span class="eyebrow">Su objetivo</span><div class="nu-gasto"><b class="num">${r(obj)}</b><small>kcal/día de media</small></div></div>
+        <div class="nt-mini"><span>Gasto <b class="num">${r(tot)}</b></span><span>${def > 0 ? 'Déficit' : def < 0 ? 'Superávit' : 'Balance'} <b class="num">${def > 0 ? '−' + fmtNum(def, 1) : def < 0 ? '+' + fmtNum(-def, 1) : '0'} %</b></span><span>Flexibles <b class="num">${fmtNum(exc, 0)} %</b></span></div></div>
+        <div class="nu-bar" role="img" aria-label="Gasto: ${seg.map(z => z[0] + ' ' + r(z[1])).join(', ')}">${seg.map(z => `<i style="flex:${z[1]};background:${z[2]}"></i>`).join('')}</div>
+        <div class="nu-leg">${seg.map(z => `<span><i style="background:${z[2]}"></i>${z[0]} <b class="num">${r(z[1])}</b></span>`).join('')}</div></div>`; }
+    if (cx.length) {
+      const L0 = lunesDe(hoyISO()), hoy = hoyISO(), org = l => (f.org || []).find(z => z.semana_inicio === l)?.datos || null, diaR = d => (S.c?.diario || []).find(z => z.alumno_id === a.id && z.fecha === d);
+      const kmax = Math.max(...cx.map(c => +c.kcal)), idx = nm => cx.findIndex(c => c.n === nm);
+      /* Cada día con el tipo de día que eligió en su semana; si lo cambió ese mismo día en «Marca tu día», manda lo que marcó */
+      const semana = (l, tit) => { const o = org(l), dd = [...Array(7)].map((_, k) => { const f0 = sumaDias(l, k), real = f0 <= hoy ? diaR(f0)?.contexto : null, nm = real || o?.ctx?.[k] || ''; return { f0, k, nm, real: !!real, i: idx(nm), exc: (o?.exceso || []).includes(k), ent: (o?.entreno || []).includes(k) }; });
+        if (!dd.some(z => z.nm || z.exc)) return { n: 0, h: `<div class="nt-sem"><span class="small muted">${tit} · sin organizar todavía</span></div>` };
+        const con = dd.filter(z => z.i >= 0), med = con.length ? con.reduce((t, z) => t + +cx[z.i].kcal, 0) / con.length : null;
+        return { n: con.length, h: `<div class="nt-sem"><div class="row small" style="justify-content:space-between;gap:8px"><span class="muted">${tit}</span>${med ? `<span>≈ <b class="num">${r(med)}</b> kcal/día${tot ? ` <span class="muted">· objetivo ${r(obj)}</span>` : ''}</span>` : ''}</div><div class="nt-dias">${dd.map(z => `<div class="${z.f0 === hoy ? 'hoy' : ''}"><small>${'LMXJVSD'[z.k]}</small><span title="${esc(z.nm || 'Sin decidir')}${z.real ? ' (lo marcó ese día)' : ''}" style="${z.i >= 0 ? `background:${col(z.i)};color:#fff` : ''}">${z.exc ? '🍷' : z.ent ? '🏋️' : z.i >= 0 ? esc(z.nm.slice(0, 2)) : '·'}</span></div>`).join('')}</div></div>` }; };
+      const s0 = semana(L0, 'Esta semana'), s1 = semana(sumaDias(L0, 7), 'La semana que viene');
+      h += `<div class="card stack nt-ctx"><span class="eyebrow">Sus contextos y cómo ha organizado su semana</span>${s0.h}${s1.n ? s1.h : ''}
+        <div class="nt-cl">${cx.map((c, i) => `<div class="nt-cx" style="--cc:${col(i)}"><i></i><b class="grow">${esc(c.n)}</b><span class="nt-cxb"><i style="width:${Math.max(8, +c.kcal / kmax * 100)}%"></i></span><b class="num">${r(+c.kcal)}</b><small class="muted num">${r(+c.p || 0)}P·${r(+c.c || 0)}H·${r(+c.g || 0)}G</small></div>`).join('')}</div>
+        <span class="small muted" style="font-size:11px">Color = su tipo de día · 🏋️ entreno · 🍷 exceso previsto</span></div>`;
+    }
+    return `<section class="section">${cabS}${h}</section>`;
+  }
+  /* Su foco de alimentación por bloques de semanas: línea de tiempo + lista. Tocar un bloque lo edita */
+  function vBloquesCoach(f, a) {
+    const srv = srvDe(a.id) || f.srv; if (!srv?.modulo_nutricion) return '';
+    const L = NuBloques.de(srv), hoy = hoyISO(), nom = (a?.nombre || '').split(' ')[0] || 'Tu alumno';
+    if (L.length && f.nbReg === undefined && !f._nbReg) { f._nbReg = 1; sb.from('registro_diario').select('fecha,temporal').eq('alumno_id', a.id).gte('fecha', L[0].ini).then(q => { f.nbReg = q.error ? [] : (q.data || []); if (S.ficha === f) render(); }); }
+    const reg = f.nbReg || (S.c?.diario || []).filter(z => z.alumno_id === a.id);
+    const cab = `<div class="section-head"><h2>🎯 Su foco de alimentación</h2>${L.length ? '<button class="btn sm" data-act="nbEd" data-i="-1">＋ Bloque</button>' : ''}</div>`;
+    if (!L.length) return `<section class="section" id="nu-blq">${cab}<div class="card stack" style="gap:10px"><p class="small muted" style="margin:0">Planifica su alimentación en bloques de semanas, como los de entreno. Cada bloque es una sola cosa concreta (cuidar las cenas, desayuno con proteína…) y tú eliges cuánto dura. El bloque en curso es lo que mide su anillo de Alimentación: ${esc(nom)} lo marca cada día en «Marca tu día».</p><button class="btn" data-act="nbEd" data-i="-1">＋ Primer bloque</button></div></section>`;
+    const ult = L[L.length - 1], sigue = hoy > ult.fin, hasta = b => b === ult && sigue ? hoy : b.fin, dur = b => Math.round((fecha(hasta(b)) - fecha(b.ini)) / 864e5) + 1;
+    const E = L.map(b => ({ ...NuBloques.pct(reg, b.ini, hasta(b)), cur: b.ini <= hoy && hoy <= hasta(b), pas: hasta(b) < hoy, fut: b.ini > hoy })), niv = p => p == null ? '' : p >= 80 ? 'ok' : p >= 60 ? 'warn' : 'bad';
+    const tl = `<div class="nb-tl">${L.map((b, i) => { const e = E[i]; return `<button type="button" class="nb-sg ${e.cur ? 'cur' : e.pas ? 'pas ' + niv(e.pct) : 'fut'}" style="flex:${dur(b)}" data-act="nbEd" data-i="${b.i}" title="${esc(b.t)}" aria-label="Bloque ${i + 1}: ${esc(b.t)}">${i + 1}${e.cur ? `<i style="left:${Math.min(97, (Math.round((fecha(hoy) - fecha(b.ini)) / 864e5) + .5) / dur(b) * 100)}%"></i>` : ''}</button>`; }).join('')}</div>
+      <div class="nb-tlf small muted"><span>${esc(fCorta(L[0].ini))}</span><span>${sigue ? 'hoy' : esc(fCorta(ult.fin))}</span></div>`;
+    const filas = L.map((b, i) => { const e = E[i], pill = e.fut ? ['', 'Próximo'] : e.cur ? ['blue', `${b === ult && sigue ? 'Sigue' : `Semana ${NuBloques.semanaDe(b)} de ${b.sem}`}${e.pct != null ? ' · ' + e.pct + ' %' : ''}`] : [niv(e.pct), e.pct != null ? `Hecho · ${e.pct} %` : 'Hecho'];
+      return `<button class="line inc-l" data-act="nbEd" data-i="${b.i}" style="width:100%;text-align:left;cursor:pointer"><span class="nb-n ${e.cur ? 'cur' : e.pas ? 'pas' : ''}">${i + 1}</span><div class="grow"><b class="small">${esc(b.t)}</b><div class="small muted">${b.sem} sem · ${esc(fCorta(b.ini))} – ${esc(fCorta(b.fin))}${b.alargado ? ' (alargado)' : ''}${e.dias ? ` · ${e.ok} de ${e.dias} días` : ''}</div></div><span class="pill ${pill[0]}">${esc(pill[1])}</span></button>`; }).join('');
+    const pu = E[E.length - 1].pct, aviso = sigue || ult.fin <= sumaDias(hoy, 3) ? `<div class="aprox small row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="grow">${sigue ? `<b>«${esc(ult.t)}» terminó el ${esc(fCorta(ult.fin))}</b> y sigue vigente hasta que decidas.` : `<b>«${esc(ult.t)}» termina el ${esc(fCorta(ult.fin))}</b> y no tiene otro detrás.`}${pu != null ? ` Cumple ${pu} %.` : ''}</span><button class="btn sm ghost" data-act="nbRep">↻ Repetirlo ${ult.sem} sem</button><button class="btn sm gold" data-act="nbEd" data-i="-1">＋ Siguiente</button></div>` : '';
+    return `<section class="section" id="nu-blq">${cab}<div class="card stack" style="gap:10px">${tl}${aviso}<div>${filas}</div><span class="small muted" style="font-size:11px">El bloque en curso es lo que mide su anillo de Alimentación: lo marca cada día en «Marca tu día» y un día sin marcar cuenta como no cumplido. Toca un bloque para cambiarlo.</span></div></section>`;
+  }
+  /* Añadir o editar un bloque. i = -1: uno nuevo al final (de tu biblioteca o escrito); si el anterior ya terminó, empieza hoy */
+  function nbForm(i) {
+    const aid = S.ficha?.id, srv = aid && (srvDe(aid) || S.ficha.srv); if (!srv) return toast('Primero asígnale un plan');
+    const l = NuBloques.lista(srv).map(z => ({ ...z })), L = NuBloques.de(srv), b = i >= 0 ? l[i] : null, ult = L[L.length - 1], hoy = hoyISO(), nom = ((S.c?.perfiles || []).find(p => p.id === aid)?.nombre || '').split(' ')[0] || 'tu alumno';
+    const prev = b ? L.find(z => z.i === i - 1) : ult, enlazado = prev ? sumaDias(prev.finPlan, 1) : null;
+    const iniDef = b ? (L.find(z => z.i === i)?.ini || hoy) : enlazado && enlazado >= hoy ? enlazado : hoy, st = { sem: Math.max(1, +b?.sem || 2) };
+    const pinta = () => { const t = $('#nb-i')?.value, h = $('#nb-h'); if (!h) return; h.textContent = t ? `Del ${fCorta(t)} al ${fCorta(sumaDias(t, 7 * st.sem - 1))}${enlazado && t > enlazado ? ` · hasta entonces sigue «${prev.t}»` : enlazado && t < enlazado ? ` · «${prev.t}» se acorta y acaba el ${fCorta(sumaDias(t, -1))}` : ''}` : ''; };
+    const bibH = () => NuBloques.biblioteca().map((z, k) => `<span class="nb-bt"><button type="button" class="pill" data-nbt="${k}">${esc(z.t)}</button>${z.mio ? `<button type="button" class="nb-bx" data-nbx="${esc(z.t)}" aria-label="Quitar «${esc(z.t)}» de tu biblioteca">✕</button>` : ''}</span>`).join('');
+    abrirSheet(`<form class="stack" id="f-nb"><h2>${b ? `Bloque ${(L.findIndex(z => z.i === i) + 1) || ''} · editar` : ult ? 'Siguiente bloque de alimentación' : 'Primer bloque de alimentación'}</h2>
+      ${b ? '' : `<div class="stack" style="gap:6px"><span class="small"><b>De tu biblioteca</b> · tócalo y ajústalo</span><div class="nb-bib" id="nb-bib-l">${bibH()}</div></div>`}
+      <label class="f">Objetivo · lo que verá ${esc(nom)}<input id="nb-t" value="${esc(b?.t || '')}" maxlength="60" placeholder="Ej.: Cena según tus reglas"></label>
+      <label class="f"><span>Qué cuenta como cumplido <span class="muted">(opcional · también lo ve)</span></span><textarea id="nb-d" rows="3" placeholder="Ej.: sin cereales, lácteos ni grasas añadidas…">${esc(b?.d || '')}</textarea></label>
+      <div class="stack" style="gap:6px"><span class="small"><b>Duración</b></span><div class="choice" role="group" aria-label="Semanas" style="grid-template-columns:repeat(6,1fr)">${[1, 2, 3, 4, 6, 8].map(w => `<button type="button" data-nbs="${w}" aria-pressed="${st.sem === w}">${w} sem</button>`).join('')}</div></div>
+      <label class="f">Empieza el<input type="date" id="nb-i" value="${esc(iniDef)}"></label><span class="small muted" id="nb-h"></span>
+      ${b ? '' : '<label class="row small" style="gap:8px;align-items:center"><input type="checkbox" id="nb-gb"> Guardarlo también en mi biblioteca</label>'}
+      <p class="err" id="nb-err"></p>
+      <div class="row" style="gap:8px">${b ? '<button type="button" class="btn ghost" id="nb-q">Quitar</button>' : ''}<button class="btn grow" type="submit">${b ? 'Guardar' : 'Añadir bloque'}</button></div></form>`);
+    const F = $('#f-nb'); pinta(); $('#nb-i').addEventListener('change', pinta);
+    F.addEventListener('click', async e => { const x = e.target.closest('button'); if (!x) return;
+      if (x.dataset.nbs) { st.sem = +x.dataset.nbs; F.querySelectorAll('[data-nbs]').forEach(z => z.setAttribute('aria-pressed', z === x)); pinta(); }
+      if (x.dataset.nbt != null) { const z = NuBloques.biblioteca()[+x.dataset.nbt]; if (!z) return; $('#nb-t').value = z.t; $('#nb-d').value = z.d || ''; st.sem = [1, 2, 3, 4, 6, 8].includes(+z.sem) ? +z.sem : 2; F.querySelectorAll('[data-nbs]').forEach(y => y.setAttribute('aria-pressed', +y.dataset.nbs === st.sem)); pinta(); }
+      if (x.dataset.nbx) { let mios = []; try { mios = JSON.parse(S.c?.fiscal?.nu_bib || '[]'); } catch (er) { mios = []; } try { await NuBloques.guardarBib(mios.filter(z => z.t !== x.dataset.nbx)); $('#nb-bib-l').innerHTML = bibH(); toast('Quitado de tu biblioteca'); } catch (er) { fallo(er, 'No se ha podido quitar'); } }
+      if (x.id === 'nb-q') { if (!confirm(`¿Quitar «${b.t}»? Lo que marcó esos días se queda guardado.`)) return; const sig = L.find(z => z.i === i + 1); if (sig && !l[i + 1].ini) l[i + 1].ini = sig.ini;   /* los de después no se mueven */
+        l.splice(i, 1); try { await NuBloques.guardar(aid, l); S.ficha.nbReg = undefined; S.ficha._nbReg = 0; cerrarSheet(); toast('Bloque quitado'); render(); } catch (er) { fallo(er, 'No se ha podido guardar'); } } });
+    F.addEventListener('submit', async e => { e.preventDefault(); const t = $('#nb-t').value.trim(), d = $('#nb-d').value.trim(), ini = $('#nb-i').value;
+      if (!t) return $('#nb-err').textContent = 'Escribe el objetivo del bloque (o elige uno de tu biblioteca).';
+      if (!ini) return $('#nb-err').textContent = 'Elige cuándo empieza.';
+      if (prev && ini <= prev.ini) return $('#nb-err').textContent = `Tiene que empezar después del ${fCorta(prev.ini)}, cuando empezó «${prev.t}».`;
+      const nuevo = { id: b?.id || 'nb' + Date.now().toString(36), t, d, sem: st.sem }; if (!enlazado || ini !== enlazado) nuevo.ini = ini;   /* con fecha propia solo si no va justo detrás del anterior */
+      if (b) l[i] = nuevo; else l.push(nuevo);
+      const btn = F.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Guardando…';
+      try { await NuBloques.guardar(aid, l);
+        if ($('#nb-gb')?.checked) { let mios = []; try { mios = JSON.parse(S.c?.fiscal?.nu_bib || '[]'); } catch (er) { mios = []; } await NuBloques.guardarBib([{ t, d, sem: st.sem }, ...mios.filter(z => z.t !== t)]).catch(er => toast('El bloque se ha guardado, pero no en tu biblioteca')); }
+        S.ficha.nbReg = undefined; S.ficha._nbReg = 0; cerrarSheet(); toast(b ? 'Bloque guardado' : 'Bloque añadido'); render();
+      } catch (er) { btn.disabled = false; btn.textContent = b ? 'Guardar' : 'Añadir bloque'; $('#nb-err').textContent = 'No se ha podido guardar' + (er?.message ? ` (${er.message.slice(0, 100)})` : ''); }
+    });
+  }
+  async function nbRepetir() {
+    const aid = S.ficha?.id, srv = aid && (srvDe(aid) || S.ficha.srv), L = NuBloques.de(srv), u = L[L.length - 1]; if (!u) return;
+    const l = NuBloques.lista(srv).map(z => ({ ...z })), hoy = hoyISO(), sig = sumaDias(u.finPlan, 1);
+    l.push({ id: 'nb' + Date.now().toString(36), t: u.t, d: u.d || '', sem: u.sem, ...(sig < hoy ? { ini: hoy } : {}) });
+    try { await NuBloques.guardar(aid, l); S.ficha.nbReg = undefined; S.ficha._nbReg = 0; toast(`«${u.t}» · ${u.sem} semana${u.sem > 1 ? 's' : ''} más`); render(); } catch (er) { fallo(er, 'No se ha podido guardar el bloque'); }
+  }
+  /* Alumno: su bloque de alimentación en curso, arriba en Nutrición (lo marca en «Marca tu día») */
+  function vBloqueAlumno(d) {
+    const b = NuBloques.actual(d?.servicio); if (!b) return '';
+    return `<section class="section"><div class="card stack nb-al"><span class="eyebrow">🎯 Tu foco de alimentación · ${b.sigue ? 'sigue este bloque' : `semana ${NuBloques.semanaDe(b)} de ${b.sem}`}</span><b class="nb-al-t">${esc(b.t)}</b>${b.d ? `<p class="small" style="margin:0">${esc(b.d)}</p>` : ''}<span class="small muted">Márcalo cada día en «Marca tu día», en Hoy.</span></div></section>`;
+  }
   /* ---------- Semana 1 · «Primero te conocemos» (Jesús, 17 dic) ----------
      Una sola tarjeta con las 5 tareas de la toma de datos: fotos de todo lo que come (cámara a un toque, hora y nº de comida solos),
      su registro en calendario (igual que lo ve Jesús), cuestionario de estilo de vida, preferencias, analítica (la sube él: foto o PDF por el chat)
@@ -1489,34 +1609,42 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
   function semana1(n, d) {
     if (!d?.servicio?.modulo_nutricion || !n || n.comErr) return null;
     const f = fase(d), r = resumenInc(n.plan || []), it = r.items || {}, hoy = hoyISO();
-    if (f !== 'recogida' && !(r.inicio && diaInc(r) <= 7 && !['contextos', 'equivalencias', 'menus', 'contexto'].some(k => { const x = docDe(n, k); return !!x && tiene(x); }))) return null;
+    if (f !== 'recogida' && !(r.inicio && diaInc(r) <= 14 && !['contextos', 'equivalencias', 'menus', 'contexto'].some(k => { const x = docDe(n, k); return !!x && tiene(x); }))) return null;
     const c0 = n.comidas.map(x => x.fecha).sort()[0], ini = r.inicio || (c0 && c0 >= sumaDias(hoy, -13) ? c0 : hoy), dias = [...Array(7)].map((_, i) => sumaDias(ini, i));
-    const diasCon = dias.filter(x => n.comidas.some(c => c.fecha === x)).length, dia = Math.max(1, Math.min(7, Math.floor((fecha(hoy) - fecha(ini)) / 864e5) + 1));
-    const cq = k => typeof Cuest !== 'undefined' ? Cuest.estado(k, d?.cuest) : null, mod = typeof modalidadSrv === 'function' ? modalidadSrv(d.servicio) : 'online';
-    const anal = (d.consultas || []).find(c => c.tema === 'analitica' && c.foto), med = (d.mediciones || []).some(m => m.fecha >= sumaDias(ini, -14));
+    /* 14 días para subirlo todo (Jesús, 17 dic): el registro de comidas sigue siendo de 7 */
+    const diasCon = dias.filter(x => n.comidas.some(c => c.fecha === x)).length, diaR = Math.max(1, Math.floor((fecha(hoy) - fecha(ini)) / 864e5) + 1), dia = Math.min(14, diaR), quedan = Math.max(0, 14 - diaR);
+    const cq = k => typeof Cuest !== 'undefined' ? Cuest.estado(k, d?.cuest) : null;
+    const anal = (d.consultas || []).find(c => c.tema === 'analitica' && c.foto), medU = (d.mediciones || []).filter(m => m.fecha >= sumaDias(ini, -14)).map(m => m.fecha).sort().pop();
     const items = [
       { k: 'registro7', ic: '📷', t: 'Fotos de todo lo que comes · 7 días', ok: diasCon >= 7 || incHecho(it.registro7?.estado), sub: `${diasCon} de 7 días con registro` },
       { k: 'estilo', ic: '📝', t: 'Cuestionario de estilo de vida', ok: cq('estilo') === 'enviado' || incHecho(it.estilo?.estado), sub: cq('estilo') === 'borrador' ? 'A medias · sigue donde lo dejaste' : 'Unos 10 min · lo puedes dejar a medias', act: 'data-act="cqEstilo"', btn: cq('estilo') === 'borrador' ? 'Seguir ›' : 'Empezar ›' },
       { k: 'preferencias', ic: '🥦', t: 'Preferencias alimentarias', ok: cq('preferencias') === 'enviado' || incHecho(it.preferencias?.estado), sub: 'Toca los alimentos que no te gustan', act: 'data-act="cqPref"', btn: 'Elegir ›' },
       { k: 'analitica', ic: '🩸', t: 'Analítica de sangre y orina', ok: !!anal || incHecho(it.analitica?.estado), sub: anal ? `Enviada el ${fCorta((anal.creado_at || hoy).slice(0, 10))}` : 'Foto de cada hoja o el PDF del laboratorio', up: 'an' },
-      { k: 'composicion', ic: '📏', t: 'Composición corporal', ok: incHecho(it.composicion?.estado) || med, sub: mod === 'online' ? 'Apunta tu peso y medidas en Progreso' : 'Te la mide Jesús en persona', act: mod === 'online' ? 'data-act="tab" data-t="progreso"' : '', btn: mod === 'online' ? 'Apuntar ›' : '' },
+      /* Si ya hay una medición en este periodo queda marcada; siempre puede rellenarla o actualizarla él (online o presencial) */
+      { k: 'composicion', ic: '📏', t: 'Composición corporal', ok: incHecho(it.composicion?.estado) || !!medU, sub: medU ? `Medida el ${fCorta(medU)} · si quieres, actualízala` : incHecho(it.composicion?.estado) ? 'Hecho · si quieres, actualízala' : 'Apunta tu peso y tus medidas', act: 'data-act="misMedidas"', btn: medU || incHecho(it.composicion?.estado) ? 'Actualizar ›' : 'Rellenar ›', siempre: true },
     ];
     const avisado = (d.consultas || []).find(c => c.tema === 'semana1');
-    return { ini, dias, diasCon, dia, items, hechos: items.filter(x => x.ok).length, avisado };
+    return { ini, dias, diasCon, dia, diaR, quedan, items, hechos: items.filter(x => x.ok).length, avisado };
   }
   function vSemana1(n, d, compacto) {
     const s = semana1(n, d); if (!s) return '';
     const hoy = hoyISO(), porDia = x => n.comidas.filter(c => c.fecha === x).length, falta = s.items.filter(x => !x.ok);
     const tira = `<div class="s1-dias">${s.dias.map(x => `<div class="${porDia(x) ? 'ok' : ''} ${x === hoy ? 'hoy' : ''}">${DIA3[fecha(x).getDay()].slice(0, 1).toUpperCase()}<span>${porDia(x) ? porDia(x) + (x < hoy ? ' ✓' : '') : x > hoy ? '' : '·'}</span></div>`).join('')}</div>`;
-    const lista = s.items.filter(x => x.k !== 'registro7').map(x => `<div class="s1-it ${x.ok ? 'ok' : ''}"><span class="s1-ic">${x.ok ? '✓' : x.ic}</span><div class="grow"><b>${esc(x.t)}</b><small>${esc(x.ok ? (x.k === 'composicion' && !s.items.find(y => y.k === 'composicion').act ? 'Medida' : x.k === 'analitica' ? x.sub : 'Hecho') : x.sub)}</small></div>${x.ok ? '' : x.up ? `<label class="s1-go">Subir ›<input type="file" id="s1-an" accept="image/*,application/pdf" multiple hidden></label>` : x.act ? `<button class="s1-go" ${x.act}>${x.btn}</button>` : ''}</div>`).join('');
+    const lista = s.items.filter(x => x.k !== 'registro7').map(x => `<div class="s1-it ${x.ok ? 'ok' : ''}"><span class="s1-ic">${x.ok ? '✓' : x.ic}</span><div class="grow"><b>${esc(x.t)}</b><small>${esc(x.ok ? (['analitica', 'composicion'].includes(x.k) ? x.sub : 'Hecho') : x.sub)}</small></div>${x.ok && !x.siempre ? '' : x.up ? `<label class="s1-go">Subir ›<input type="file" id="s1-an" accept="image/*,application/pdf" multiple hidden></label>` : x.act ? `<button class="s1-go" ${x.act}>${x.btn}</button>` : ''}</div>`).join('');
+    /* «¡Listo! Avisa a Jesús» solo aparece cuando lo tiene todo (Jesús, 17 dic); antes no sale */
     const listo = !falta.length, aviso = s.avisado ? `<div class="aprox small">✅ Avisaste a Jesús el ${esc(fCorta((s.avisado.creado_at || hoy).slice(0, 10)))}: te escribirá para vuestra llamada.</div>`
-      : `<button class="btn full ${listo ? '' : 'ghost'}" data-act="s1Avisar">${listo ? '✅ Registros completados · avisa a Jesús para tu llamada' : '✅ Ya lo tengo todo · avisa a Jesús para tu llamada'}</button>`;
+      : listo ? `<button class="s1-listo" data-act="s1Avisar"><b>📞 ¡Listo! Avisa a Jesús para tu llamada</b><small>Lo tienes todo · un toque y le llega</small></button>` : '';
     const grid = compacto ? `<button class="linkbtn small" data-act="tab" data-t="nutri" style="align-self:flex-start">Ver mi registro en calendario ›</button>` : rejillaR7(n.comidas.filter(x => x.fecha >= s.dias[0] && x.fecha <= s.dias[6]), s.dias, true);
-    return `<section class="section" id="s1"><div class="s1-hero"><span class="eyebrow" style="color:#E9C75B">Tu semana 1 · día ${s.dia} de 7</span><b>Primero te conocemos</b><span class="small">${s.hechos} de 5 listos · cuando lo completes, Jesús prepara tu plan</span><div class="s1-bar"><i style="width:${s.hechos * 20}%"></i></div></div>
+    /* Arriba, dos barras: el tiempo (14 días) y las tareas (5) */
+    const fuera = s.diaR > 14, pct = s.hechos * 20, ticks = [...Array(14)].map((_, i) => `<span class="${fuera || i + 1 < s.dia ? 'p' : i + 1 === s.dia ? 'h' : ''}${i === 13 ? ' w' : ''}"></span>`).join('');
+    return `<section class="section" id="s1"><div class="s1-hero"><span class="eyebrow" style="color:#E9C75B">Tus 14 primeros días</span><b>Primero te conocemos</b>
+        <div class="s1-rw"><span>⏳ ${fuera ? 'Tus 14 días ya han pasado' : `Día ${s.dia} de 14`}</span><span>${fuera ? 'completa lo que falte' : s.quedan === 0 ? 'último día' : `quedan ${s.quedan} día${s.quedan === 1 ? '' : 's'}`}</span></div>
+        <div class="s1-tk" aria-label="Día ${s.dia} de 14">${ticks}</div>
+        <div class="s1-rw"><span>✅ ${s.hechos} de 5 tareas listas</span><span>${pct} %</span></div><div class="s1-bar"><i style="width:${pct}%"></i></div></div>
       <div class="card stack" style="gap:8px"><label class="s1-cam">📷 Subir mis comidas<input type="file" id="s1-cam" accept="image/*" multiple hidden></label>${tira}
         <span class="small muted">Una o varias fotos a la vez: te preguntamos qué comida es y a qué hora. <button class="linkbtn small" data-act="nuSinFoto">✍️ Apuntar sin foto</button></span>${grid}</div>
       <div class="card stack" style="gap:0;margin-top:8px">${lista}</div>
-      <div style="margin-top:8px">${aviso}</div></section>`;
+      ${aviso ? `<div style="margin-top:10px">${aviso}</div>` : ''}</section>`;
   }
   async function subirRapida(files) {
     const n = S.d?.nutri; if (!n || !files.length) return; const dia = hoyISO(), hora = new Date().toTimeString().slice(0, 5);
@@ -1542,8 +1670,8 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
   }
   async function avisarSemana1() {
     const n = S.d?.nutri, s = semana1(n, S.d); if (!s) return; const falta = s.items.filter(x => !x.ok).map(x => x.t.toLowerCase());
-    if (falta.length && !(await confirmarApp(`Aún te falta: ${falta.join(', ')}. ¿Avisar a Jesús igualmente?`, 'Avisar igualmente'))) return;
-    const texto = falta.length ? `✅ He hecho mi semana 1 (me falta: ${falta.join(', ')}). ¿Cuándo hacemos la llamada?` : '✅ He completado mis registros de la semana 1. ¿Cuándo hacemos la llamada?';
+    if (falta.length) return toast(`Aún te falta: ${falta.join(', ')}`);
+    const texto = '✅ He completado mis 14 primeros días (todo subido). ¿Cuándo hacemos la llamada?';
     const { data, error } = await sb.from('consultas').insert({ alumno_id: S.user.id, tema: 'semana1', texto }).select(); if (error) return toast('No se ha podido avisar: ' + error.message.slice(0, 80));
     (S.d.consultas ||= []).unshift(...(data || [])); toast('¡Avisado! Jesús te escribirá para la llamada'); render();
   }
@@ -1686,5 +1814,5 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       '\nCONCLUSIONES DE JESÚS', ...CONC.filter(([k]) => c[k]).map(([k, tt]) => `${tt}: ${c[k]}`), (c.pasos || []).length ? 'Primeros pasos:\n' + c.pasos.map((p, i) => `${i + 1}. ${p}`).join('\n') : ''].filter(v => v !== '').join('\n');
     try { await navigator.clipboard.writeText(t); toast('Copiado: pégalo en ChatGPT junto al resto de su información'); } catch (e) { abrirSheet(`<div class="stack"><h2>Copia este texto</h2><textarea rows="16" style="font-size:12px">${esc(t)}</textarea></div>`); }
   }
-  return { CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), semana1Activa: () => !!semana1(S.d?.nutri, S.d), vSemana1Hoy: aislar(() => vSemana1(S.d?.nutri, S.d, true)), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe };
+  return { CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), vTabCoach: aislar(vTabCoach), nbForm, semana1Activa: () => !!semana1(S.d?.nutri, S.d), vSemana1Hoy: aislar(() => vSemana1(S.d?.nutri, S.d, true)), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe };
 })();

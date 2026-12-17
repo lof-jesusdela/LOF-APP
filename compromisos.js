@@ -16,13 +16,14 @@ const Compromisos = (() => {
     bono: { n: 'Bonos por renovar', uno: 'Bono por renovar', ico: '💳', min: 5, hacer: 'Proponerle la renovación (o cancelar esas reservas)' },
     fin: { n: 'Fin de proceso', uno: 'Fin de proceso', ico: '🏁', min: 10, hacer: 'Hablar de extensión o cierre' },
     blq: { n: 'Bloques por preparar', uno: 'Siguiente bloque', ico: '🧱', min: 30, hacer: 'Preparar el siguiente bloque de entrenamiento' },
+    nblq: { n: 'Focos de alimentación por decidir', uno: 'Siguiente foco de alimentación', ico: '🥗', min: 5, hacer: 'Decidir su siguiente bloque de alimentación (repetir, alargar u otro)' },
     gasto: { n: 'Pagos a realizar', uno: 'Pago a realizar', ico: '🧾', min: 5, hacer: 'Pagarlo y marcarlo como pagado' },
     /* Piloto de seguimiento simplificado (seguimiento.js) */
     ayuda: { n: 'Peticiones de ayuda', uno: 'Petición de ayuda', ico: '🆘', min: 10, hacer: 'Responderle por chat' },
     chat: { n: 'Mensajes sin responder', uno: 'Mensaje sin responder', ico: '💬', min: 5, hacer: 'Responderle por chat' },
     ajuste: { n: 'Conversaciones de ajuste', uno: 'Conversación de ajuste', ico: '🤝', min: 15, hacer: 'Proponerle una conversación corta para ajustar el seguimiento' },
   };
-  const ORDEN = ['ayuda', 'chat', 'ajuste', 'rev', 'dev', 'blq', 'acc', 'tarea', 'pausa', 'bono', 'fin', 'cobro', 'gasto'];
+  const ORDEN = ['ayuda', 'chat', 'ajuste', 'rev', 'dev', 'blq', 'nblq', 'acc', 'tarea', 'pausa', 'bono', 'fin', 'cobro', 'gasto'];
   const VIVOS = ['pendiente', 'programada', 'en_curso', 'esperando'];
   const EST = { pendiente: ['', 'Pendiente'], hoy: ['blue', 'Para hoy'], programado: ['', 'Programado'], en_curso: ['blue', 'En curso'], esperando: ['gold', 'Esperando respuesta'], resuelto: ['ok', 'Resuelto'] };
   const tipoDe = id => String(id || '').split(':')[0];
@@ -50,6 +51,13 @@ const Compromisos = (() => {
         const ya = u.contexto_hasta < hoy, n = (u.contexto_nombre || 'Bloque').replace(/^Bloque · /, '');
         add('blq', u.id, { t: 'entreno', vence: sumaDias(u.contexto_hasta, -7), bloque: u.id, titulo: ya ? `«${n}» terminó el ${fCorta(u.contexto_hasta)}: prepara el siguiente` : `«${n}» termina el ${fCorta(u.contexto_hasta)}: prepara el siguiente`, m: ya ? `Bloque terminado el ${fCorta(u.contexto_hasta)} sin el siguiente: mientras tanto repite el último cada semana` : `Su bloque termina el ${fCorta(u.contexto_hasta)} y aún no tiene el siguiente` });
       }
+    }
+    // Foco de alimentación por bloques (Jesús, 17 dic): 3 días antes de que termine el último bloque sin otro detrás, decide el siguiente
+    // con su cumplimiento a la vista. Mientras no decidas, el último sigue vigente y su anillo lo sigue midiendo. Se cierra al añadir otro.
+    if (srv?.modulo_nutricion && !pausa && typeof NuBloques !== 'undefined') {
+      const L = NuBloques.de(srv), u = L[L.length - 1];
+      if (u && u.finPlan <= sumaDias(hoy, 3)) { const ya = u.finPlan < hoy, st = NuBloques.pct((c.diario || []).filter(r => r.alumno_id === aid), u.ini, hoy);
+        add('nblq', u.id, { t: 'alimentacion', vence: u.finPlan, titulo: `«${u.t}» ${ya ? 'terminó' : 'termina'} el ${fCorta(u.finPlan)}${st.pct != null ? ` · cumple ${st.pct} %` : ''}: decide su siguiente foco de alimentación`, m: `Foco de alimentación «${u.t}» ${ya ? 'terminado' : 'por terminar'} sin el siguiente: sigue vigente hasta que decidas` }); }
     }
     // Tareas que te apuntaste con este alumno
     (c.tareas || []).filter(t => t.alumno_id === aid && !t.hecha_at).forEach(t => out.push({ id: `tarea:${aid}:${t.id}`, tipo: 'tarea', aid, t: 'otros', vence: t.vence || null, titulo: t.texto, m: '', tareaId: t.id }));
@@ -174,6 +182,7 @@ const Compromisos = (() => {
     if (x.tipo === 'gasto') return ctab('pagos');
     if (x.tipo === 'tarea') return irA(x.aid, { tab: 'resumen' });
     if (x.tipo === 'blq') return irA(x.aid, { fn: () => formBloqueEnt(null, { prev: x.bloque }) });
+    if (x.tipo === 'nblq') return irA(x.aid, { tab: 'nutri', ancla: 'nu-blq', fn: () => Nutricion.nbForm(-1) });
     if (x.tipo === 'rev') return irA(x.aid, { fn: () => formRevision(x.n, null) });
     if (x.tipo === 'ayuda' || x.tipo === 'chat') { S.cqLista = false; return Consultas.accion({ dataset: { q: 'hilo', v: x.aid }, closest: () => null }); }
     if (x.tipo === 'ajuste') return irA(x.aid, { tab: 'checkins' });
