@@ -9201,6 +9201,27 @@ function tramosPres(srv, D) {
   T.forEach(t => { t.libres = Math.max(0, t.n - t.l.length); t.l.sort((a, b) => a.previa && !b.previa ? -1 : b.previa && !a.previa ? 1 : ordPres(a, b)); });
   return { T, fuera, man };
 }
+/* Alumno · «Tu bono actual» (Jesús, 17 dic): bajo el título de sus entrenamientos, antes del calendario. Con programa + extensiones o bonos,
+   el tramo en curso (el mismo que el coach ve abierto) con su propia cuenta; si no, el bono entero. Hechas · reservadas · por reservar */
+function vBonoActual(srv, D) {
+  const TR = D.tramos; let nom, n, he, re, desde, antes = '', fuera = 0;
+  if (TR) { let i = TR.T.findIndex(t => t.l.length < t.n || t.l.some(p => D.prox.includes(p))); if (i < 0) i = TR.T.length - 1; const t = TR.T[i];
+    nom = t.nom; n = t.n; he = t.l.filter(p => D.hechas.includes(p)).length; re = t.l.filter(p => D.prox.includes(p)).length; desde = t.desde || t.ini || ''; fuera = TR.fuera.length;
+    const prev = TR.T.slice(0, i); if (prev.length) { const hp = prev.reduce((s, x) => s + x.l.filter(p => D.hechas.includes(p)).length, 0); antes = prev.length === 1 ? `Antes: ${esc(prev[0].nom)} · ${hp} de ${prev[0].n} ✓` : `Antes: ${prev.length} programas o bonos · ${hp} sesiones hechas ✓`; } }
+  else { nom = srv.producto || 'Tu bono'; n = D.total; he = Math.min(n, D.hechas.length); re = Math.max(0, Math.min(D.prox.length, n - he)); desde = bonoDesde(srv) || srv.inicio || ''; fuera = Math.max(0, D.hechas.length + D.prox.length - n);
+    if (D.antes) antes = `Antes: ${D.antes} de tu proceso anterior ✓`; }
+  const libres = Math.max(0, n - he - re), quedan = Math.max(0, n - he);
+  const nRg = (D.regalos || []).filter(p => p.no_gasta?.tipo === 'regalo').length, nPg = (D.regalos || []).filter(p => p.no_gasta?.tipo === 'pagada').length;
+  const extra = [nRg ? `🎁 ${nRg} de regalo` : '', nPg ? `💶 ${nPg} pagada${nPg === 1 ? '' : 's'} aparte` : ''].filter(Boolean).join(' · ');
+  const q = quedan ? `te ${quedan === 1 ? 'queda' : 'quedan'} ${quedan}${quedan === re ? ` (${quedan === 1 ? 'reservada' : 'todas reservadas'})` : ''}` : 'bono terminado ✓';
+  return `<div class="bo-act"><div class="bo-rw"><span class="eyebrow">${/bono/i.test(nom) || TR && nom !== TR.T[0].nom ? 'Tu bono actual' : 'Tu programa actual'}</span>${desde ? `<span class="small muted">desde el ${esc(fCorta(desde))}</span>` : ''}</div>
+    <b class="bo-nm">${esc(nom)}</b>
+    <div class="bo-rw" style="margin-top:4px"><span><b class="num bo-big">${he}</b> <span class="small muted">de ${n} ${n === 1 ? 'hecha' : 'hechas'}</span></span><b class="small" style="color:${quedan ? 'var(--blue-text,#0B5CFF)' : 'var(--ok,#1a8f4c)'}">${q}</b></div>
+    <div class="bo-bar" role="img" aria-label="${he} hechas, ${re} reservadas, ${libres} por reservar">${he ? `<i class="h" style="flex:${he}"></i>` : ''}${re ? `<i class="r" style="flex:${re}"></i>` : ''}${libres ? `<i style="flex:${libres}"></i>` : ''}</div>
+    <div class="bo-lg"><span><em class="h"></em>${he} ${he === 1 ? 'hecha' : 'hechas'}</span><span><em class="r"></em>${re} ${re === 1 ? 'reservada' : 'reservadas'}</span><span><em></em>${libres} por reservar</span></div>
+    ${fuera ? `<div class="small" style="color:var(--warn-text,#8a5a00);margin-top:6px">${fuera} ${fuera === 1 ? 'sesión' : 'sesiones'} fuera de tu bono actual</div>` : ''}
+    ${antes || extra ? `<div class="bo-prev"><span>${antes}</span><span>${extra}</span></div>` : ''}</div>`;
+}
 function vPresenciales(srv, lista, coach) {
   lista = lista || [];
   const estP = p => p.estado === 'programada' && yaPasoPres(p) ? 'dada' : p.estado;
@@ -9399,7 +9420,7 @@ function vCalendarioPres() {
   const celda = d => { const ps = porDia[d], pas = d < hoyISO(); return `<${ps ? `button data-act="verPres" data-id="${ps[0].id}"` : 'div'} class="cal-d ${ps ? 'con' : ''} ${d === hoyISO() ? 'hoy' : ''} ${pas ? 'pas' : ''}"><b>${fecha(d).getDate()}</b>${ps ? `<span>${hhmm(ps[0].hora) || '●'}</span>` : ''}</${ps ? 'button' : 'div'}>`; };
   const mes = fecha(ini).toLocaleDateString('es-ES', { month: 'long' }), mes2 = fecha(dias[27]).toLocaleDateString('es-ES', { month: 'long' });
   return `<section class="section"><div class="section-head"><h2>Tus entrenamientos presenciales con Jesús</h2><span class="small muted">${esc(mes === mes2 ? mes : mes + ' – ' + mes2)}</span></div><div class="card stack">
-    ${(() => { if (!srv?.sesiones_incluidas) return ''; const D = datosPres(srv, S.d.presenciales || []); return `<div class="small"><b class="num" style="font-family:var(--display);font-size:22px">${D.quedan}</b> ${D.quedan === 1 ? 'entrenamiento disponible' : 'entrenamientos disponibles'} <span class="muted">· ${D.hechas.length} de ${D.total} hechos${D.prox.length ? ` · ${D.prox.length} ${D.prox.length === 1 ? 'reservado' : 'reservados'}` : ''}</span></div>`; })()}
+    ${srv?.sesiones_incluidas ? vBonoActual(srv, datosPres(srv, S.d.presenciales || [])) : ''}
     <div class="cal">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(x => `<span class="cal-h">${x}</span>`).join('')}${dias.map(celda).join('')}</div>
     ${l.length ? l.map(p => `<div class="line" data-act="verPres" data-id="${p.id}" style="cursor:pointer"><div class="ico">${svg('cal')}</div><div class="grow"><b class="small">${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</b><div class="small muted">${esc(p.tipo || 'Entrenamiento presencial con Jesús')}</div></div><span class="small" style="color:var(--blue-text)">›</span></div>`).join('') : '<p class="small muted">No tienes sesiones reservadas.</p>'}
     <div class="row" style="gap:8px;flex-wrap:wrap">${S.obj ? '' : '<button class="btn sm" data-act="reservarPres">Reservar sesión</button>'}${srv?.sesiones_incluidas || (S.d.presenciales || []).some(cuentaPres) ? '<button class="btn sm ghost" data-act="historicoPres">📋 Histórico de entrenamientos</button>' : ''}</div>
@@ -11506,7 +11527,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v676';
+const APP_VER = 'v677';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
