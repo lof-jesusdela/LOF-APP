@@ -3744,6 +3744,24 @@ function evalRegla(r, a, srv, c) {
 /* Fijo: mensajes urgentes o de ayuda sin responder (chat) */
 const ayudaDe = aid => (S.c?.consultas || []).filter(x => x.alumno_id === aid && !x.respuesta && x.estado !== 'cerrada' && x.texto && (x.urgente || ['ayuda', 'bloqueo'].includes(x.tema))).map(x => `🆘 Te pide ayuda (${fCorta((x.creado_at || '').slice(0, 10) || hoyISO())}): ${String(x.texto).slice(0, 60)}`);
 const T_URG = ['regla', 'ayuda', 'salud', 'foco'];
+/* ===== Novedades informativas para el coach (Jesús, 17 dic): las manda la app del alumno al terminar algo de su semana 1.
+   Van en «consultas» sin texto (no salen en el chat ni piden respuesta) con estado «aviso»; al tocar «Ver» pasan a «visto». ===== */
+const NOV_AL = { nov_registro7: ['📷', 'completó su registro de comidas de 7 días', 'nutri'], nov_estilo: ['📝', 'envió su cuestionario de estilo de vida (nutrición)', 'nutri'], nov_pref: ['🥦', 'envió sus preferencias alimentarias (nutrición)', 'nutri'], analitica: ['🩸', 'subió su analítica (nutrición)', 'chat'], nov_medidas: ['📏', 'apuntó su composición corporal', 'progreso'] };
+async function avisoCoach(tema) {
+  if (S.vista || S.prueba || !S.user?.id || S.modo === 'coach' || !NOV_AL[tema]) return;
+  if (tema !== 'nov_medidas' && (S.d?.consultas || []).some(c => c.tema === tema)) return;   /* una sola vez (las medidas, cada vez que las apunta) */
+  const fila = { alumno_id: S.user.id, tema, texto: null, estado: 'aviso' };
+  let { data, error } = await sb.from('consultas').insert(fila).select(); if (error && /estado|check/i.test(error.message || '')) { delete fila.estado; ({ data, error } = await sb.from('consultas').insert(fila).select()); }
+  if (error) return console.warn('avisoCoach', error.message); (S.d.consultas ||= []).unshift(...(data || []));
+}
+const novedadesAl = aid => (S.c?.consultas || []).filter(c => NOV_AL[c.tema] && (!aid || c.alumno_id === aid) && c.estado !== 'visto' && (c.tema !== 'analitica' || c.foto) && (c.creado_at || '') >= sumaDias(hoyISO(), -21))
+  .reduce((l, c) => (c.tema === 'analitica' && l.some(x => x.tema === 'analitica' && x.alumno_id === c.alumno_id)) ? l : [...l, c], []);
+function vNovedadesTuDia() {
+  const l = novedadesAl(); if (!l.length) return '';
+  return `<section class="section" id="nov-al"><div class="section-head"><h2>📥 Novedades de tus alumnos</h2><span class="pill blue">${l.length}</span></div><div class="card stack" style="gap:0">${l.map(c => { const [ic, t] = NOV_AL[c.tema], nom = ((S.c.perfiles || []).find(a => a.id === c.alumno_id)?.nombre || 'Alumno').split(' ')[0];
+    return `<div class="line"><span style="font-size:18px">${ic}</span><div class="grow"><b class="small">${esc(nom)} ${esc(t)}</b><div class="small muted">${esc(fCorta((c.creado_at || '').slice(0, 10)))}</div></div><button class="btn sm ghost" data-act="novVer" data-id="${c.id}">Ver ›</button></div>`; }).join('')}
+    <span class="small muted" style="margin-top:6px">Es informativo: no cambia su color. Al tocar «Ver» vas a lo que ha enviado y desaparece.</span></div></section>`;
+}
 /* Alertas: semana anterior incumplida, o semana en curso por debajo del 50 % a partir del sábado */
 /* Compromisos (lo que tienes que hacer tú): no se marcan con ✓ ni se esconden al silenciar; se resuelven al hacerlos */
 const T_COMPROMISO = ['pago', 'revision', 'devolucion', 'proxima', 'proceso'];
@@ -4027,6 +4045,7 @@ function estadoAlumno0(a) {
   const mes = new Set(ses.filter(s => s.fecha >= sumaDias(hoy, -27)).map(s => s.fecha + s.dia_id)).size;
   const seg = conSeguimiento(srv);
   const control = !seg ? null : revisionPendiente(srv, (c.revisiones || []).filter(r => r.alumno_id === a.id), c.revisionesErr) || (c.revisionesErr ? controlEnSemana(srv, lunes) : null);
+  novedadesAl(a.id).forEach(x => { sube('warn'); motivos.push(`📥 ${(S.c.perfiles.find(p => p.id === a.id)?.nombre || '').split(' ')[0]} ${NOV_AL[x.tema][1]}`); });
   if (AVISAME && !pausa) reglasAv(a.id).forEach(r => evalRegla(r, a, srv, c).forEach(m => { sube(r.rojo ? 'bad' : 'warn'); motivos.push(m); }));
   if (AVISAME) ayudaDe(a.id).forEach(m => { sube('bad'); motivos.push(m); });
   { const bn = bonoDe(a.id, srv); if (bn && bn.total) { const usadas = bn.hechas.length; const fb = fueraDeBono(bn); if (fb) { sube('warn'); motivos.push(`Bono agotado: ${usadas >= bn.total ? `ha usado las ${bn.total} sesiones` : `${usadas} de ${bn.total} usadas`} y tiene ${fb.n === 1 ? '1 reserva' : fb.n + ' reservas'} fuera del bono (desde el ${fCorta(fb.primera)})`); } else if (bn.quedan <= 0 && !bn.prox.length) { sube('warn'); const ci = cierreBono(srv, S.c.presenciales.filter(p => p.alumno_id === a.id)); motivos.push(`Bono agotado: ha usado las ${bn.total} sesiones${ci ? ` · tiene su resumen y la oferta en la app; se archiva el ${fCorta(ci.limite)}` : ''}`); } else if (bn.quedan <= 2 && usadas > 0) { sube('warn'); motivos.push(`Le ${bn.quedan === 1 ? 'queda 1 sesión' : `quedan ${bn.quedan} sesiones`} del bono (de ${bn.total})`); } } }
@@ -5473,7 +5492,7 @@ function vColaPiloto() {
 }
 function vTuDia() {
   const f = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
-  return `<section class="stack"><span class="eyebrow">${esc(f)}</span><h1>Tu día</h1></section>${tdTocaHoy()}${EcoR.card()}${vCapacidad()}${vColaPiloto()}${vPartidosHoy()}${tdCalendario()}${Consultas.vCoach()}${tdTareas()}${tdAlertasAlumnos()}${tdAlertasNegocio()}`;
+  return `<section class="stack"><span class="eyebrow">${esc(f)}</span><h1>Tu día</h1></section>${tdTocaHoy()}${EcoR.card()}${vCapacidad()}${vNovedadesTuDia()}${vColaPiloto()}${vPartidosHoy()}${tdCalendario()}${Consultas.vCoach()}${tdTareas()}${tdAlertasAlumnos()}${tdAlertasNegocio()}`;
 }
 /* Día de partido: aviso arriba con los jugadores que juegan hoy; al desplegar, datos del partido y su check-in */
 /* Al tocar el aviso del check-in (partido o lunes) se abre directamente el formulario */
@@ -7185,6 +7204,7 @@ function formMisMedidas() {
     const { error } = await guardarMedicion(row);
     if (error) { bt.disabled = false; return fallo(error, /row-level|policy/.test(error.message || '') ? 'Falta ejecutar el Bloque 12 en Supabase.' : undefined); }
     if (conFotos) { try { await Casos.subirDesde($('#f-mm'), row.fecha); } catch (err) { toast('Medidas guardadas, pero no las fotos: inténtalo desde Progreso'); } }
+    avisoCoach('nov_medidas');
     cerrarSheet(); toast(conFotos ? 'Medidas y fotos guardadas. ¡Gracias!' : 'Medidas guardadas. ¡Gracias!'); await cargarAlumno(S.user.id); render();
   });
 }
@@ -11407,7 +11427,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v672';
+const APP_VER = 'v673';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -11873,6 +11893,9 @@ document.addEventListener('click', async e => {
       alIr(b.dataset.id, b.dataset.m); break; }
     case 'alConfig': formAvisos(b.dataset.id); break;
     case 'avRegla': formRegla(b.dataset.id, +b.dataset.i); break;
+    case 'novVer': { const c = (S.c.consultas || []).find(x => x.id === +b.dataset.id); if (!c) break; const misma = (S.c.consultas || []).filter(x => x.alumno_id === c.alumno_id && x.tema === c.tema && x.estado !== 'visto');
+      misma.forEach(x => { x.estado = 'visto'; }); sb.from('consultas').update({ estado: 'visto' }).in('id', misma.map(x => x.id)).then(r => { if (r.error) console.warn(r.error.message); });
+      const dest = NOV_AL[c.tema][2]; if (dest === 'chat') { S.cqLista = false; await Consultas.accion({ dataset: { q: 'hilo', v: c.alumno_id }, closest: () => null }); } else await irA(c.alumno_id, { tab: dest }); break; }
     case 'avReglaX': { const aid = b.dataset.id, i = +b.dataset.i, cfg = { ...Alertas.cfg(aid) }, L = [...(cfg.reglas || [])]; if (!L[i] || !await confirmarApp(`¿Quitar la regla «${reglaTxt(L[i])}»?`, 'Quitar')) break; L.splice(i, 1); cfg.reglas = L; await Alertas.guardarCfg(aid, cfg); toast('Regla quitada'); render(); break; }
     case 'pesoVisto': await pesoVisto(b.dataset.id); toast('Cambios de peso revisados'); render(); break;
     case 'irAviso': marcaVisto(...(b.dataset.k ? [`nu|${b.dataset.id}|${b.dataset.k}`] : Nutricion.colaRevisiones().filter(q => q.a.id === b.dataset.id).flatMap(q => q.items.map(x => `nu|${b.dataset.id}|${x.motivo}`)))); irA(b.dataset.id, { tab: b.dataset.tab || null, sub: b.dataset.sub || null, ancla: b.dataset.ancla || null }); break;

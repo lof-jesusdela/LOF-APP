@@ -96,6 +96,7 @@ const Cuest = (() => {
     if (q.error) throw q.error;
     const row = q.data || { ...(ya || {}), ...fila };
     S.d.cuest = [row, ...(S.d.cuest || []).filter(x => x && x.tipo !== tipo)];
+    if (enviar && !ya?.enviado_at && typeof avisoCoach === 'function') avisoCoach(tipo === 'estilo' ? 'nov_estilo' : 'nov_pref');   /* aviso a Jesús (Jesús, 17 dic) */
     return row;
   }
 

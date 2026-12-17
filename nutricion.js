@@ -607,7 +607,8 @@ const Nutricion = (() => {
       case 'nuOpsTodas': S.nOpsTodas = true; render(); break;
       case 'nuEqIng': S.nIngG = +b.dataset.k; S.nDoc = 'equivalencias'; render(); window.scrollTo(0, 0); break;
       case 'nuImportar': formImportar(); break;
-      case 'nuFoto7': formFoto7(); break;
+      case 'nuFoto7': abrirSheet(`<div class="stack"><h2>📷 Tus comidas</h2><label class="btn full">📷 Elegir o hacer fotos<input type="file" id="cm-pick" accept="image/*" multiple hidden></label><button class="btn ghost full" data-act="nuSinFoto">✍️ Apuntar sin foto</button></div>`); break;
+      case 'nuSinFoto': formComidas([], true); break;
       case 's1Avisar': await avisarSemana1(); break;
       case 'nuR7Obs': formR7Obs(+b.dataset.id); break;
       case 'nuR7Conc': formR7Conc(); break;
@@ -1511,8 +1512,8 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       : `<button class="btn full ${listo ? '' : 'ghost'}" data-act="s1Avisar">${listo ? '✅ Registros completados · avisa a Jesús para tu llamada' : '✅ Ya lo tengo todo · avisa a Jesús para tu llamada'}</button>`;
     const grid = compacto ? `<button class="linkbtn small" data-act="tab" data-t="nutri" style="align-self:flex-start">Ver mi registro en calendario ›</button>` : rejillaR7(n.comidas.filter(x => x.fecha >= s.dias[0] && x.fecha <= s.dias[6]), s.dias);
     return `<section class="section" id="s1"><div class="s1-hero"><span class="eyebrow" style="color:#E9C75B">Tu semana 1 · día ${s.dia} de 7</span><b>Primero te conocemos</b><span class="small">${s.hechos} de 5 listos · cuando lo completes, Jesús prepara tu plan</span><div class="s1-bar"><i style="width:${s.hechos * 20}%"></i></div></div>
-      <div class="card stack" style="gap:8px"><label class="s1-cam">📷 Foto de lo que acabo de comer<input type="file" id="s1-cam" accept="image/*" multiple hidden></label>${tira}
-        <span class="small muted">Sin pesar ni escribir: la hora y la comida se ponen solas. <button class="linkbtn small" data-act="nuFoto7">Con nota o de otro día</button></span>${grid}</div>
+      <div class="card stack" style="gap:8px"><label class="s1-cam">📷 Subir mis comidas<input type="file" id="s1-cam" accept="image/*" multiple hidden></label>${tira}
+        <span class="small muted">Una o varias fotos a la vez: te preguntamos qué comida es y a qué hora. <button class="linkbtn small" data-act="nuSinFoto">✍️ Apuntar sin foto</button></span>${grid}</div>
       <div class="card stack" style="gap:0;margin-top:8px">${lista}</div>
       <div style="margin-top:8px">${aviso}</div></section>`;
   }
@@ -1532,7 +1533,8 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
     if (!files.length) return; ocupado?.(true, 'Enviando tu analítica a Jesús…');
     try { for (const [i, fl] of [...files].entries()) { const pdf = /pdf$/i.test(fl.type) || /\.pdf$/i.test(fl.name || ''), blob = pdf ? fl : await reducirImagen(fl, 2000), ruta = `${S.user.id}/analitica-${Date.now()}-${i}.${pdf ? 'pdf' : 'jpg'}`;
         const up = await sb.storage.from('consultas').upload(ruta, blob, { contentType: pdf ? 'application/pdf' : 'image/jpeg' }); if (up.error) throw up.error;
-        const { data, error } = await sb.from('consultas').insert({ alumno_id: S.user.id, tema: 'analitica', texto: i ? `🩸 Analítica (${i + 1})` : '🩸 Te envío mi analítica de sangre y orina', foto: ruta }).select(); if (error) throw error;
+        const fila = { alumno_id: S.user.id, tema: 'analitica', texto: i ? `🩸 Analítica (${i + 1})` : '🩸 Te envío mi analítica de sangre y orina', foto: ruta, estado: 'aviso' };
+        let { data, error } = await sb.from('consultas').insert(fila).select(); if (error && /estado|check/i.test(error.message || '')) { delete fila.estado; ({ data, error } = await sb.from('consultas').insert(fila).select()); } if (error) throw error;
         (S.d.consultas ||= []).unshift(...(data || [])); }
       toast('Analítica enviada a Jesús ✓'); render();
     } catch (err) { console.error(err); toast('No se ha podido enviar: ' + (err?.message || 'revisa la conexión').slice(0, 80)); } finally { ocupado?.(false); }
@@ -1544,17 +1546,68 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
     const { data, error } = await sb.from('consultas').insert({ alumno_id: S.user.id, tema: 'semana1', texto }).select(); if (error) return toast('No se ha podido avisar: ' + error.message.slice(0, 80));
     (S.d.consultas ||= []).unshift(...(data || [])); toast('¡Avisado! Jesús te escribirá para la llamada'); render();
   }
-  document.addEventListener('change', e => { const t = e.target; if (t.id === 's1-cam') { const f = [...t.files]; t.value = ''; subirRapida(f); } if (t.id === 's1-an') { const f = [...t.files]; t.value = ''; subirAnalitica(f); } });
+  document.addEventListener('change', e => { const t = e.target; if (t.id === 's1-cam' || t.id === 'cm-pick') { const f = [...t.files]; t.value = ''; if (f.length) formComidas(f); } if (t.id === 's1-an') { const f = [...t.files]; t.value = ''; subirAnalitica(f); } });
   /* Vista semanal del coach: 7 columnas (días) × filas (ingesta 1, 2, 3…) */
   const r7Base = f => { const r = resumenInc(f.plan || []), ult = (f.comidas || []).map(x => x.fecha).sort().pop();
     return r.inicio && r.inicio <= hoyISO() && (!ult || ult <= sumaDias(r.inicio, 6)) ? r.inicio : sumaDias(ult && ult < hoyISO() ? ult : hoyISO(), -6); };
+  /* Comidas con nombre (Jesús, 17 dic): se guardan en «momento». «Comida» se enseña como Almuerzo (las carpetas de Mis comidas usan «Comida»).
+     Las antiguas (1ª, 2ª, 3ª…) se colocan solas según cuántas hizo ese día; sin número, por la hora. No se cambia ningún dato. */
+  const MOM7 = [['Desayuno', 'Desayuno', '🍳', '08:30'], ['Media mañana', 'Media mañana', '🍎', '11:30'], ['Comida', 'Almuerzo', '🍽', '14:30'], ['Merienda', 'Merienda', '🥪', '18:00'], ['Cena', 'Cena', '🌙', '21:30'], ['Picoteo', 'Picoteo', '🥜', '']];
+  const momLab = k => { const z = MOM7.find(m => m[0] === k); return z ? `${z[2]} ${z[1]}` : esc(k); };
+  const porHora = h => { const m = /^(\d{1,2}):(\d{2})/.exec(h || ''); if (!m) return null; const t = +m[1] + +m[2] / 60; return t < 11 ? 'Desayuno' : t < 13 ? 'Media mañana' : t < 16.5 ? 'Comida' : t < 19.5 ? 'Merienda' : 'Cena'; };
+  function momDe(x, lista) {
+    const m = String(x?.momento || ''), z = MOM7.find(k => k[0] === m || k[1] === m); if (z) return z[0]; if (m === 'Otro') return 'Picoteo';
+    const n = ingDe(x); if (n) { const mx = Math.max(n, ...(lista || []).filter(y => y.fecha === x.fecha && !MOM7.some(k => k[0] === y.momento)).map(y => ingDe(y) || 0)); return nombresIng(Math.min(5, Math.max(3, mx)))[n - 1] || 'Cena'; }
+    return porHora(horaDe(x)) || 'Picoteo';
+  }
+  /* Subir comidas guiado: una o varias fotos (o sin foto); por cada una, qué comida es, la hora aproximada y un comentario */
+  function formComidas(files, sinFoto) {
+    const n = S.d?.nutri; if (!n) return;
+    const dias = ventana(), hoy = hoyISO(), L = sinFoto || !files?.length ? [{ f: null }] : files.map(f => ({ f }));
+    const yaDia = d => new Set(n.comidas.filter(x => x.fecha === d).map(x => momDe(x, n.comidas)));
+    const st = { dia: hoy, i: 0 }, sigDe = (prev, d) => { const ya = yaDia(d), start = prev ? MOM7.findIndex(m => m[0] === prev) + 1 : 0; return (MOM7.slice(start, 5).find(m => !ya.has(m[0])) || MOM7[Math.min(start, 4)] || MOM7[4])[0]; };
+    L.forEach((x, i) => { x.mom = L.length === 1 && !sinFoto ? (porHora(new Date().toTimeString().slice(0, 5)) || 'Comida') : sigDe(i ? L[i - 1].mom : null, st.dia); x.hora = L.length === 1 && !sinFoto ? new Date().toTimeString().slice(0, 5) : MOM7.find(m => m[0] === x.mom)[3]; x.obs = ''; x.horaMano = false; });
+    const urls = L.map(x => x.f ? URL.createObjectURL(x.f) : null);
+    const pinta = () => { const x = L[st.i], ult = st.i === L.length - 1;
+      $('#sheet-in').innerHTML = `<form class="stack" id="f-cm"><div class="row"><span class="eyebrow grow">${x.f ? (L.length > 1 ? `Foto ${st.i + 1} de ${L.length}` : 'Tu foto') : 'Apuntar sin foto'}</span><select id="cm-d" style="width:auto">${dias.slice().reverse().map(d => `<option value="${d}" ${d === st.dia ? 'selected' : ''}>${d === hoy ? 'Hoy' : d === sumaDias(hoy, -1) ? 'Ayer' : esc(fLarga(d))}</option>`).join('')}</select></div>
+        ${L.length > 1 ? `<div class="cm-th">${L.map((y, k) => `<span class="${k < st.i ? 'ok' : k === st.i ? 'now' : ''}" style="background-image:url('${urls[k]}')">${k < st.i ? '✓' : ''}</span>`).join('')}</div>` : ''}
+        ${x.f ? `<img src="${urls[st.i]}" alt="" class="cm-foto">` : ''}
+        <b>¿Qué comida es?</b><div class="cm-ch">${MOM7.map(m => `<button type="button" class="${x.mom === m[0] ? 'on' : ''}" data-m="${m[0]}">${m[1]}</button>`).join('')}</div>
+        <label class="f"><b>¿A qué hora, más o menos?</b><input type="time" id="cm-h" value="${esc(x.hora || '')}"></label>
+        <label class="f"><b>${x.f ? '¿Algo más? <span class="muted">(opcional)</span>' : '¿Qué comiste?'}</b><textarea id="cm-o" rows="3" placeholder="${x.f ? 'Ej.: con aceite de oliva, pan, una caña… o lo que no salga en la foto' : 'Ej.: un puñado de frutos secos y un café con leche'}">${esc(x.obs)}</textarea></label>
+        <p class="err" id="cm-err"></p>
+        <div class="row" style="gap:8px">${st.i ? '<button type="button" class="btn ghost" data-cm="atras">‹ Atrás</button>' : ''}<button class="btn grow" type="submit">${ult ? (L.length > 1 ? `Guardar las ${L.length} comidas` : 'Guardar') : 'Siguiente foto ›'}</button></div></form>`;
+      const F = $('#f-cm'), lee = () => { x.hora = $('#cm-h').value; x.obs = $('#cm-o').value.trim(); };
+      $('#cm-d').addEventListener('change', e => { st.dia = e.target.value; });
+      $('#cm-h').addEventListener('input', () => { x.horaMano = true; });
+      F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.m) { lee(); x.mom = b.dataset.m; if (!x.horaMano) x.hora = MOM7.find(m => m[0] === x.mom)[3] || x.hora; for (let k = st.i + 1; k < L.length; k++) if (!L[k].tocada) { L[k].mom = sigDe(L[k - 1].mom, st.dia); if (!L[k].horaMano) L[k].hora = MOM7.find(m => m[0] === L[k].mom)[3]; } x.tocada = true; pinta(); }
+        if (b.dataset.cm === 'atras') { lee(); st.i--; pinta(); } });
+      F.addEventListener('submit', async e => { e.preventDefault(); lee(); x.tocada = true;
+        if (!x.f && !x.obs) { $('#cm-err').textContent = 'Escribe qué comiste.'; return; }
+        if (!ult) { st.i++; pinta(); return; }
+        const bt = F.querySelector('[type=submit]'); bt.disabled = true; bt.textContent = 'Guardando…';
+        try { const names = typeof nombresIng === 'function' && typeof comidasDia === 'function' ? nombresIng(comidasDia(S.d.servicio)) : [];
+          for (const y of L) { let foto = null;
+            if (y.f) { const blob = await reducirImagen(y.f, 1280), ruta = `${S.user.id}/menu/${st.dia}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.jpg`; const up = await sb.storage.from('comidas').upload(ruta, blob, { contentType: 'image/jpeg' }); if (up.error) throw up.error; foto = ruta; }
+            const base = { alumno_id: S.user.id, fecha: st.dia, momento: y.mom, alimentos: [], foto, nota: y.obs || null, compartido: false };
+            let r = await sb.from('comidas_registro').insert({ ...base, hora: y.hora || null, n_ingesta: names.indexOf(y.mom) + 1 || null }).select().single();
+            if (r.error && /hora|n_ingesta|column/i.test(r.error.message || '')) r = await sb.from('comidas_registro').insert({ ...base, nota: [y.hora, y.obs].filter(Boolean).join(' · ') || null }).select().single();
+            if (r.error) throw r.error; n.comidas = [...n.comidas, r.data]; if (foto) await pedirFotos([foto]); }
+          if (S.d?.servicio?.foco?.tipo === 'foto_comida' && typeof marcarFoco === 'function') await marcarFoco(true, st.dia);
+          const s1 = semana1(n, S.d); if (s1 && s1.diasCon >= 7 && typeof avisoCoach === 'function') await avisoCoach('nov_registro7');   /* aviso a Jesús una sola vez */
+          S.nDia = st.dia; cerrarSheet(); toast(L.length > 1 ? `¡${L.length} comidas guardadas!` : '¡Guardada! Gracias'); render();
+        } catch (err) { console.error(err); bt.disabled = false; bt.textContent = 'Reintentar'; $('#cm-err').textContent = 'No se ha podido guardar' + (err?.message && !/fetch|network/i.test(err.message) ? ` (${err.message.slice(0, 100)})` : '. Revisa la conexión.'); }
+      }); };
+    abrirSheet('<div></div>'); pinta();
+  }
   /* Rejilla días × ingestas con sus fotos (la usan el coach y el alumno) */
   function rejillaR7(l, dias, celdaExtra) {
-    const fila = x => ingDe(x) || 9, maxI = Math.max(3, ...l.map(fila).filter(v => v < 9)), filas = [...Array(maxI)].map((_, i) => i + 1).concat(l.some(x => fila(x) === 9) ? [9] : []);
+    const fila = x => momDe(x, l), usados = new Set(l.map(fila)), filas = MOM7.filter(z => ['Desayuno', 'Comida', 'Cena'].includes(z[0]) || usados.has(z[0])).map(z => z[0]);
     const celda = (d, i) => l.filter(x => x.fecha === d && fila(x) === i).sort((p, q) => horaDe(p).localeCompare(horaDe(q))).map(x => { const us = fotosDe(x).map(fotoUrl).filter(Boolean);
       return `<div class="r7-c">${us[0] ? `<button class="img r7-img" data-act="verImagenes" data-s="${esc(us.join('|'))}"><img src="${esc(us[0])}" alt="" loading="lazy">${us.length > 1 ? `<span class="pill">+${us.length - 1}</span>` : ''}</button>` : ''}<span class="small muted">${esc(horaDe(x))}</span>${notaLimpia(x) || (x.alimentos || []).length ? `<span class="small">${esc((notaLimpia(x) || (x.alimentos || []).map(a => a?.nombre || a).filter(Boolean).join(', ')).slice(0, 60))}</span>` : ''}${celdaExtra ? celdaExtra(x) : ''}</div>`; }).join('');
     return `<div class="r7-wrap"><div class="r7-grid" style="--n:${dias.length}"><div class="r7-h"></div>${dias.map(d => `<div class="r7-h${d === hoyISO() ? ' hoy' : ''}"><b>${DIA3[fecha(d).getDay()]}</b> ${fecha(d).getDate()}</div>`).join('')}
-      ${filas.map(i => `<div class="r7-f">${i === 9 ? 'Sin nº' : i + 'ª'}</div>${dias.map(d => `<div class="r7-cel">${celda(d, i)}</div>`).join('')}`).join('')}</div></div>`;
+      ${filas.map(i => `<div class="r7-f">${momLab(i)}</div>${dias.map(d => `<div class="r7-cel">${celda(d, i)}</div>`).join('')}`).join('')}</div></div>`;
   }
   /* Alumno: si le has pedido fotos de comidas (foco «foto de comida»), ve su registro colocado por días e ingestas, arriba en Nutrición */
   function vRegistroFoco(n, d) {
@@ -1571,14 +1624,13 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
     if (!f.comidas) return '';
     const r = resumenInc(f.plan || []), ini0 = S.r7ini || r7Base(f), dias = [...Array(7)].map((_, i) => sumaDias(ini0, i));
     const l = f.comidas.filter(x => x.fecha >= dias[0] && x.fecha <= dias[6]), priv = (f.plan || []).find(z => z.clave === 'inc-registro7')?.datos || {}, obs = priv.obs || {};
-    const fila = x => ingDe(x) || 9;
-    const maxI = Math.max(3, ...l.map(fila).filter(v => v < 9)), filas = [...Array(maxI)].map((_, i) => i + 1).concat(l.some(x => fila(x) === 9) ? [9] : []);
+    const fila = x => momDe(x, l), usados = new Set(l.map(fila)), filas = MOM7.filter(z => ['Desayuno', 'Comida', 'Cena'].includes(z[0]) || usados.has(z[0])).map(z => z[0]);
     const celda = (d, i) => l.filter(x => x.fecha === d && fila(x) === i).sort((p, q) => horaDe(p).localeCompare(horaDe(q))).map(x => { const fs = fotosDe(x), us = fs.map(fotoUrl).filter(Boolean); return `<div class="r7-c ${obs[x.id] ? 'con' : ''}">${us[0] ? `<button class="img r7-img" data-act="verImagenes" data-s="${esc(us.join('|'))}"><img src="${esc(us[0])}" alt="" loading="lazy">${us.length > 1 ? `<span class="pill">+${us.length - 1}</span>` : ''}</button>` : fs.length ? '<span class="r7-sin">📷</span>' : ''}<div class="r7-t"><b>${esc(horaDe(x))}</b>${x.contexto ? ` · ${esc(x.contexto)}` : ''}${notaLimpia(x) ? `<span>${esc(notaLimpia(x))}</span>` : ''}${(x.alimentos || []).length ? `<span>${esc(alimentosTxt(x))}</span>` : ''}</div><button class="r7-obs" data-act="nuR7Obs" data-id="${x.id}" title="Tu observación (privada)">${obs[x.id] ? '📝 ' + esc(obs[x.id].slice(0, 60)) + (obs[x.id].length > 60 ? '…' : '') : '＋ observación'}</button></div>`; }).join('');
     const conc = priv.conc || {}, hayConc = Object.values(conc).some(v => Array.isArray(v) ? v.some(Boolean) : v);
     return `<section class="section"><div class="section-head"><h2>Registro de comidas · su semana</h2><div class="row" style="gap:6px"><button class="btn sm ghost" data-act="nuR7Mov" data-d="-7">‹</button><button class="btn sm ghost" data-act="nuR7Mov" data-d="7">›</button></div></div>
       <div class="small muted" style="margin:-6px 0 8px">${esc(fLarga(dias[0]))} – ${esc(fLarga(dias[6]))} · ${l.length} registros en ${new Set(l.map(x => x.fecha)).size} de 7 días</div>
       <div class="r7-wrap"><div class="r7-grid" style="--n:${dias.length}"><div class="r7-h"></div>${dias.map(d => `<div class="r7-h"><b>${DIA3[fecha(d).getDay()]}</b> ${fecha(d).getDate()}</div>`).join('')}
-        ${filas.map(i => `<div class="r7-f">${i === 9 ? 'Sin nº' : i + 'ª'}</div>${dias.map(d => `<div class="r7-cel">${celda(d, i)}</div>`).join('')}`).join('')}</div></div>
+        ${filas.map(i => `<div class="r7-f">${momLab(i)}</div>${dias.map(d => `<div class="r7-cel">${celda(d, i)}</div>`).join('')}`).join('')}</div></div>
       <div class="card stack" style="margin-top:12px"><div class="row"><b class="grow">Tus conclusiones del registro</b><span class="pill ${hayConc ? 'blue' : ''}">${hayConc ? 'Escritas' : 'Pendientes'}</span></div>
         <p class="small muted" style="margin:0">Son tuyas: feedback del desayuno y del resto de comidas, contexto de la semana y sus 3–4 primeros pasos. Se guardan en privado; cuando quieras se las publicas en «Análisis del registro de 7 días».</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="nuR7Conc">✎ ${hayConc ? 'Editar' : 'Escribir'} conclusiones</button><button class="btn sm ghost" data-act="nuR7Copia">📋 Copiar todo para ChatGPT</button></div></div></section>`;
@@ -1621,7 +1673,7 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
     const f = S.ficha, a = (S.c?.perfiles || []).find(p => p.id === f.id) || {}, r = resumenInc(f.plan || []), ini0 = S.r7ini || (r.inicio && r.inicio <= hoyISO() ? r.inicio : sumaDias(hoyISO(), -6)), dias = [...Array(7)].map((_, i) => sumaDias(ini0, i));
     const priv = (f.plan || []).find(z => z.clave === 'inc-registro7')?.datos || {}, obs = priv.obs || {}, c = priv.conc || {};
     const l = (f.comidas || []).filter(x => x.fecha >= dias[0] && x.fecha <= dias[6] && !x.compartido);
-    const t = [`REGISTRO DE 7 DÍAS · ${a.nombre || ''} · ${dias[0]} a ${dias[6]}`, ...dias.map(d => { const z = l.filter(x => x.fecha === d).sort((p, q) => (ingDe(p) || 9) - (ingDe(q) || 9) || horaDe(p).localeCompare(horaDe(q))); return `\n${fLarga(d)}${z.length ? '' : ': sin registros'}\n` + z.map(x => `- ${ingDe(x) ? ingDe(x) + 'ª ingesta' : x.momento || 'Comida'}${horaDe(x) ? ' · ' + horaDe(x) : ''}${x.contexto ? ' · ' + x.contexto : ''}${notaLimpia(x) ? ' · Alumno: ' + notaLimpia(x) : ''}${(x.alimentos || []).length ? ' · ' + alimentosTxt(x) : ''}${obs[x.id] ? ' · Jesús: ' + obs[x.id] : ''}`).join('\n'); }),
+    const t = [`REGISTRO DE 7 DÍAS · ${a.nombre || ''} · ${dias[0]} a ${dias[6]}`, ...dias.map(d => { const z = l.filter(x => x.fecha === d).sort((p, q) => MOM7.findIndex(m => m[0] === momDe(p, l)) - MOM7.findIndex(m => m[0] === momDe(q, l)) || horaDe(p).localeCompare(horaDe(q))); return `\n${fLarga(d)}${z.length ? '' : ': sin registros'}\n` + z.map(x => `- ${ingDe(x) ? ingDe(x) + 'ª ingesta' : x.momento || 'Comida'}${horaDe(x) ? ' · ' + horaDe(x) : ''}${x.contexto ? ' · ' + x.contexto : ''}${notaLimpia(x) ? ' · Alumno: ' + notaLimpia(x) : ''}${(x.alimentos || []).length ? ' · ' + alimentosTxt(x) : ''}${obs[x.id] ? ' · Jesús: ' + obs[x.id] : ''}`).join('\n'); }),
       '\nCONCLUSIONES DE JESÚS', ...CONC.filter(([k]) => c[k]).map(([k, tt]) => `${tt}: ${c[k]}`), (c.pasos || []).length ? 'Primeros pasos:\n' + c.pasos.map((p, i) => `${i + 1}. ${p}`).join('\n') : ''].filter(v => v !== '').join('\n');
     try { await navigator.clipboard.writeText(t); toast('Copiado: pégalo en ChatGPT junto al resto de su información'); } catch (e) { abrirSheet(`<div class="stack"><h2>Copia este texto</h2><textarea rows="16" style="font-size:12px">${esc(t)}</textarea></div>`); }
   }
