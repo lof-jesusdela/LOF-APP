@@ -5827,7 +5827,7 @@ const horarioDe = id => { const sv = id === S.d?.uid ? S.d?.servicio : S.c?.serv
   const js = k => { try { return JSON.parse(S.c?.fiscal?.[k + id] || 'null'); } catch (e) { return null; } };
   return { eq: h?.eq || js('equipo_') || {}, plan: h?.plan || js('plansem_') || {}, hora: h?.hora || js('horasem_') || {} }; };
 const planSem = id => horarioDe(id).plan, horarioEq = id => horarioDe(id).eq;
-const diasProg = (f, lunes) => { const pr = ctxEnSemana(f.contextos || [], lunes || lunesDe(hoyISO())) || f.progFull || f.prog; return (pr?.dias || []).slice().sort((x, y) => (x.numero || 0) - (y.numero || 0)); };
+const diasProg = (f, lunes) => { const pr = ctxEnSemana(f.contextos || [], lunes || lunesDe(hoyISO())) || f.progFull || f.prog; return (pr?.dias || []).filter(d => !d.oculto).sort((x, y) => (x.numero || 0) - (y.numero || 0)); };   /* los días quitados no salen */
 function vCalFut(a) {
   const f = S.ficha, { w, p } = futDe(a.id);
   const L0 = f.semFut || lunesDe(hoyISO()), ov = (f.planes || []).find(x => x.semana_inicio === L0)?.asig || null;
@@ -6127,6 +6127,42 @@ async function moverSesionCal(aid, lunes, num, k) {
   asig[num] = k;
   await guardarAsig(aid, lunes, asig, `Movido al ${DSEM_L[k]}`);
 }
+/* Eliminar un entreno previsto desde el calendario (Jesús, 20 dic): «solo esta semana» (la semana pasa a tener su copia y ahí se quita)
+   o «de todo el bloque» (se quita de su patrón y, si esta semana estaba modificada aparte, también de ella).
+   Se marca como quitado (no se borra): conserva su historial y se recupera desde el editor del bloque. No se renumera nada,
+   así ningún otro entreno cambia de día. */
+async function eliminarEntrenoCal(d, nom, alcance) {
+  const f = S.ficha, lun = d.dataset.l, diaId = +d.dataset.dia; if (!f || f.id !== d.dataset.al || !diaId) return;
+  const quitar = async id => { let { error } = await sb.from('dias').update({ oculto: true }).eq('id', id); if (error) ({ error } = await sb.from('dias').delete().eq('id', id)); if (error) throw error; };
+  const diasDe = async pid => ((await sb.from('dias').select('id,numero,nombre,titulo,oculto').eq('programa_id', pid)).data || []).sort((x, y) => x.numero - y.numero);
+  const clave = x => norm(x?.titulo || x?.nombre || '');
+  /* El mismo entreno en otra copia: por nombre y, si no, por su posición */
+  const pareja = (L, x, i) => L.find(y => !y.oculto && clave(y) && clave(y) === clave(x)) || (i >= 0 ? L[i] : null);
+  ocupado(true, 'Quitando el entreno…');
+  try {
+    const aj = ctxEnSemana(semanasAj(f), lun), enAj = !!aj && (aj.dias || []).some(x => x.id === diaId), base = patronSemana(f, lun).pr;
+    const origenId = enAj ? aj.id : (progDeDia(diaId) || base?.id), LO = origenId ? await diasDe(origenId) : [], io = LO.findIndex(x => x.id === diaId), yo = LO[io];
+    if (alcance === 'semana') {
+      let id = diaId;
+      if (!enAj) { const c = await asegurarSemana(f, lun); const LC = await diasDe(c.id), c1 = LC[io]; id = (c1 && clave(c1) === clave(yo) ? c1 : pareja(LC, yo, io))?.id; if (!id) throw new Error('No encuentro ese entreno en la copia de esta semana'); }
+      await quitar(id);
+    } else {
+      let idB = diaId;
+      if (enAj) { if (!base) throw new Error('No encuentro el patrón del bloque'); const LB = await diasDe(base.id); idB = pareja(LB, yo, io)?.id; if (!idB) throw new Error('No lo encuentro en el patrón del bloque: quítalo desde el editor del bloque'); await quitar(diaId); }
+      await quitar(idB);
+    }
+    await recargarContextosCoach(); await cargarProgramasFicha(f); await SemC.sincronizar?.(f, [lun])?.catch?.(e => console.warn(e));
+    toast(alcance === 'semana' ? `«${nom}» quitado solo esta semana` : `«${nom}» quitado del bloque · lo recuperas desde el editor`); render();
+  } catch (err) { fallo(err, 'No se ha podido quitar el entreno.'); } finally { ocupado(false); }
+}
+function formEliminarCal(d, nom) {
+  const f = S.ficha, lun = d.dataset.l, pasada = lun < lunesDe(hoyISO()), pt = patronSemana(f, lun), nb = pt.c?.nombre || '', otras = semanasAj(f).filter(x => x.contexto_desde > lun && (!pt.c?.fin || x.contexto_desde <= pt.c.fin)).length;
+  abrirSheet(`<div class="stack"><h2 style="margin:0">🗑 Eliminar «${esc(nom)}»</h2><p class="small muted" style="margin:0">¿Hasta dónde lo quitas?</p>
+    ${pasada ? '' : `<button type="button" class="btn ghost full el-op" data-el="semana"><b>Solo esta semana</b><small>Del ${esc(fCorta(lun))} al ${esc(fCorta(sumaDias(lun, 6)))}. El bloque no cambia.</small></button>`}
+    ${pt.pr ? `<button type="button" class="btn ghost full el-op" data-el="bloque" style="color:var(--bad)"><b>De todo el bloque${nb ? ` «${esc(nb)}»` : ''}</b><small>Deja de salir todas las semanas. Se guarda su historial y lo recuperas desde el editor del bloque.${otras ? ` Las ${otras} semanas que ya modificaste aparte no cambian.` : ''}</small></button>` : ''}
+    <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
+  document.querySelectorAll('[data-el]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); await eliminarEntrenoCal(d, nom, b.dataset.el); }));
+}
 (() => { let t = null, el = null, gh = null, x0 = 0, y0 = 0, on = false, info = null;
   /* Arrastre con Pointer Events (dedo, ratón y trackpad del iPad), como la agenda: mantener ~0,35 s y arrastrar a otra columna.
      Se guarda qué sesión es al empezar (alumno, semana, día), así sigue funcionando aunque la pantalla se repinte en medio. */
@@ -6164,7 +6200,7 @@ async function moverSesionCal(aid, lunes, num, k) {
             : `<button type="button" class="${cls}" data-cm="editar">✎ Editar este entreno en su programa</button>`; })() : ''}
         <button type="button" class="btn ghost full" data-cm="copiar">⧉ Copiar</button>
         <button type="button" class="btn ghost full" data-cm="mover">📅 Moverlo a otro día</button>
-        ${d.dataset.copia != null ? '<button type="button" class="btn ghost full" data-cm="quitar" style="color:var(--bad)">🗑 Quitar esta repetición</button>' : ''}
+        ${d.dataset.copia != null ? '<button type="button" class="btn ghost full" data-cm="quitar" style="color:var(--bad)">🗑 Quitar esta repetición</button>' : !d.dataset.ses && d.dataset.dia ? '<button type="button" class="btn ghost full" data-cm="eliminar" style="color:var(--bad)">🗑 Eliminar</button>' : ''}
         <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
       document.querySelectorAll('[data-cm]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.cm; cerrarSheet();
         if (k === 'ver') { if (S.ficha?.id === d.dataset.al) await verSesion(+d.dataset.ses); }
@@ -6174,6 +6210,7 @@ async function moverSesionCal(aid, lunes, num, k) {
           if (S.editor?.prog) { const nd = ix >= 0 ? [...(S.editor.prog.dias || []), ...(S.editor.prog.quitados || [])].find(x => x.numero === ix + 1) : null; if (nd && !nd.oculto) { S.editor.dia = nd.id; render(); window.scrollTo(0, 0); } } }
         else if (k === 'copiar') formCopiarCal(d, nom, pid);
         else if (k === 'quitar') { if (confirm('¿Quitar esta repetición de la semana?')) await quitarCopiaCal(d.dataset.al, d.dataset.l, +d.dataset.copia); }
+        else if (k === 'eliminar') setTimeout(() => formEliminarCal(d, nom), 60);
         else { d.dataset.menu = '1'; d.click(); delete d.dataset.menu; } }));
       return; }
     abrirSheet(`<div class="stack"><h2 style="margin:0">¿A qué día lo pasas?</h2><p class="small muted" style="margin:0">${esc(nom)} · ${d.dataset.ses ? 'ya hecha: cambia su fecha en el historial.' : 'solo cambia esta semana.'}</p>
@@ -11527,7 +11564,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v677';
+const APP_VER = 'v678';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
