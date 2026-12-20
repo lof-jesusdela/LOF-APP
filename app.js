@@ -2440,6 +2440,8 @@ function vPrevia(d) {
       <h3 class="pv-h">LO QUE HARÁS</h3>${bloques || '<p class="small muted">Este día aún no tiene ejercicios.</p>'}
     </div>
     <div class="pv-cta">${(() => { const z = S.sesion || {}, hay = Object.keys(z.valores || {}).length, x = z.id && (S.d?.sesiones || []).find(q => q.id === z.id), hecho = z.finMin || x?.duracion_min || x?.cansancio != null;
+      /* Tú viendo su entreno desde el calendario (Jesús, 20 dic · opción A): abajo, tu barra; «EMPEZAR» del alumno no sale (arrancaría su cronómetro) */
+      if (S.vista?.cal) return `<div class="pv-co"><button class="btn ghost grow" data-act="calEditar">✎ Editar este entreno</button><button class="btn grow" data-act="calEntrenar">▶ Entrenar con ${esc((S.vista?.nombre || '').split(' ')[0] || 'él')}</button></div><button class="linkbtn small" data-act="previaVer">👁 ${hecho && !z.inicio ? 'Ver lo que registró' : 'Verlo como él, sin cronómetro'}</button>`;
       if (hecho && !z.inicio) return `<span class="pv-hecho">✓ Ya lo has hecho${z.finMin ? ' · ' + z.finMin + ' min' : ''}${hay ? ' · ' + nSeriesReg(Object.values(z.valores)) + ' series' : ''}</span><button class="btn full pv-go" data-act="previaVer">VER TU ENTRENO</button><button class="btn full ghost" data-act="previaRepetir">🔁 Repetir entreno</button>`;
       if (z.inicio || hay) return `<button class="btn full pv-go" data-act="previaVer">CONTINUAR ENTRENO</button>`;
       return `<button class="btn ghost full pv-ver" data-act="previaVer">👁 Ver el entreno sin empezar el cronómetro</button><button class="btn full pv-go" data-act="previaEmpezar">EMPEZAR</button>`; })()}</div>
@@ -2450,7 +2452,7 @@ function vSesion() {
   prepararNavegacion(d);
   const ini = S.sesion?.inicio;
   const como = S.obj ? `<div class="cerrada" style="margin-bottom:10px"><span class="pill gold">${S.sesion?.editar ? 'Editando' : 'Entrenando a'}</span><span class="small grow">${esc(S.obj.nombre)}${S.sesion?.editar ? ' · sesión del ' + esc(fCorta(S.sesion.fecha)) : ''}</span><button class="btn sm ghost" data-act="${S.sesion?.editar ? 'terminar' : 'salirComo'}" style="background:#fff">${S.sesion?.editar ? 'Listo' : 'Salir'}</button></div>` : '';
-  if (S.previa === d.id && !S.sesion?.editar) { const C = S.vista?.cal || (S.modo === 'alumno' ? tiraAlumno(d) : null); return como + (C ? vCalTira(C) : '') + vPrevia(d) + (S.vista?.cal ? vCalAcc() : ''); }   // la portada sale siempre al abrir el día
+  if (S.previa === d.id && !S.sesion?.editar) { const C = S.vista?.cal || (S.modo === 'alumno' ? tiraAlumno(d) : null); return como + (C ? vCalTira(C) : '') + vPrevia(d); }   /* tus botones (Editar · Entrenar con…) van en la barra de abajo */   // la portada sale siempre al abrir el día
   if (S.sesion?.editar) return como + `<section class="stack"><span class="eyebrow">${esc(S.dia.nombre)}</span><h1>${esc(S.dia.titulo || S.dia.foco || S.dia.nombre)}</h1>${cicloSesion()}
     <p class="note">Corrige kg, repeticiones o RIR: los cambios de una serie ya marcada se guardan solos al salir de la casilla. Para añadir una serie que no apuntó, rellénala y marca el check. Para borrarla, quita el check.</p></section>
   <section class="section">${vBloquesDia(d, cont)}
@@ -11564,7 +11566,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v679';
+const APP_VER = 'v680';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
