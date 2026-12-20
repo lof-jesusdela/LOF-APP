@@ -549,7 +549,10 @@ Tandas.ed = {
       v.items = it.map(t => { const iso = Tandas.esIso(t); return { m: t.op?.mt || '', r: iso ? String(Tandas.segDe(t) || 30) : Tandas.limpiaR(t.r || ''), kg: numero(kgDe(t)) ?? '', rg: t.op?.rg || '' }; }); v.n = Math.max(2, it.length);
     }
     if (tipo === 'seriesmix') {
-      v.items = g.map(gr => { const t = gr.tramos[0], mt = t.op?.mt && t.op.mt !== 'Normal' ? t.op.mt : '', iso = Tandas.MET[mt]?.iso || Tandas.esIso(t);
+      const sinEt = r => Tandas.limpiaR(r || '').replace(/\s*\((superlento|explosivo|pesado)\)/gi, '').trim();
+      v.items = g.map(gr => { const t = gr.tramos[0], mt = t.op?.mt && t.op.mt !== 'Normal' ? t.op.mt : '', Mc = Tandas.MET[mt], iso = Mc?.iso || Tandas.esIso(t);
+        if (Mc && (Mc.tipo === 'contraste' || Mc.tipo === 'ucontraste')) { const t2 = gr.tramos[1] || {}, pa = t.tp || (Tandas.esIso(t) ? 'iso' : 'pesado'), pb = t2.tp || (Tandas.esIso(t2) ? 'iso' : Mc.isoUni ? 'normal' : 'explosivo');
+          return { m: mt, s: gr.s || 1, pa, pb, r: pa === 'iso' ? String(Tandas.segDe(t) || 20) : sinEt(t.r), kg: numero(kgDe(t)) ?? '', r2: pb === 'iso' ? String(Tandas.segDe(t2) || 20) : sinEt(t2.r), kg2: numero(kgDe(t2)) ?? '', rir: t.rir ?? '', d: gr.tramos[gr.tramos.length - 1].d ?? 90 }; }
         return { m: mt, s: gr.s || 1, r: iso ? String(Tandas.segDe(t) || Tandas.limpiaR(t.r || '') || 30) : Tandas.limpiaR(t.r || ''), kg: numero(kgDe(t)) ?? '', rir: t.rir ?? '', d: gr.tramos[gr.tramos.length - 1].d ?? 90 }; });
       if (v.items.length < 2) v.items = [{ m: 'Isométrico', s: 1, r: '30', kg: v.kg, d: 60 }, { m: '', s: 2, r: '10', kg: v.kg, rir: 2, d: 90 }];
       v.n = v.items.length;
@@ -577,9 +580,19 @@ Tandas.ed = {
   sel: (id, lbl, val, ops) => `<label>${lbl}<select data-a="${id}">${ops.map(([k, l]) => `<option value="${k}" ${String(val) === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`,
   contador: (id, lbl, val, min, max) => `<div class="as-cont"><span class="small">${lbl}</span><div class="row" style="gap:6px;align-items:center"><button type="button" class="mini" data-menos="${id}" aria-label="Quitar">−</button><b data-a-v="${id}">${val}</b><button type="button" class="mini" data-mas="${id}" data-max="${max}" data-min="${min}" aria-label="Añadir">＋</button></div></div>`,
   filaRango(k, o, o0) { return `<div class="as-grid" style="grid-template-columns:2fr 1fr">${this.txt('g' + k, `Rango o ajuste ${k + 1}`, o.rg, k ? 'Ej.: mitad superior' : 'Ej.: rango completo')}${this.txt('r' + k, 'Reps', o.r || o0.r || '10')}</div>`; },
+  S1C: [['pesado', 'Pesado (kilos)'], ['superlento', 'Superlento (6-3-6)'], ['iso', 'Isométrico (tiempo y peso)'], ['explosivo', 'Explosivo']],
+  S2C: M => [...(M?.isoUni ? [['normal', 'Repeticiones (isotónico)']] : []), ['explosivo', 'Explosivo'], ['pesado', 'Pesado (kilos)'], ['superlento', 'Superlento (6-3-6)'], ['iso', 'Isométrico (tiempo)']],
   METS_MIXTO: () => Object.keys(Tandas.MET).filter(n => !['Mixto', 'Series mixtas', 'Series parciales', 'Topset', 'Concentradas'].includes(n)),
   filaSerieMix(k, o) {
-    const ops = [['', 'Normal (dinámico)'], ...this.METS_MIXTO().map(n => [n, n])], iso = Tandas.MET[o.m]?.iso;
+    const ops = [['', 'Normal (dinámico)'], ...this.METS_MIXTO().map(n => [n, n])], iso = Tandas.MET[o.m]?.iso, Mc = Tandas.MET[o.m];
+    /* Bloque de Contrastes (Jesús, 20 dic): igual que Contrastes suelto, con su 1ª parte y, sin parar, su 2ª parte (p. ej. 20 s isométrico + 10 explosivas) */
+    if (Mc && (Mc.tipo === 'contraste' || Mc.tipo === 'ucontraste')) {
+      const pa = o.pa || 'iso', pb = o.pb || (Mc.isoUni ? 'normal' : 'explosivo'), lb = t => t === 'iso' ? 'Segundos' : Mc.tipo === 'ucontraste' ? 'Reps por lado' : 'Reps';
+      return `<div class="as-grid" style="padding:8px;border:1px solid var(--line);border-radius:10px">${this.sel('m' + k, `Método · bloque ${k + 1}`, o.m || '', ops)}${this.num('s' + k, 'Nº series', o.s || 1)}
+        ${this.sel('pa' + k, '1ª parte', pa, this.S1C)}${this.txt('r' + k, lb(pa), o.r || (pa === 'iso' ? '20' : '6'))}${this.num('k' + k, 'Peso 1ª parte (kg)', o.kg ?? '')}<span></span>
+        ${this.sel('pb' + k, '2ª parte · sin parar', pb, this.S2C(Mc))}${this.txt('qb' + k, lb(pb), o.r2 || (pb === 'iso' ? '20' : '10'))}${this.num('wb' + k, 'Peso 2ª parte (kg)', o.kg2 ?? '')}<span></span>
+        ${this.txt('i' + k, 'RIR', o.rir ?? '')}${this.num('d' + k, 'Descanso (s)', o.d ?? 90)}</div>`;
+    }
     return `<div class="as-grid" style="padding:8px;border:1px solid var(--line);border-radius:10px">${this.sel('m' + k, `Método · bloque ${k + 1}`, o.m || '', ops)}${this.num('s' + k, 'Nº series', o.s || 1)}${this.txt('r' + k, iso ? 'Segundos' : 'Reps', o.r || (iso ? '30' : '10'))}${this.num('k' + k, 'Peso (kg)', o.kg ?? '')}${this.txt('i' + k, 'RIR', o.rir ?? '')}${this.num('d' + k, 'Descanso (s)', o.d ?? 90)}</div>`;
   },
   filaMixto(k, o) {
@@ -687,8 +700,13 @@ Tandas.ed = {
         const kg2 = n('kg2') ?? (t1 === 'pesado' && t2 === 'explosivo' && kg ? kg * 0.5 : kg);   // pesado→explosivo: 50 %; el resto (p. ej. superlento→explosivo) con el mismo peso
         return [T({ s, r: r1, rir, kg: this.kg(kg), d: 0, tp: t1, op }), T({ r: r2, rir: R(a('rir2') || '0') ?? 0, kg: this.kg(kg2), d, tp: t2 })]; }
       case 'seriesmix': { const N = cnt('n');
-        return [...Array(N)].map((_, k) => { const mn = a('m' + k), m = Tandas.MET[mn] || {}, rv = a('r' + k) || (m.iso ? '30' : '10'), uni = m.tipo === 'uni' || m.tipo === 'doble' || m.tipo === 'ucontraste';
-          return T({ s: Math.max(1, n('s' + k) || 1), r: m.iso ? `${rv}´´ isométrico` : uni ? `${rv} x lado` : rv, rir: R(a('i' + k)), kg: this.kg(n('k' + k)), d: n('d' + k) ?? 90, tp: m.iso ? 'iso' : undefined, op: { mt: mn || 'Normal' } }); }); }
+        return [...Array(N)].flatMap((_, k) => { const mn = a('m' + k), m = Tandas.MET[mn] || {}, rv = a('r' + k) || (m.iso ? '30' : '10'), uni = m.tipo === 'uni' || m.tipo === 'doble' || m.tipo === 'ucontraste';
+          if (m.tipo === 'contraste' || m.tipo === 'ucontraste') {   /* 1ª parte y, sin parar, la 2ª: igual que Contrastes suelto */
+            const x = m.tipo === 'ucontraste' ? ' x lado' : '', eti = { superlento: ' (superlento)', explosivo: ' (explosivo)' }, pa = a('pa' + k) || 'iso', pb = a('pb' + k) || (m.isoUni ? 'normal' : 'explosivo');
+            const ra = a('r' + k) || (pa === 'iso' ? '20' : '6'), rb = a('qb' + k) || (pb === 'iso' ? '20' : '10'), kA = n('k' + k), kB = n('wb' + k) ?? (pa === 'pesado' && pb === 'explosivo' && kA ? kA * 0.5 : kA);
+            return [T({ s: Math.max(1, n('s' + k) || 1), r: pa === 'iso' ? `${ra}´´ isométrico` : ra + x + (eti[pa] || ''), rir: R(a('i' + k)), kg: this.kg(kA), d: 0, tp: pa, op: { mt: mn } }),
+              T({ r: pb === 'iso' ? `${rb}´´ isométrico` : rb + x + (eti[pb] || ''), rir: R(a('i' + k)), kg: this.kg(kB), d: n('d' + k) ?? 90, tp: pb })]; }
+          return [T({ s: Math.max(1, n('s' + k) || 1), r: m.iso ? `${rv}´´ isométrico` : uni ? `${rv} x lado` : rv, rir: R(a('i' + k)), kg: this.kg(n('k' + k)), d: n('d' + k) ?? 90, tp: m.iso ? 'iso' : undefined, op: { mt: mn || 'Normal' } })]; }); }
       case 'mixto': { const N = cnt('n');
         return [...Array(N)].map((_, k) => {
           const mn = a('m' + k), m = Tandas.MET[mn] || {}, rv = a('r' + k) || '8', kk = n('k' + k) ?? kg, op = { ...(mn ? { mt: mn } : {}), ...(a('g' + k) ? { rg: a('g' + k) } : {}) };
@@ -741,7 +759,7 @@ Tandas.ed = {
       if (ev.target.dataset.a === 'rm') { ev.target.dataset.auto = ''; const k = panel.querySelector('[data-a="kg"]'); const rm = numero(ev.target.value); if (k && rm) k.value = fmtNum(this.red(rm * 0.9), 2); }
       volcar();
     });
-    cont.addEventListener('change', ev => { const da = ev.target.dataset.a || ''; if (da === 'ps' || da === 'modo' || da === 'orden' || (da === 's' && cont.querySelector('[data-a="ps"]')) || (/^m\d$/.test(da) && cont.querySelector('.as-panel')?.dataset.tipo === 'seriesmix')) { volcar(); pintar(false); return; } if (/^t[12](\.\d+)?$/.test(da)) { const l = ev.target.closest('.as-grid').querySelector(`[data-a="r${da[1]}${da.slice(2)}"]`)?.closest('label'); if (l) l.firstChild.textContent = ev.target.value === 'iso' ? 'Segundos' : 'Reps'; volcar(); } if (ev.target.dataset.a === 'var') { const c = cont.querySelector('[data-a-v="bn"]'); if (c) c.textContent = ev.target.value === 'rp' ? 3 : 2; volcar(); } });
+    cont.addEventListener('change', ev => { const da = ev.target.dataset.a || ''; if (da === 'ps' || da === 'modo' || da === 'orden' || (da === 's' && cont.querySelector('[data-a="ps"]')) || (/^(m|pa|pb)\d$/.test(da) && cont.querySelector('.as-panel')?.dataset.tipo === 'seriesmix')) { volcar(); pintar(false); return; } if (/^t[12](\.\d+)?$/.test(da)) { const l = ev.target.closest('.as-grid').querySelector(`[data-a="r${da[1]}${da.slice(2)}"]`)?.closest('label'); if (l) l.firstChild.textContent = ev.target.value === 'iso' ? 'Segundos' : 'Reps'; volcar(); } if (ev.target.dataset.a === 'var') { const c = cont.querySelector('[data-a-v="bn"]'); if (c) c.textContent = ev.target.value === 'rp' ? 3 : 2; volcar(); } });
     cont.addEventListener('click', ev => {
       const b = ev.target.closest('[data-mas],[data-menos]'); if (!b) return; ev.preventDefault();
       const id = b.dataset.mas || b.dataset.menos, el = cont.querySelector(`[data-a-v="${id}"]`), mx = cont.querySelector(`[data-mas="${id}"]`), v = +el.textContent + (b.dataset.mas ? 1 : -1);
@@ -749,8 +767,8 @@ Tandas.ed = {
       const rg = cont.querySelector('[data-rangos]');
       if (rg && id === 'n') {
         const mix = cont.querySelector('.as-panel')?.dataset.tipo === 'mixto', gr = [...rg.children].map(c => ({ m: c.querySelector('[data-a^="m"]')?.value || '', r: c.querySelector('[data-a^="r"]')?.value || '', kg: c.querySelector('[data-a^="k"]')?.value || '', rg: c.querySelector('[data-a^="g"]')?.value || '' }));
-        if (cont.querySelector('.as-panel')?.dataset.tipo === 'seriesmix') { const lee = c => Object.fromEntries(['m', 's', 'r', 'k', 'i', 'd'].map(p => [p, c.querySelector(`[data-a^="${p}"]`)?.value ?? ''])), gs = [...rg.children].map(lee);
-          rg.innerHTML = [...Array(v)].map((_, k) => { const o = gs[k] || { ...(gs[gs.length - 1] || {}), m: '' }; return this.filaSerieMix(k, { m: o.m, s: o.s, r: o.r, kg: o.k, rir: o.i, d: o.d }); }).join(''); volcar(); return; }
+        if (cont.querySelector('.as-panel')?.dataset.tipo === 'seriesmix') { const lee = c => Object.fromEntries(['m', 's', 'r', 'k', 'i', 'd', 'pa', 'pb', 'qb', 'wb'].map(p => [p, c.querySelector(`[data-a^="${p}"]`)?.value ?? ''])), gs = [...rg.children].map(lee);
+          rg.innerHTML = [...Array(v)].map((_, k) => { const o = gs[k] || { ...(gs[gs.length - 1] || {}), m: '', pa: '', pb: '', qb: '', wb: '' }; return this.filaSerieMix(k, { m: o.m, s: o.s, r: o.r, kg: o.k, rir: o.i, d: o.d, pa: o.pa, pb: o.pb, r2: o.qb, kg2: o.wb }); }).join(''); volcar(); return; }
         rg.innerHTML = [...Array(v)].map((_, k) => { const o = gr[k] || {}, o0 = gr[gr.length - 1] || {}; return mix ? this.filaMixto(k, k < gr.length ? o : { r: o0.r }) : this.filaRango(k, k < gr.length ? { rg: o.rg, r: o.r } : {}, { r: o0.r }); }).join('');
       }
       const reps = cont.querySelector('[data-reps]');
