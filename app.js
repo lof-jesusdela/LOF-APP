@@ -11039,7 +11039,7 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
     const v = k => $(k).value.trim() || null;
     const fz = $('#b-fz').value, maq = maqSel(), mStd = MAQUINAS.includes($('#b-mq').value) ? $('#b-mq').value : null;
     const row = { letra: v('#b-l') || sig, nombre: v('#b-n') || 'Bloque', tipo: $('#b-t').value, agrupacion: v('#b-ag'), duracion: v('#b-du'), fc_objetivo: fz === 'otra' ? v('#b-fc') : fz === 'pc' ? (v('#b-pc') ? v('#b-pc').replace(/\s*%?\s*$/, ' %') : null) : fz ? 'Zona ' + fz : null, maquina: maq, detalle: v('#b-de'), video_url: v('#b-vi') };
-    if (row.tipo === 'cardio' && mStd && fotoMaquina(mStd) && !$('#b-img').files[0]) row.imagen_url = fotoMaquina(mStd);
+    if (row.tipo === 'cardio' && mStd && mStd !== 'Correr' && fotoMaquina(mStd) && !$('#b-img').files[0]) row.imagen_url = fotoMaquina(mStd);   // correr no: va con la foto de cada modalidad
     else if (row.tipo === 'cardio' && mStd && b?.imagen_url && !$('#b-img').files[0] && $('#b-adopta')?.checked) {
       const nom = 'Cardio · ' + mStd, ya = (S.c.ejercicios || []).find(x => normaliza(x.nombre) === normaliza(nom));
       const r = ya ? await sb.from('ejercicios').update({ imagen_url: b.imagen_url }).eq('id', ya.id).select().single() : await sb.from('ejercicios').insert({ nombre: nom, imagen_url: b.imagen_url, musculo: 'Cardio' }).select().single();
@@ -11050,7 +11050,7 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
     if (row.tipo === 'invisible') row.duracion = v('#b-idu');
     if (row.tipo === 'cardio' && $('#b-mq').value === 'Correr') { leerRun(); RUN.fases.forEach(F => F.tramos.forEach(t => { Object.keys(t.ind).forEach(k => { if (!t.ind[k]) delete t.ind[k]; }); })); const FF = RUN.fases.filter(F => F.tramos.length); if (FF.length) row.carrera = { fases: FF }; else if (b?.carrera) row.carrera = null; }
     else if (b?.carrera) row.carrera = null;
-    if (row.tipo === 'cardio' && $('#b-mq').value === 'Correr' && !$('#b-img').files[0] && b?.imagen_url) row.imagen_url = null;   // correr: fotos de cada modalidad
+    if (row.tipo === 'cardio' && $('#b-mq').value === 'Correr' && !$('#b-img').files[0]) row.imagen_url = null;   // correr: siempre las fotos de cada modalidad (antes, sin foto previa, se colaba la de «Cardio · Correr» y alternaba en cada guardado)
     if ($('#b-mo')?.value || b?.momento) row.momento = $('#b-mo')?.value || null;
     if (imgCat && row.tipo === 'movilidad' && !$('#b-img').files[0]) row.imagen_url = imgCat;
     const file = $('#b-img').files[0];
@@ -11688,7 +11688,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v684';
+const APP_VER = 'v685';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
