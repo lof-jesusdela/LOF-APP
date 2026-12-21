@@ -9926,10 +9926,11 @@ const Clip = {
   quitar() { let c = null; try { c = JSON.parse(localStorage.getItem(this.k) || 'null'); } catch (e) { } S.clipOff = c ? String(c.t || 'x') : 'todo'; try { localStorage.setItem(this.k + '-off', S.clipOff); localStorage.removeItem(this.k); } catch (e) { } document.getElementById('clip-barra')?.remove(); render(); },
   origen() { const E = S.editor, a = S.c.perfiles.find(x => x.id === (E.prog?.alumno_id || E.alumnoId)); return a ? a.nombre : E.plantilla ? 'plantilla «' + (E.prog?.nombre || '') + '»' : ''; },
   copiarDia(id) { const d = S.editor?.prog?.dias.find(x => x.id === id); if (!d) return; this.poner({ tipo: 'dia', nombre: nomDia(d), origen: this.origen(), dias_semana: null, dias: [JSON.parse(JSON.stringify(d))] }); toast(`Copiado: ${nomDia(d)}. Ve al programa de otro alumno y pulsa «Pegar»`); },
+  copiarBloque(id) { const d = S.editor?.prog?.dias.find(x => x.bloques_sesion.some(b => b.id === id)), b = d?.bloques_sesion.find(x => x.id === id); if (!b) return; const nom = b.nombre + (b.variante ? ' · ' + b.variante : ''); this.poner({ tipo: 'bloque', nombre: nom, origen: this.origen(), bloque: JSON.parse(JSON.stringify(b)) }); toast(`Copiado el bloque «${nom}». Ve al entreno o al alumno y pulsa «Pegar en…»`); },
   copiarProg() { const p = S.editor?.prog; if (!p) return; this.poner({ tipo: 'programa', nombre: p.nombre, origen: this.origen(), dias_semana: p.dias_semana, dias: JSON.parse(JSON.stringify(p.dias)) }); toast(`Copiado el programa «${p.nombre}». Pégalo en otro alumno`); },
   barra() {
     const c = this.hay(); if (!c || S.modo !== 'coach' || S.vista || S.prueba) return '';
-    return `<div id="clip-barra"><span class="grow">📋 <b>${esc(c.tipo === 'dia' ? c.nombre : 'Programa «' + c.nombre + '»')}</b>${c.origen ? ' · de ' + esc(c.origen) : ''}</span><button type="button" data-act="clipPegar">Pegar en…</button><button type="button" data-act="clipQuitar" aria-label="Vaciar portapapeles">✕</button></div>`;
+    return `<div id="clip-barra"><span class="grow">📋 <b>${esc(c.tipo === 'dia' ? c.nombre : c.tipo === 'bloque' ? 'Bloque «' + c.nombre + '»' : 'Programa «' + c.nombre + '»')}</b>${c.origen ? ' · de ' + esc(c.origen) : ''}</span><button type="button" data-act="clipPegar">Pegar en…</button><button type="button" data-act="clipQuitar" aria-label="Vaciar portapapeles">✕</button></div>`;
   },
   /* Inserta días (con bloques y ejercicios) en un programa; renombra según sea futbolista o no */
   /* Inserta en la posición pos (1 = primero; null = al final) y renumera el bloque */
@@ -9955,8 +9956,59 @@ const Clip = {
       }
     }
   },
+  /* Un bloque suelto: se inserta con una letra provisional y luego se reordenan las letras del entreno */
+  async insertarBloque(b, diaId) {
+    const { id, ejercicios_sesion, dia_id, ...bb } = b;
+    const { data: nb, error } = await sb.from('bloques_sesion').insert({ ...bb, letra: '~p', dia_id: diaId }).select().single(); if (error) throw error;
+    if ((ejercicios_sesion || []).length) { const { error: e3 } = await sb.from('ejercicios_sesion').insert(ejercicios_sesion.map(({ id: _e, ejercicios, bloque_id, ...x }) => ({ ...x, bloque_id: nb.id }))); if (e3) throw e3; }
+    return nb;
+  },
+  formPegarBloque(c) {
+    const E = S.editor, enEditor = !!E?.prog, aidEd = E?.prog?.alumno_id || E?.alumnoId || S.ficha?.id || '', blq = c.bloque;
+    const als = S.c.perfiles.filter(p => p.activo !== false && p.rol !== 'coach'); let dias = [], progs = [];
+    abrirSheet(`<form class="stack" id="f-clb"><h2>Pegar bloque</h2>
+      <p class="small"><b>${esc(c.nombre)}</b>${c.origen ? ' · de ' + esc(c.origen) : ''}. Se copia entero: ejercicios, pautas, fotos y vídeos. El original no cambia.</p>
+      ${enEditor ? `<label class="row small" style="gap:8px"><input type="radio" name="clb-d" value="aqui" checked style="width:20px;height:20px"> En este programa (${esc(E.prog.nombre)})</label>` : ''}
+      <label class="row small" style="gap:8px"><input type="radio" name="clb-d" value="alumno" ${enEditor ? '' : 'checked'} style="width:20px;height:20px"> En otro alumno</label>
+      <div class="stack" id="clb-alw" style="gap:8px" ${enEditor ? 'hidden' : ''}><label class="f">Alumno<select id="clb-al">${als.map(a => `<option value="${a.id}" ${a.id === aidEd ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label><label class="f">Programa<select id="clb-pr"></select></label></div>
+      <label class="f">¿En qué entreno?<select id="clb-dia"></select></label>
+      <label class="f" id="clb-pw">¿En qué posición?<select id="clb-pos"></select></label>
+      <p class="err" id="clb-err"></p><button class="btn full" type="submit">Pegar</button></form>`);
+    const aqui = () => document.querySelector('[name=clb-d]:checked').value === 'aqui';
+    const pintaPos = () => { const d = dias.find(x => x.id === +$('#clb-dia').value); $('#clb-pw').hidden = !d; if (d) $('#clb-pos').innerHTML = [['0', 'Al principio'], ...d.bloques_sesion.map((x, i) => [String(i + 1), `Después de ${x.letra} · ${x.nombre}${x.variante ? ' · ' + x.variante : ''}`])].map(([v, t], i, a) => `<option value="${v}" ${i === a.length - 1 ? 'selected' : ''}>${esc(t)}${i === a.length - 1 && i ? ' (al final)' : ''}</option>`).join(''); };
+    const pintaDias = () => { const prev = $('#clb-dia').value; $('#clb-dia').innerHTML = `<option value="nuevo">＋ Entreno nuevo (solo con este bloque)</option>` + dias.map(d => `<option value="${d.id}">Día ${d.numero} · ${esc(nomDia(d))}</option>`).join(''); $('#clb-dia').value = dias.some(d => String(d.id) === prev) ? prev : dias[0] ? String(dias[0].id) : 'nuevo'; pintaPos(); };
+    const pintaProg = () => { const pid = $('#clb-pr').value; dias = (progs.find(p => String(p.id) === pid)?.dias) || []; pintaDias(); };
+    const pinta = async () => {
+      $('#clb-alw').hidden = aqui(); $('#clb-err').textContent = '';
+      if (aqui()) { dias = E.prog.dias; return pintaDias(); }
+      const { data, error } = await sb.from('programas').select('id,nombre,activo,contexto_nombre,contexto_desde,contexto_hasta,dias(id,numero,nombre,titulo,oculto,bloques_sesion(id,letra,nombre,variante))').eq('alumno_id', $('#clb-al').value).order('id', { ascending: false });
+      if (error) return fallo(error, 'No se han podido leer sus programas.');
+      progs = (data || []).map(p => ({ ...p, dias: (p.dias || []).filter(d => !d.oculto).sort((a, b) => a.numero - b.numero).map(d => ({ ...d, bloques_sesion: (d.bloques_sesion || []).sort(ordBloque) })) }));
+      const act = progs.find(p => p.activo && !p.contexto_nombre), ctxs = progs.filter(p => p.contexto_nombre);
+      $('#clb-pr').innerHTML = (act ? `<option value="${act.id}">Programa actual · ${esc(act.nombre)}</option>` : '<option value="crear">＋ No tiene programa: se le crea uno</option>') + ctxs.map(p => `<option value="${p.id}">${esc(p.contexto_nombre)}${p.contexto_desde ? ` (${esc(fCorta(p.contexto_desde))} – ${esc(fCorta(p.contexto_hasta))})` : ''}</option>`).join('');
+      pintaProg();
+    };
+    pinta();
+    $('#f-clb').addEventListener('change', ev => { const id = ev.target.id; if (ev.target.name === 'clb-d' || id === 'clb-al') pinta(); else if (id === 'clb-pr') pintaProg(); else if (id === 'clb-dia') pintaPos(); });
+    $('#f-clb').addEventListener('submit', async e => {
+      e.preventDefault(); const bt = e.target.querySelector('[type=submit]'); if (bt.disabled) return; bt.disabled = true; bt.textContent = 'Pegando…';
+      try {
+        const enAqui = aqui(), aid = enAqui ? null : $('#clb-al').value, nom = aid ? (S.c.perfiles.find(x => x.id === aid) || {}).nombre || '' : '', dSel = $('#clb-dia').value;
+        if (dSel === 'nuevo') {
+          let progId = enAqui ? E.prog.id : $('#clb-pr').value;
+          if (progId === 'crear') { const { data: np, error } = await sb.from('programas').insert({ alumno_id: aid, nombre: 'Programa', dias_semana: 1, activo: true }).select().single(); if (error) throw error; progId = np.id; }
+          await this.pegarEn([{ nombre: blq.nombre, bloques_sesion: [{ ...blq, letra: 'A' }] }], +progId, null, enAqui ? editorSemana() : semanaFija(S.c.servicios.find(x => x.alumno_id === aid)));
+        } else {
+          const dia = dias.find(d => d.id === +dSel), pos = Math.min(+$('#clb-pos').value || 0, dia.bloques_sesion.length), nb = await this.insertarBloque(blq, dia.id);
+          const l = [...dia.bloques_sesion]; l.splice(pos, 0, nb); await reletrar({ bloques_sesion: l });
+        }
+        cerrarSheet(); toast(enAqui ? 'Bloque pegado' : `Bloque pegado en ${nom}`);
+        if (S.editor) await refrescarEditor(); else if (aid && S.ficha?.id === aid) await abrirFicha(aid);
+      } catch (err) { bt.disabled = false; bt.textContent = 'Pegar'; $('#clb-err').textContent = 'No se ha podido pegar: ' + (err.message || 'revisa la conexión'); if (S.editor) refrescarEditor(); }
+    });
+  },
   formPegar() {
-    const c = this.hay(); if (!c) return;
+    const c = this.hay(); if (!c) return; if (c.tipo === 'bloque') return this.formPegarBloque(c);
     const E = S.editor, enEditor = !!E?.prog, aidEd = E?.prog?.alumno_id || E?.alumnoId || S.ficha?.id || '';
     const als = S.c.perfiles.filter(p => p.activo !== false && p.rol !== 'coach');
     abrirSheet(`<form class="stack" id="f-clip"><h2>Pegar ${c.tipo === 'dia' ? 'entrenamiento' : 'programa'}</h2>
@@ -10700,7 +10752,7 @@ function vEditor() {
     <div class="row"><div class="grow"><span class="eyebrow">Día ${d.numero}${d.titulo ? ' · ' + esc(d.nombre) : ''}</span><h2>${esc(nomDia(d))}</h2>${tipoDiaDe(d) ? `<span class="pill ${conPartido(d) ? 'gold' : ''}">${tipoDiaDe(d)[2]} ${tipoDiaDe(d)[1]}</span>` : ''}<div class="small muted">${esc([d.alterna_con != null && `🔁 alterna con Día ${d.alterna_con}`, d.foco, d.volumen && '⏱ ' + d.volumen, d.intensidad && 'complejidad ' + d.intensidad.toLowerCase()].filter(Boolean).join(' · '))}</div></div><button class="btn sm ghost" data-act="edDia" data-id="${d.id}">Editar día</button></div>
     ${conPartido(d) && E.alumnoId ? (() => { const pt = partidoDelDia(d, (S.c.partidos || []).filter(x => x.alumno_id === E.alumnoId)); return `<div class="aprox stack" style="gap:6px">${pt ? vPartidoMini(pt, `<button class="btn sm ghost" data-act="partido" data-al="${E.alumnoId}" data-id="${pt.id}">Editar</button>`) : `<div class="row small"><span class="grow">🏟️ Aún no hay partido apuntado para este ${esc(DIAS.find(x => esDia(d, norm(x))) || 'día').toLowerCase()}</span><button class="btn sm" data-act="partido" data-al="${E.alumnoId}" data-f="${fechaDiaSemana(d, lunesDe(hoyISO())) >= hoyISO() ? fechaDiaSemana(d, lunesDe(hoyISO())) : sumaDias(fechaDiaSemana(d, lunesDe(hoyISO())) || hoyISO(), 7)}">＋ Partido</button></div>`}</div>`; })() : ''}
     ${d.bloques_sesion.map(b => `<div class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:10px">
-      <div class="row" style="flex-wrap:wrap"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">${esc(b.nombre)}${b.variante ? ` <span class="pill blue">${esc(b.variante)}</span>` : ''}</h3>${(() => { const k = d.bloques_sesion.indexOf(b), pr = d.bloques_sesion[k - 1]; return b.tipo === 'fuerza' && pr?.tipo === 'fuerza' ? `<button class="btn sm ghost" data-act="unirBloque" data-id="${b.id}" title="Pasa sus ejercicios al bloque ${esc(pr.letra)}">⤒ Unir con ${esc(pr.letra)}</button>` : ''; })()}<button class="btn sm ghost" data-act="dupBloque" data-id="${b.id}">⧉ Duplicar</button><button class="btn sm ghost" data-act="edBloque" data-id="${b.id}">✎ Editar bloque</button></div>
+      <div class="row" style="flex-wrap:wrap"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">${esc(b.nombre)}${b.variante ? ` <span class="pill blue">${esc(b.variante)}</span>` : ''}</h3>${(() => { const k = d.bloques_sesion.indexOf(b), pr = d.bloques_sesion[k - 1]; return b.tipo === 'fuerza' && pr?.tipo === 'fuerza' ? `<button class="btn sm ghost" data-act="unirBloque" data-id="${b.id}" title="Pasa sus ejercicios al bloque ${esc(pr.letra)}">⤒ Unir con ${esc(pr.letra)}</button>` : ''; })()}<button class="btn sm ghost" data-act="dupBloque" data-id="${b.id}">⧉ Copiar</button><button class="btn sm ghost" data-act="edBloque" data-id="${b.id}">✎ Editar bloque</button></div>
       ${b.agrupacion ? `<div class="small muted">${esc(b.agrupacion)}</div>` : ''}
       ${b.tipo === 'fuerza' ? `${edEjercicios(b, (e, i) => `<div class="ed-ej" data-ejid="${e.id}" data-blq="${b.id}">${(() => { const u = e.imagen_url || (S.c.ejercicios || []).find(x => x.id === e.ejercicio_id)?.imagen_url; return u ? `<img class="ed-mini" src="${esc(u)}" alt="" loading="lazy" data-act="edEj" data-id="${e.id}">` : `<span class="ed-mini ed-sin" data-act="edEj" data-id="${e.id}" title="Sin foto: toca para añadirla">📷</span>`; })()}<div class="grow" data-act="edEj" data-id="${e.id}" style="cursor:pointer;min-width:0"><b class="small">${i + 1}. ${esc(e.nombre || e.ejercicios?.nombre || '')}</b><div class="small muted">${resumen(e)}</div></div>${i > 0 ? `<button class="mini" data-act="separarEj" data-id="${e.id}" aria-label="Separar en un bloque nuevo desde este ejercicio" title="Separar en un bloque nuevo desde aquí">✂</button>` : ''}<button class="mini" data-act="aBloque" data-id="${e.id}" aria-label="Mover a otro bloque" title="Mover a otro bloque">⇄</button><button class="mini" data-act="moverEj" data-id="${e.id}" data-dir="-1" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>↑</button><button class="mini" data-act="moverEj" data-id="${e.id}" data-dir="1" aria-label="Bajar" ${i === b.ejercicios_sesion.length - 1 ? 'disabled' : ''}>↓</button></div>`)}
         <button class="btn sm ghost" data-act="edEj" data-bloque="${b.id}" style="align-self:flex-start">+ Añadir ejercicio</button>` : `<div class="row" style="gap:10px">${(b.imagen_url || (esContrasteFrioCalor(b) && IMG_CONTRASTE) || miniYoutube(b.video_url) || fotosCardio(b)[0]) ? `<img class="ed-mini" src="${esc(b.imagen_url || (esContrasteFrioCalor(b) && IMG_CONTRASTE) || miniYoutube(b.video_url) || fotosCardio(b)[0])}" alt="" loading="lazy" data-act="verImagen" data-src="${esc(b.imagen_url)}" onerror="this.outerHTML='<span class=&quot;ed-mini ed-sin&quot;>⚠</span>'">` : ''}<div class="small muted">${esc(b.tipo === 'cardio' ? [b.duracion, fcTexto(b.fc_objetivo, fcEditor()), b.maquina].filter(Boolean).join(' · ') : 'Movilidad')}</div></div>`}
@@ -11425,7 +11477,9 @@ function formDuplicar(id) {
   const p = S.editor.prog, dia0 = p.dias.find(d => d.bloques_sesion.some(b => b.id === id)), blq = dia0?.bloques_sesion.find(b => b.id === id); if (!blq) return;
   const nomD = d => `Día ${d.numero} · ${nomDia(d)}${d.nombre && d.titulo ? ' (' + d.nombre + ')' : ''}`;
   const posiciones = d => [['0', 'Al principio'], ...d.bloques_sesion.map((x, i) => [String(i + 1), `Después de ${x.letra} · ${x.nombre}`])].map(([v, t], i, a) => `<option value="${v}" ${i === a.length - 1 ? 'selected' : ''}>${esc(t)}${i === a.length - 1 ? ' (al final)' : ''}</option>`).join('');
-  abrirSheet(`<form class="stack" id="f-dup"><h2>Duplicar bloque</h2><p class="small muted" style="margin-top:-6px">${esc(blq.letra)} · ${esc(blq.nombre)}${blq.tipo === 'fuerza' ? ` · ${blq.ejercicios_sesion.length} ejercicios` : ''}. Se copia entero y se abre para que lo ajustes.</p>
+  abrirSheet(`<form class="stack" id="f-dup"><h2>Copiar bloque</h2><p class="small muted" style="margin-top:-6px">${esc(blq.letra)} · ${esc(blq.nombre)}${blq.variante ? ' · ' + esc(blq.variante) : ''}${blq.tipo === 'fuerza' ? ` · ${blq.ejercicios_sesion.length} ejercicios` : ''}. Se copia entero.</p>
+    <div class="card stack" style="gap:8px"><b>En otro alumno o en un entreno nuevo</b><span class="small muted">Lo copias y luego eliges dónde pegarlo: en un entreno que ya tenga (y en qué posición) o como entreno nuevo.</span><button type="button" class="btn full" data-act="clipBloque" data-id="${blq.id}">📋 Copiar para pegar</button></div>
+    <b style="margin-top:4px">Duplicar en este programa</b>
     <label class="f">¿En qué día lo pones?<select id="dp-d">${p.dias.map(d => `<option value="${d.id}" ${d.id === dia0.id ? 'selected' : ''}>${esc(nomD(d))}</option>`).join('')}</select></label>
     <label class="f">¿En qué posición?<select id="dp-p">${posiciones(dia0)}</select></label>
     <p class="err" id="dp-err"></p><button class="btn full" type="submit" id="dp-b">Duplicar y editar</button></form>`);
@@ -11704,7 +11758,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v686';
+const APP_VER = 'v687';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12370,6 +12424,7 @@ document.addEventListener('click', async e => {
     case 'guiaPaso': Guia.mover(+b.dataset.d); break;
     case 'guiaModo': Guia.cambiar(); break;
     case 'clipDia': Clip.copiarDia(+b.dataset.id); break;
+    case 'clipBloque': cerrarSheet(); Clip.copiarBloque(+b.dataset.id); break;
     case 'fusDia': formFusionDia(+b.dataset.id); break;
     case 'moverDia': await moverDia(+b.dataset.id, +b.dataset.dir); break;
     case 'numDia': formNumDia(+b.dataset.id); break;
