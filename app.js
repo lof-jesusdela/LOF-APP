@@ -4481,10 +4481,12 @@ function vBloquesHist(f, a) {
     ${antes.length ? `<details class="blq-ban card"><summary><b>📚 Programas anteriores</b> <span class="small muted">· ${antes.length}</span></summary><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">${antes.slice().reverse().map(p => `<button class="btn sm ghost" data-act="abrirProg" data-id="${p.id}">${esc(p.nombre || 'Programa')}</button>`).join('')}${(f.guardados || []).map(g => `<button class="btn sm ghost" data-act="abrirProg" data-id="${g.id}">🗂 ${esc(g.contexto_nombre || g.nombre || 'Guardado')}</button>`).join('')}</div></details>` : ''}</div></section>`;
 }
 function vBloqueTop(f, a) {
-  const L0 = lunesDe(hoyISO()), fija = semanaFija(f.srv), { pr: pat, c: bl } = patronSemana(f, L0), cur = fija ? pat : progActual(f), esCtx = !!cur?.contexto_desde;
+  /* «Editar bloque» abre SIEMPRE el bloque (Jesús, 21 dic): antes, si esta semana tenía su copia («Semana del …»), abría la copia y los cambios se quedaban solo en esa semana */
+  const L0 = lunesDe(hoyISO()), fija = semanaFija(f.srv), { pr: pat, c: bl } = patronSemana(f, L0), cur = pat, esCtx = !!cur?.contexto_desde, ajHoy = !fija ? ctxEnSemana(semanasAj(f), L0) : null;
   const dias = (cur?.dias || []).filter(d => !d.oculto).slice().sort((x, y) => (x.numero || 0) - (y.numero || 0));
   const semBl = bl ? Math.floor((fecha(L0) - fecha(lunesDe(bl.ini))) / 6048e5) + 1 : null;
-  const edit = !cur ? `<button class="btn sm" data-act="editarPrograma" data-id="${a.id}">Crear ${fija ? 'semana patrón' : 'programa'}</button>` : esCtx && !fija ? `<button class="btn sm" data-act="abrirProg" data-id="${cur.id}">✎ Editar bloque</button>` : `<button class="btn sm" data-act="editarPrograma" data-id="${a.id}">✎ Editar ${fija ? 'semana patrón' : 'bloque'}</button>`;
+  const edit = (!cur ? `<button class="btn sm" data-act="editarPrograma" data-id="${a.id}">Crear ${fija ? 'semana patrón' : 'programa'}</button>` : esCtx && !fija ? `<button class="btn sm" data-act="abrirProg" data-id="${cur.id}">✎ Editar bloque</button>` : !fija ? `<button class="btn sm" data-act="abrirProg" data-id="${cur.id}">✎ Editar bloque</button>` : `<button class="btn sm" data-act="editarPrograma" data-id="${a.id}">✎ Editar semana patrón</button>`)
+    + (ajHoy && !/^Semana del /.test(ajHoy.contexto_nombre || '') ? '' : ajHoy ? `<div class="aprox small" style="margin-top:8px;flex-basis:100%">✏️ <b>Esta semana tiene su propia copia</b> («${esc(ajHoy.contexto_nombre)}»): lo que cambies en el bloque no se ve esta semana. <span class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sm ghost" data-act="sesionesContexto" data-id="${ajHoy.id}">✎ Editar solo esta semana</button><button class="btn sm ghost" data-act="pasarBloque" data-id="${ajHoy.id}">★ Pasarla al bloque</button></span></div>` : '');
   /* El bloque del proceso ya cambió pero aún no tiene su semana patrón: se sigue usando la del bloque anterior. Avisarlo claro */
   const hereda = fija && bl?.n && cur && cur.ciclo !== bl.n;
   const avisoHereda = hereda ? `<div class="card aprox" style="border:2px solid #C9A227;margin-bottom:10px"><b>⚠ ${esc(nomCiclo(bl))} todavía no tiene semana patrón</b><p class="small" style="margin:4px 0 8px">Por eso aquí y en su app sigue saliendo la de <b>${esc((cur.nombre || '').replace(/^Bloque · /, ''))}</b>. Crea la del bloque nuevo (copiando esta para editarla) o pega una que tengas copiada.</p><button class="btn sm" data-act="nuevoCicloDe" data-id="${a.id}" data-c="${bl.n}">＋ Crear la de ${esc(nomCiclo(bl))}</button></div>` : '';
@@ -4527,8 +4529,9 @@ function vSemanasNav(f, a) {
   const destinos = [[L0, 'esta semana'], [sumaDias(L0, 7), 'la próxima']].filter(([d]) => d !== l && !ctxEnSemana(semanasAj(f), d));
   const b = (cls, act, txt, extra = '') => `<button class="btn ${cls}" data-act="${act}" ${extra}>${txt}</button>`;
   const prin = pasada ? '' : aj ? b('full', 'sesionesContexto', '✎ Editar esta semana', `data-id="${aj.id}"`) : pat ? b('full', 'semAjustar', '✎ Modificar solo esta semana', `data-l="${l}"`) : '';
-  const sec = (pasada ? (aj ? destinos.map(([d, t]) => b('sm ghost', 'semCopiar', `⧉ Copiar a ${t}`, `data-src="${aj.id}" data-l="${d}"`)) : [])
-    : [(aj || pat)?.dias?.length ? b('sm ghost', 'semDefecto', '📅 Repartir de lunes a domingo', `data-l="${l}"`) : '', fija && aj && !tmp ? b('sm ghost', 'hacerPatron', '★ Hacerla patrón del bloque', `data-id="${aj.id}"`) : '', (ant || patronSemana(f, sumaDias(l, -7)).pr) ? b('sm ghost', 'semCopiarAnt', '⧉ Copiar semana anterior', `data-l="${l}"`) : '',
+  const pasarB = !fija && aj && !tmp ? b('sm ghost', 'pasarBloque', '★ Pasarla al bloque', `data-id="${aj.id}"`) : '';   /* lo que se editó en esta semana pasa a ser el bloque desde aquí */
+  const sec = (pasada ? (aj ? [...destinos.map(([d, t]) => b('sm ghost', 'semCopiar', `⧉ Copiar a ${t}`, `data-src="${aj.id}" data-l="${d}"`)), pasarB].filter(Boolean) : [])
+    : [(aj || pat)?.dias?.length ? b('sm ghost', 'semDefecto', '📅 Repartir de lunes a domingo', `data-l="${l}"`) : '', fija && aj && !tmp ? b('sm ghost', 'hacerPatron', '★ Hacerla patrón del bloque', `data-id="${aj.id}"`) : pasarB, (ant || patronSemana(f, sumaDias(l, -7)).pr) ? b('sm ghost', 'semCopiarAnt', '⧉ Copiar semana anterior', `data-l="${l}"`) : '',
       Clip.hay() ? b('sm gold', 'semPegar', `📥 Pegar «${esc(Clip.hay().nombre)}»`, `data-l="${l}"`) : '']).filter(Boolean);
   return `<div class="sem-acc"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ${estado[0]}">${estado[1]}</span>${ajustes && !pasada ? `<button class="linkbtn small" data-act="semReset" data-l="${l}">↺ Recolocar como patrón</button>` : ''}</div>
     ${prin}${sec.length ? `<div class="sem-acc-g">${sec.join('')}</div>` : ''}
@@ -4549,9 +4552,9 @@ function vSemanaEnCurso(f, a) {
       <p class="note">Toca un día para verlo tal como lo ve ${esc(nom)}.</p>` : '<div class="empty">Sin entrenamientos en esta semana.</div>'}</div></section>`;
 }
 function vBloqueActual(f, a) {
-  const pr = progActual(f), P = proceso(f.srv), nom = (a.nombre || '').split(' ')[0], esCtx = !!pr?.contexto_desde;
+  const pr = semanaFija(f.srv) ? progActual(f) : patronSemana(f, lunesDe(hoyISO())).pr, P = proceso(f.srv), nom = (a.nombre || '').split(' ')[0], esCtx = !!pr?.contexto_desde;   /* el bloque, no la copia de esta semana */
   const cab = P && !P.antes && !P.fuera ? `${esc(nomCiclo(P.cc))} · semana ${P.semCiclo} de ${P.cc.sem}` : 'Programa activo';
-  return `<section class="section"><div class="section-head"><h2>Bloque de entrenamiento actual</h2>${esCtx ? `<button class="btn sm ghost" data-act="abrirProg" data-id="${pr.id}">✎ Editar</button>` : `<button class="btn sm ghost" data-act="editarPrograma" data-id="${a.id}">${pr ? '✎ Editar' : 'Crear programa'}</button>`}</div>
+  return `<section class="section"><div class="section-head"><h2>Bloque de entrenamiento actual</h2>${esCtx || (pr && !semanaFija(f.srv)) ? `<button class="btn sm ghost" data-act="abrirProg" data-id="${pr.id}">✎ Editar</button>` : `<button class="btn sm ghost" data-act="editarPrograma" data-id="${a.id}">${pr ? '✎ Editar' : 'Crear programa'}</button>`}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="asignarPlantilla" data-al="${a.id}">＋ Asignar plantilla</button><button class="btn sm ghost" data-act="editarBloques">✎ Semanas de los bloques</button>${pr ? `<button class="btn sm ghost" data-act="guardarPlantilla" data-id="${pr.id}">Guardar como plantilla</button>` : ''}</div>
     ${pr ? `<div class="card stack"><div><span class="eyebrow">${cab}</span><h3>${esc(pr.contexto_nombre || pr.nombre)}</h3><div class="small muted">${esCtx ? esc(fCtx(pr)) + ' · ' : ''}${pr.dias.length} ${pr.dias.length === 1 ? 'entrenamiento' : 'entrenamientos'}${pr.dias_semana ? ` · ${pr.dias_semana} días por semana` : ''}</div></div>
       <div>${pr.dias.map(d => `<div class="line" data-act="verPlan" data-p="${pr.id}" data-d="${d.id}" style="cursor:pointer"><span class="pill gold num">${d.numero}</span><div class="grow"><b class="small">${esc(nomDia(d))}</b>${d.titulo ? ` <span class="small muted">· ${esc(d.nombre)}</span>` : ''}${d.foco ? ` <span class="small muted">· ${esc(d.foco)}</span>` : ''}<div class="small muted">${d.bloques_sesion.filter(b => b.tipo === 'fuerza').reduce((t, b) => t + b.ejercicios_sesion.length, 0)} ejercicios${d.bloques_sesion.some(b => b.tipo !== 'fuerza') ? ' · ' + [...new Set(d.bloques_sesion.filter(b => b.tipo !== 'fuerza').map(b => b.tipo))].join(' y ') : ''}</div></div><span class="small" style="color:var(--blue-text)">Ver ›</span></div>`).join('')}</div>
@@ -5745,6 +5748,26 @@ async function migrarAsigSemana(f, lunes, baseId, npId) {
   if (data) f.planes = [data, ...(f.planes || []).filter(x => x.semana_inicio !== lunes)];
 }
 /* Una semana preparada (contexto) pasa a ser la semana patrón: deja de tener fechas y se activa; la patrón anterior queda guardada (inactiva) */
+/* «★ Pasarla al bloque» (Jesús, 21 dic): una semana modificada («Semana del …») pasa a ser su bloque desde esa semana.
+   Con bloque con fechas: el bloque anterior acaba el domingo de antes y esta versión sigue hasta el final del bloque (el historial no cambia).
+   Sin bloque con fechas (su programa): pasa a ser su programa y el anterior queda en «Programas anteriores». */
+async function pasarBloque(id) {
+  const f = S.ficha, c = (f?.contextos || []).find(x => x.id === id); if (!f || !c) return;
+  if (semanaFija(f.srv)) return hacerPatron(id);
+  const lun = lunesDe(c.contexto_desde), bq = ctxEnSemana((f.contextos || []).filter(esBloqueP), lun), base = bq || f.progFull, nomB = bq ? (bq.contexto_nombre || bq.nombre.replace(/^Bloque · /, '')) : (base?.nombre || 'su programa');
+  if (!await confirmarApp(bq ? `«${c.contexto_nombre}» pasará a ser el bloque «${nomB}» desde el ${fCorta(lun)} hasta el ${fCorta(bq.contexto_hasta)}. Lo anterior al ${fCorta(lun)} no cambia.` : `«${c.contexto_nombre}» pasará a ser su programa desde ya. El de ahora («${nomB}») queda en «Programas anteriores».`, 'Pasarla al bloque')) return;
+  ocupado(true, 'Pasando la semana al bloque…');
+  try {
+    if (bq) {
+      const r1 = await sb.from('programas').update(lun > bq.contexto_desde ? { contexto_hasta: sumaDias(lun, -1) } : { contexto_hasta: sumaDias(bq.contexto_desde, -1), contexto_nombre: `${nomB} · versión anterior` }).eq('id', bq.id); if (r1.error) throw r1.error;
+      const r2 = await sb.from('programas').update({ nombre: bq.nombre, contexto_nombre: bq.contexto_nombre || nomB, contexto_desde: lun, contexto_hasta: bq.contexto_hasta, ...(bq.dias_semana ? { dias_semana: bq.dias_semana } : {}) }).eq('id', id); if (r2.error) throw r2.error;
+    } else {
+      const r1 = await sb.from('programas').update({ activo: false }).eq('alumno_id', f.id).is('contexto_desde', null).neq('id', id); if (r1.error) throw r1.error;
+      const r2 = await sb.from('programas').update({ contexto_desde: null, contexto_hasta: null, contexto_nombre: null, activo: true, nombre: base?.nombre || 'Programa' }).eq('id', id); if (r2.error) throw r2.error;
+    }
+    await recargarContextosCoach(); await cargarProgramasFicha(f); if (S.editor?.prog?.id === id) await abrirEditor(S.editor.alumnoId, id, true); toast(`Hecho: es su bloque desde el ${fCorta(lun)}`); render();
+  } catch (err) { fallo(err, 'No se ha podido pasar la semana al bloque.'); } finally { ocupado(false); }
+}
 async function hacerPatron(id) {
   const f = S.ficha, c = (f?.contextos || []).find(x => x.id === id); if (!c) return;
   const P = proceso(f.srv), bl = patronSemana(f, c.contexto_desde).c || (P && !P.antes && !P.fuera ? P.cc : null), sug = `${bl ? nomCiclo(bl) : 'Programa'} · semana patrón`;
@@ -6139,9 +6162,9 @@ async function eliminarEntrenoCal(d, nom, alcance) {
   const quitar = async id => { let { error } = await sb.from('dias').update({ oculto: true }).eq('id', id); if (error) ({ error } = await sb.from('dias').delete().eq('id', id)); if (error) throw error; };
   const diasDe = async pid => ((await sb.from('dias').select('id,numero,nombre,titulo,oculto').eq('programa_id', pid)).data || []).sort((x, y) => x.numero - y.numero);
   const clave = x => norm(x?.titulo || x?.nombre || '');
-  /* El mismo entreno en otra copia: por nombre y, si no, por su posición */
+  /* El mismo entreno en otra copia: por su nombre (por posición solo al crear la copia de la semana, que sale idéntica al bloque) */
   const pareja = (L, x, i) => L.find(y => !y.oculto && clave(y) && clave(y) === clave(x)) || (i >= 0 ? L[i] : null);
-  ocupado(true, 'Quitando el entreno…');
+  ocupado(true, 'Quitando el entreno…'); let soloSem = false;
   try {
     const aj = ctxEnSemana(semanasAj(f), lun), enAj = !!aj && (aj.dias || []).some(x => x.id === diaId), base = patronSemana(f, lun).pr;
     const origenId = enAj ? aj.id : (progDeDia(diaId) || base?.id), LO = origenId ? await diasDe(origenId) : [], io = LO.findIndex(x => x.id === diaId), yo = LO[io];
@@ -6151,17 +6174,17 @@ async function eliminarEntrenoCal(d, nom, alcance) {
       await quitar(id);
     } else {
       let idB = diaId;
-      if (enAj) { if (!base) throw new Error('No encuentro el patrón del bloque'); const LB = await diasDe(base.id); idB = pareja(LB, yo, io)?.id; if (!idB) throw new Error('No lo encuentro en el patrón del bloque: quítalo desde el editor del bloque'); await quitar(diaId); }
-      await quitar(idB);
+      if (enAj) { const LB = base ? await diasDe(base.id) : []; idB = pareja(LB, yo, -1)?.id || null; await quitar(diaId); }   /* solo por nombre: nunca se quita otro entreno por estar en la misma posición */
+      if (idB) await quitar(idB); else soloSem = true;
     }
     await recargarContextosCoach(); await cargarProgramasFicha(f); await SemC.sincronizar?.(f, [lun])?.catch?.(e => console.warn(e));
-    toast(alcance === 'semana' ? `«${nom}» quitado solo esta semana` : `«${nom}» quitado del bloque · lo recuperas desde el editor`); render();
+    toast(alcance === 'semana' ? `«${nom}» quitado solo de esa semana` : soloSem ? `«${nom}» no estaba en el bloque: quitado de esa semana` : `«${nom}» quitado del bloque · lo recuperas desde el editor`); render();
   } catch (err) { fallo(err, 'No se ha podido quitar el entreno.'); } finally { ocupado(false); }
 }
 function formEliminarCal(d, nom) {
   const f = S.ficha, lun = d.dataset.l, pasada = lun < lunesDe(hoyISO()), pt = patronSemana(f, lun), nb = pt.c?.nombre || '', otras = semanasAj(f).filter(x => x.contexto_desde > lun && (!pt.c?.fin || x.contexto_desde <= pt.c.fin)).length;
   abrirSheet(`<div class="stack"><h2 style="margin:0">🗑 Eliminar «${esc(nom)}»</h2><p class="small muted" style="margin:0">¿Hasta dónde lo quitas?</p>
-    ${pasada ? '' : `<button type="button" class="btn ghost full el-op" data-el="semana"><b>Solo esta semana</b><small>Del ${esc(fCorta(lun))} al ${esc(fCorta(sumaDias(lun, 6)))}. El bloque no cambia.</small></button>`}
+    <button type="button" class="btn ghost full el-op" data-el="semana"><b>Solo ${pasada ? 'en esa semana' : 'esta semana'}</b><small>Del ${esc(fCorta(lun))} al ${esc(fCorta(sumaDias(lun, 6)))}. El bloque no cambia.</small></button>
     ${pt.pr ? `<button type="button" class="btn ghost full el-op" data-el="bloque" style="color:var(--bad)"><b>De todo el bloque${nb ? ` «${esc(nb)}»` : ''}</b><small>Deja de salir todas las semanas. Se guarda su historial y lo recuperas desde el editor del bloque.${otras ? ` Las ${otras} semanas que ya modificaste aparte no cambian.` : ''}</small></button>` : ''}
     <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
   document.querySelectorAll('[data-el]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); await eliminarEntrenoCal(d, nom, b.dataset.el); }));
@@ -10547,7 +10570,11 @@ function vEditor() {
   return `<section class="stack"><button class="btn sm ghost" data-act="cerrarEditor" style="align-self:flex-start">← Volver</button><span class="eyebrow">${E.plantilla ? 'Plantilla · ' + esc(p?.categoria || 'sin categoría') : E.ctx ? (/^Semana del /.test(E.ctx.contexto_nombre || '') ? `✏️ Solo la semana del ${esc(fCorta(E.ctx.contexto_desde))} de ${esc(a.nombre || '')} · no cambia la semana patrón` : `${esBloqueP(E.ctx) ? 'Bloque' : 'Contexto temporal'} de ${esc(a.nombre || '')} · ${esc(fCtx(E.ctx))} · ${E.ctx.dias_semana} entrenos/semana`) : semanaFija(S.ficha?.srv) && E.alumnoId === S.ficha?.id && !E.progId ? `★ Semana patrón del bloque de ${esc(a.nombre || '')} · se repite cada semana que no hayas modificado` : 'Programa de ' + esc(a.nombre || '')}</span><h1>${p ? esc(p.nombre) : 'Sin programa'}</h1>${E.alumnoId ? vSelectorProgs(E.alumnoId, p?.id) : ''}
     <div class="row" style="gap:8px;flex-wrap:wrap">${p ? `<button class="btn sm ghost" data-act="nuevoPrograma">Cambiar nombre</button><button class="btn sm" data-act="edDia">Añadir día</button>${p.dias.length ? '<button class="btn sm ghost" data-act="clipProg">📋 Copiar programa</button>' : ''}${Clip.hay() ? `<button class="btn sm gold" data-act="clipPegar">📥 Pegar ${Clip.hay().tipo === 'dia' ? 'día' : 'programa'}</button>` : ''}${editorEsFutbol() && p.dias.length < 7 ? '<button class="btn sm ghost" data-act="semanaCompleta">📅 Completar semana (lunes a domingo)</button>' : ''}${E.plantilla ? `<button class="btn sm gold" data-act="probarPlantilla" data-id="${p.id}">👁 Ver como alumno de prueba</button>` : E.ctx ? '' : '<button class="btn sm gold" data-act="nuevoCiclo">Nuevo ciclo (copiar)</button>'}` : `<button class="btn sm" data-act="nuevoPrograma">Crear programa</button>`}</div>
     ${p && !editorSemana() && !esFlex(p) && p.dias.length ? `<div class="aprox small row" style="gap:8px;flex-wrap:wrap"><span class="grow">Este programa usa días de la semana. Para alumnos que no son futbolistas, mejor <b>Día 1, Día 2…</b>: el alumno elige cuándo los hace.</span><button class="btn sm" data-act="aDiasN">Pasar a Día 1, 2, 3…</button></div>` : ''}
-    ${(() => { const f = S.ficha; if (E.plantilla || !p || !f || f.id !== E.alumnoId) return ''; const cur = progActual(f); if (!cur || cur.id === p.id) return '';
+    ${(() => { const f = S.ficha; if (E.plantilla || !p || !f || f.id !== E.alumnoId) return '';
+      /* Editando la copia de UNA semana (Jesús, 21 dic): que se vea claro, con la salida al bloque, para que los cambios no se queden en esa semana sin querer */
+      if (!semanaFija(f.srv) && /^Semana del /.test(p.contexto_nombre || '') && p.contexto_desde) { const bq = patronSemana(f, lunesDe(p.contexto_desde)).pr;
+        return `<div class="aprox row" style="border:2px solid #C9A227;gap:8px;flex-wrap:wrap;align-items:center"><span class="grow small">✏️ <b>Estás editando solo la semana del ${esc(fCorta(p.contexto_desde))}.</b> Lo que cambies aquí no pasa a su bloque${bq ? ` («${esc((bq.contexto_nombre || bq.nombre || '').replace(/^Bloque · /, ''))}»)` : ''} ni a las demás semanas.</span><button class="btn sm gold" data-act="pasarBloque" data-id="${p.id}">★ Pasarla al bloque</button>${bq ? `<button class="btn sm ghost" data-act="abrirProg" data-id="${bq.id}">Ir al bloque</button>` : ''}</div>`; }
+      const cur = progActual(f); if (!cur || cur.id === p.id) return '';
       const L = lunesDe(hoyISO()), nP = esc(p.contexto_nombre || p.nombre || 'este programa'), nC = esc(cur.contexto_nombre || cur.nombre || 'otro programa');
       if (!p.contexto_desde && semanaFija(f.srv)) return '';   /* futbolistas: la semana patrón se edita aunque esta semana esté modificada */
       if (p.contexto_desde && p.contexto_desde > L) return `<div class="aprox small">◷ Estás preparando «${nP}», que empieza el ${esc(fCorta(p.contexto_desde))}. Ahora entrena «${nC}».</div>`;
@@ -11567,7 +11594,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v681';
+const APP_VER = 'v682';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12163,6 +12190,7 @@ document.addEventListener('click', async e => {
     case 'activarPushCoach': { if (await activarPush()) { S.pushCoach = 'ok'; toast('Listo: te avisaré en este dispositivo'); } Consultas.abrirLista(); break; }
     case 'avisoVisto': { const id = +b.dataset.id; await sb.from('avisos').update({ visto_at: new Date().toISOString() }).eq('id', id); S.d.avisos = (S.d.avisos || []).filter(x => x.id !== id); S.tab = b.dataset.t || 'hoy'; S.dia = null; render(); window.scrollTo(0, 0); break; }
     case 'hacerPatron': await hacerPatron(+b.dataset.id); break;
+    case 'pasarBloque': await pasarBloque(+b.dataset.id); break;
     case 'avisarTodos': avisarSemanaTodos(); break;
     case 'avisarSemana': b.disabled = true; await avisarSemana(b.dataset.al, b.dataset.l); b.disabled = false; break;
     case 'semCopiarAnt': b.disabled = true; await copiarSemanaAnterior(b.dataset.l); b.disabled = false; break;
