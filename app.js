@@ -1145,7 +1145,7 @@ function vCarrera(c, o = {}) {
     const obj = [I.distancia, I.tiempo].filter(Boolean).join(' · ') || I.reps || I.series && `${I.series} series` || '';
     const meta = objsDe(t).length ? objsTxt(t, vam, mx) : I.ritmo ? `Ritmo ${rit(I.ritmo)}` : z ? `Zona ${z}` : I.zonas ? I.zonas : I.fc ? `${I.fc}` : '';
     const sub = [z && zt && t.obj?.tipo !== 'tiempo' && !(t.obj?.tipo && +t.obj.zona === z), I.ritmo && z && `Zona ${z}`, I.fc && (I.ritmo || z || I.zonas) && `FC ${I.fc}`, I.reps && obj !== I.reps && I.reps, I.series && !obj.includes('series') && `${I.series} series`, I.rec && `Recuperación: ${I.rec}`, I.zonas && meta !== I.zonas && I.zonas].filter(Boolean);
-    const nom = solo && fase !== 'principal' ? FASES.find(x => x[0] === fase)?.[1] : t.tipo || 'Tramo', ico = solo && ICO[fase] ? ICO[fase] : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${rec ? '<path d="M6 6l6 6 6-6M6 12l6 6 6-6"/>' : '<path d="M6 18l6-6 6 6M6 12l6-6 6 6"/>'}</svg>`;
+    const nom = t.nom || (solo && fase !== 'principal' ? FASES.find(x => x[0] === fase)?.[1] : t.tipo || 'Tramo'), ico = solo && ICO[fase] ? ICO[fase] : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${rec ? '<path d="M6 6l6 6 6-6M6 12l6 6 6-6"/>' : '<path d="M6 18l6-6 6 6M6 12l6-6 6 6"/>'}</svg>`;
     return `<div class="row" style="gap:12px;align-items:flex-start;padding:10px 0"><span style="font-size:18px;line-height:1.3;color:var(--blue-text, #2f6df6)">${ico}</span>
       <div class="grow stack" style="gap:2px"><div class="row" style="gap:8px;align-items:baseline"><b class="grow">${esc(nom)}</b>${meta ? `<span class="small" style="color:var(--blue-text, #2f6df6);font-weight:700;text-align:right">➜ ${esc(meta)}</span>` : ''}</div>
       ${obj ? `<span class="muted">${esc(obj)}</span>` : ''}${sub.length ? `<span class="small muted">${sub.map(esc).join(' · ')}</span>` : ''}${t.obs ? `<span class="small" style="margin-top:4px">${esc(t.obs)}</span>` : ''}</div></div>`; };
@@ -11009,7 +11009,7 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
     if (t.ind) objsDe(t).forEach(o => { if (o.tipo === 'ritmo') delete t.ind.ritmo; else if (o.tipo === 'fc') delete t.ind.fc; });
     return objsDe(t).map(o => objTramo(o, FC.vam, FC.mx) || (o.tipo === 'ritmo' ? 'Ritmo' : o.tipo === 'fc' ? 'FC' : 'Tiempo')).join(' · '); };
   const OTROS = INDICADORES.filter(([k]) => !['tiempo', 'distancia', 'ritmo', 'fc'].includes(k));
-  const fila = (t, fi, i, fase) => { const key = `${fi}-${i}`, ale = aleR(t), nom = (fase !== 'principal' && RUN.fases[fi].tramos.length === 1) ? FASES[fi][1] : t.tipo || 'Paso';
+  const fila = (t, fi, i, fase) => { const key = `${fi}-${i}`, ale = aleR(t), nom = t.nom || ((fase !== 'principal' && RUN.fases[fi].tramos.length === 1) ? FASES[fi][1] : t.tipo || 'Paso');
     const cab = `<button type="button" class="row" data-r="abre" data-f="${fi}" data-i="${i}" style="gap:12px;align-items:flex-start;padding:12px 0;width:100%;background:none;border:0;text-align:left;cursor:pointer;color:inherit">
       <span style="font-size:18px;line-height:1.3;color:var(--blue-text, #2f6df6)">${icoR(t, fase)}</span><span class="grow stack" style="gap:2px"><b>${esc(nom)}</b><span class="muted">${esc(objR(t))}</span></span>${ale ? `<span class="small" style="color:var(--blue-text, #2f6df6);font-weight:700;text-align:right;max-width:55%">➜ ${esc(ale)}</span>` : ''}</button>`;
     if (abierto !== key) return cab;
@@ -11018,6 +11018,7 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
     return cab + `<div class="stack" style="gap:10px;padding:0 0 12px 30px">
       ${fase === 'principal' ? `<div class="seg"><button type="button" aria-pressed="${!rec}" data-r="clase" data-v="ej" data-f="${fi}" data-i="${i}">Ejercicio</button><button type="button" aria-pressed="${rec}" data-r="clase" data-v="rec" data-f="${fi}" data-i="${i}">Recuperación</button></div>` : ''}
       <label class="f">Tipo de paso<select data-k="tipo" data-f="${fi}" data-i="${i}">${[...new Set([t.tipo, ...TIPOS_TRAMO].filter(Boolean))].map(x => `<option ${x === t.tipo ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+      <label class="f">Nombre que ve el alumno <span class="muted small">(opcional)</span><input type="text" data-k="nom" data-f="${fi}" data-i="${i}" value="${esc(t.nom || '')}" placeholder="${esc(t.tipo || 'Paso')} · ej. Escaleras, Cuestas, Umbral" list="run-noms" maxlength="40"></label>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label class="f">Tipo de objetivo<select data-k="otipo" data-f="${fi}" data-i="${i}">${[['libre', 'Libre'], ['distancia', 'Distancia'], ['tiempo', 'Tiempo']].map(([v, l]) => `<option value="${v}" ${v === ot ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         ${ot !== 'libre' ? `<label class="f">Objetivo<input type="text" data-k="oval" data-f="${fi}" data-i="${i}" value="${esc(I[ot] || '')}" placeholder="${ot === 'distancia' ? 'Ej. 200 m · 3 km' : 'Ej. 5 min · 30 s'}"></label>` : '<span></span>'}</div>
       <span class="small"><b>Qué le indicas</b> <span class="muted">(puedes marcar varios: verá todos)</span></span>
@@ -11036,7 +11037,7 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
   const pintarRun = () => {
     const w = $('#b-run'), on = $('#b-t').value === 'cardio' && $('#b-mq').value === 'Correr'; w.hidden = !on; if (!on) return;
     const add = (fi, txt, r = 'add', extra = '') => `<button type="button" class="row" data-r="${r}" data-f="${fi}" ${extra} style="gap:12px;padding:12px 0;width:100%;background:none;border:0;text-align:left;cursor:pointer;color:var(--blue-text, #2f6df6);font-weight:600">${txt}</button>`;
-    w.innerHTML = `<b class="small">Sesión de carrera</b>` + RUN.fases.map((F, fi) => {
+    w.innerHTML = `<b class="small">Sesión de carrera</b><datalist id="run-noms">${['Series', 'Escaleras', 'Cuestas', 'Umbral', 'Cambios de ritmo', 'Fartlek', 'Progresivo', 'Recuperación', 'Trote suave', 'Caminar'].map(x => `<option value="${x}">`).join('')}</datalist>` + RUN.fases.map((F, fi) => {
       const fase = F.fase;
       if (fase !== 'principal') return F.tramos.length ? tarj('', F.tramos.map((t, i) => fila(t, fi, i, fase)).join(sep) + sep + add(fi, `＋ Añadir paso al ${FASES[fi][1].toLowerCase()}`))
         : tarj('', `<button type="button" class="row" data-r="add" data-f="${fi}" style="gap:12px;padding:12px 0;width:100%;background:none;border:0;text-align:left;cursor:pointer;color:inherit"><span style="font-size:18px;color:var(--blue-text, #2f6df6)">${fase === 'calentamiento' ? '↗' : '↘'}</span><span class="grow stack" style="gap:2px"><b>${FASES[fi][1]}</b><span class="muted">Omitir · toca para añadirlo</span></span></button>`);
@@ -11052,16 +11053,17 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
     if (el.dataset.k === 'oval') { const k = t.ind.distancia != null ? 'distancia' : 'tiempo'; t.ind[k] = el.value.trim(); }
     else if (el.dataset.k === 'aval') { const o = objsDe(t).find(x => x.tipo === el.dataset.t); if (o) { o.valor = el.value.trim() || null; setObjs(t, objsDe(t)); } }
     else if (el.dataset.k === 'ind') { const v = el.value.trim(); if (v) t.ind[el.dataset.n] = v; else delete t.ind[el.dataset.n]; }
-    else if (el.dataset.k === 'obs') t.obs = el.value; });
+    else if (el.dataset.k === 'obs') t.obs = el.value;
+    else if (el.dataset.k === 'nom') { const v = el.value.trim(); if (v) t.nom = v; else delete t.nom; } });
   $('#b-run').addEventListener('change', ev => { const el = ev.target, t = el.dataset.k && runT(el); if (!t) return; t.ind ||= {}; const k = el.dataset.k;
     if (k === 'tipo') { const zp = zonaN(t.tipo); t.tipo = el.value; const zn = zonaN(t.tipo); objsDe(t).forEach(o => { if (o.tipo !== 'tiempo' && (!o.zona || o.zona === zp) && zn) o.zona = zn; }); }
     else if (k === 'otipo') { const v = t.ind.distancia || t.ind.tiempo || ''; delete t.ind.distancia; delete t.ind.tiempo; if (el.value !== 'libre') t.ind[el.value] = v; }
     else if (k === 'azona') { const o = objsDe(t).find(x => x.tipo === el.dataset.t); if (o) { o.zona = +el.value || null; setObjs(t, objsDe(t)); } }
-    else return; pintarRun(); });
+    else if (k !== 'nom') return; pintarRun(); });
   $('#b-run').addEventListener('click', ev => {
     const x = ev.target.closest('[data-r]'); if (!x) return; ev.preventDefault(); ev.stopPropagation();
     const r = x.dataset.r, fi = +x.dataset.f, F = RUN.fases[fi], i = +x.dataset.i, nuevo = (fase, rec) => ({ tipo: rec ? 'Recuperación activa' : fase === 'principal' ? 'Series' : fase === 'calentamiento' ? 'Zona 2' : 'Zona 1', ind: { [fase === 'principal' && !rec ? 'distancia' : 'tiempo']: '' }, obs: '' });
-    const swap = (a, b) => { const K = ['tipo', 'ind', 'obs', 'obj', 'objs'], A = F.tramos[a], B = F.tramos[b]; if (!A || !B) return; K.forEach(k => { const v = A[k]; A[k] = B[k]; B[k] = v; if (A[k] === undefined) delete A[k]; if (B[k] === undefined) delete B[k]; }); abierto = `${fi}-${b}`; };
+    const swap = (a, b) => { const K = ['tipo', 'nom', 'ind', 'obs', 'obj', 'objs'], A = F.tramos[a], B = F.tramos[b]; if (!A || !B) return; K.forEach(k => { const v = A[k]; A[k] = B[k]; B[k] = v; if (A[k] === undefined) delete A[k]; if (B[k] === undefined) delete B[k]; }); abierto = `${fi}-${b}`; };
     if (r === 'abre') abierto = abierto === `${fi}-${i}` ? null : `${fi}-${i}`;
     else if (r === 'cierra') abierto = null;
     else if (r === 'otog') { const t = F.tramos[i], l = objsDe(t), v = x.dataset.v;   /* ritmo, pulsaciones y tiempo se pueden combinar */
@@ -11758,7 +11760,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v687';
+const APP_VER = 'v688';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
