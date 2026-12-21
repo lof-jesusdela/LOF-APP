@@ -1395,7 +1395,8 @@ function vHoyPiloto(s, toca) {
   const hoy = hoyISO(), ac = Seg.acuerdo(s, S.d.revisiones, null), enAc = k => Seg.avisoOpcional(k, ac);
   return `${vPendientesHoy(s)}<section class="card hero stack" style="padding-bottom:14px">
     <span class="eyebrow">${esc(fLarga(hoy))}</span>
-    <div class="row" style="gap:14px;align-items:center"><h1 class="grow" style="margin:0">Hola, ${esc((S.perfil.nombre || '').split(' ')[0])}</h1>${avatarDe(S.perfil, 56)}</div>
+    <div class="row" style="gap:14px;align-items:center"><div class="grow stack" style="gap:8px"><h1 style="margin:0">Hola, ${esc((S.perfil.nombre || '').split(' ')[0])}</h1>
+      <p class="frase-hoy">${esc(S.perfil.frase_motivacion || FRASE_DEF)}</p></div>${avatarDe(S.perfil, 56)}</div>   <!-- su frase de bienvenida, también en el piloto (se había quedado fuera en v652) -->
   </section>
   ${Seg.tarjetaHoy()}
   ${s.foco?.tipo ? vFocoHoy(s) : ''}
@@ -11566,7 +11567,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v680';
+const APP_VER = 'v681';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
