@@ -982,25 +982,25 @@ function vDiasSinCheck(W) {
   if (!f.length) return '';
   return `<div class="stack" style="gap:6px"><span class="small muted">Días sin wellness diario: rellénalos si se te pasaron</span><div class="chips">${f.map(d => `<button class="pill warn" data-act="wellness" data-t="diario" data-f="${d}">${DIA3[fecha(d).getDay()]} ${fecha(d).getDate()} · rellenar</button>`).join('')}</div></div>`;
 }
-/* ---------- Zonas de frecuencia cardiaca (visual; el detalle se abre al tocar una zona) ---------- */
-const ZONAS_FC = [
-  { n: 1, nom: 'Zona 1 · predominio aeróbico', corto: 'Predominio aeróbico', desde: .60, hasta: .70, col: '#7DBE6B', desc: 'Es la zona de la base y los cimientos de tu capacidad cardiovascular. La demanda es sobre todo oxidativa: grasas y metabolismo aeróbico. La fatiga que genera es muy baja y puedes mantenerla mucho tiempo, aunque la intensidad tiene que ser baja.' },
-  { n: 2, nom: 'Zona 2 · umbral', corto: 'Umbral', desde: .70, hasta: .85, col: '#E0B43A', desc: 'Empieza a predominar el metabolismo glucolítico, es decir, los hidratos de carbono. Se reduce la participación de las grasas y el oxidativo, y el ácido láctico y la fatiga empiezan a aparecer más rápido.' },
-  { n: 3, nom: 'Zona 3 · predominio anaeróbico', corto: 'Predominio anaeróbico', desde: .85, hasta: .90, col: '#D9473B', desc: 'Zona de potencia: el cuerpo no puede mantenerla más que unos pocos segundos o minutos. El metabolismo es casi 100 % anaeróbico y depende de tu VO2max, la capacidad de transportar y absorber oxígeno. Es el motor de tu cuerpo, frente a la zona 1, que es el depósito.' }
+/* ---------- Zonas de entrenamiento (Jesús, 21 dic): un solo modelo de 6 zonas para todos, en el que ritmo (% de la VAM), pulsaciones (% de la FC máx.) y esfuerzo (1 a 10) dicen lo mismo.
+   Basado en las zonas R0–R3+ de Pallarés (Univ. de Murcia) más una zona 6 por encima de la VAM. La 6 no lleva pulsaciones: en series tan cortas la FC no llega a subir. ---------- */
+const ZONAS6 = [
+  { n: 1, nom: 'Zona 1 · regenerativa', corto: 'Regenerativa', desde: .55, hasta: .70, v: [.43, .57], e: [1, 2], ed: 'muy suave', lac: 'menos de 1,5', hab: 'Hablas sin esfuerzo', dur: 'más de 1 hora', mej: 'recuperar y construir la base aeróbica', col: '#B5D4F4', tx: '#042C53' },
+  { n: 2, nom: 'Zona 2 · aeróbica (umbral aeróbico, VT1)', corto: 'Aeróbica', desde: .71, hasta: .83, v: [.57, .69], e: [3, 4], ed: 'moderado', lac: 'alrededor de 2', hab: 'Hablas con frases completas', dur: '40–120 min', mej: 'más mitocondrias y capilares; usas más grasa como combustible', col: '#C0DD97', tx: '#173404' },
+  { n: 3, nom: 'Zona 3 · tempo', corto: 'Tempo', desde: .84, hasta: .88, v: [.69, .80], e: [5, 6], ed: 'duro', lac: '2–4', hab: 'Solo frases cortas', dur: '20–40 min', mej: 'sostener ritmos medios durante más tiempo', col: '#FAC775', tx: '#412402' },
+  { n: 4, nom: 'Zona 4 · umbral (umbral anaeróbico, VT2)', corto: 'Umbral', desde: .89, hasta: .94, v: [.80, .94], e: [7, 7], ed: 'muy duro', lac: '4–6', hab: 'Palabras sueltas', dur: 'series de 5–10 min', mej: 'subir el umbral: aguantar ritmos altos sin fundirte', col: '#F0997B', tx: '#4A1B0C' },
+  { n: 5, nom: 'Zona 5 · VO2máx', corto: 'VO2máx', desde: .95, hasta: 1, v: [.94, 1.05], e: [8, 9], ed: 'muy, muy duro', lac: 'más de 6', hab: 'No puedes hablar', dur: 'series de 2–5 min (seguido, solo 3–8 min)', mej: 'subir tu techo aeróbico (VO2máx)', col: '#F09595', tx: '#501313' },
+  { n: 6, nom: 'Zona 6 · supramáxima', corto: 'Supramáxima', desde: null, hasta: null, v: [1.05, 1.20], e: [10, 10], ed: 'máximo', lac: '—', hab: 'No puedes hablar', dur: 'repeticiones de 10–30 s', mej: 'velocidad y repetir esfuerzos intensos (fútbol)', col: '#AFA9EC', tx: '#26215C' }
 ];
-/* Futbolistas: modelo de 5 zonas por % de FC máxima */
-const ZONAS_FC5 = [
-  { n: 1, nom: 'Zona 1 · aeróbica base', corto: 'Aeróbica base', desde: .50, hasta: .60, col: '#BFD4EA', desc: 'Intensidad muy suave. Construye la base aeróbica y sirve para recuperar entre sesiones duras. Se puede mantener mucho tiempo con una fatiga casi nula.' },
-  { n: 2, nom: 'Zona 2 · umbral aeróbico (VT1)', corto: 'Umbral aeróbico', desde: .60, hasta: .70, col: '#7ED957', desc: 'Alrededor del umbral aeróbico (VT1). Predominan las grasas como combustible y el lactato apenas sube. Es la zona que más mejora tu motor aeróbico.' },
-  { n: 3, nom: 'Zona 3 · capacidad aeróbica', corto: 'Capacidad aeróbica', desde: .70, hasta: .80, col: '#F7D04B', desc: 'Entre los dos umbrales. El esfuerzo ya se nota y el lactato empieza a subir, pero se mantiene estable. Mejora tu capacidad de sostener ritmos continuos.' },
-  { n: 4, nom: 'Zona 4 · umbral anaeróbico (VT2)', corto: 'Umbral anaeróbico', desde: .80, hasta: .90, col: '#E67E2E', desc: 'Alrededor del umbral anaeróbico (VT2): el máximo esfuerzo en el que el lactato aún se mantiene estable. Mejora tu capacidad de sostener ritmos altos durante más tiempo.' },
-  { n: 5, nom: 'Zona 5 · VO2max', corto: 'VO2max', desde: .90, hasta: 1, col: '#D63A2F', tx: '#fff', desc: 'Por encima del umbral anaeróbico, cerca de tu VO2max. Esfuerzos muy intensos de segundos a pocos minutos. Genera mucha fatiga y requiere recuperación.' }
-];
-const zonasDe = fut => fut ? ZONAS_FC5 : ZONAS_FC;
-/* Modelo de zonas del alumno: el que elijas en su ficha (3 o 5); si no, 5 para futbolistas y 3 para el resto */
-const cincoZ = srv => srv?.fc_modelo ? +srv.fc_modelo === 5 : !!(srv?.modulo_futbol || srv?.oposicion);
-/* Pulsaciones de una zona: las ajustadas a mano (p. ej. enfermedad coronaria) o las calculadas con su FC máxima */
-const rangoZona = (z, mx, srv, cinco) => { const m = srv?.fc_zonas?.[cinco ? 5 : 3]?.[z.n - 1]; if (m && m[0] && m[1]) return [+m[0], +m[1]]; return mx ? [Math.round(mx * z.desde), Math.round(mx * z.hasta)] : null; };
+const esfTxt = z => (z.e[0] === z.e[1] ? z.e[0] : z.e[0] + '–' + z.e[1]) + ' de 10 · ' + z.ed;
+ZONAS6.forEach(z => { z.desc = `${z.hab}. Esfuerzo ${esfTxt(z)}. Duración típica: ${z.dur}. Mejora: ${z.mej}.`; });
+/* Las 5 primeras son las que tienen pulsaciones. zonasDe y cincoZ quedan del modelo antiguo de 3 o 5 zonas: ahora todos usan el mismo */
+const ZONAS_FC5 = ZONAS6.slice(0, 5), ZONAS_FC = ZONAS_FC5;
+const zonasDe = () => ZONAS_FC5;
+const cincoZ = () => true;
+/* Pulsaciones ajustadas a mano (p. ej. enfermedad coronaria). Las ajustadas con el modelo antiguo se respetan, y entonces no se calculan las zonas que no se ajustaron */
+const fcManual = srv => { const z = srv?.fc_zonas; if (!z) return null; const k = z[6] ? 6 : srv.fc_modelo ? +srv.fc_modelo : (srv.modulo_futbol || srv.oposicion) ? 5 : 3; return z[k]?.length ? z[k] : null; };
+const rangoZona = (z, mx, srv) => { if (!z?.desde) return null; const man = fcManual(srv); if (man) { const m = man[z.n - 1]; return m && m[0] && m[1] ? [+m[0], +m[1]] : null; } return mx ? [Math.round(mx * z.desde), Math.round(mx * z.hasta)] : null; };
 /* FC máxima: la medida en su test o, si no hay, la estimada por edad (Tanaka) */
 const fcMaxDe = (vals, perfil) => {
   const pr = (vals || S.d?.valoraciones || []).flatMap(v => v.pruebas || []).filter(p => p.tipo === 'fc');
@@ -1017,11 +1017,11 @@ function testVAM(vals) {
   const e = vamEstimada(vals); return e ? { est: true, vam: e, ritmo: ritmoTxt(e) } : null;
 }
 /* Fila de ritmos (min/km) por zona, en el color de cada zona pero claro, y el test en 4 datos (opción C, Jesús 15 dic). hoy: zonas que usa el entreno (las demás se atenúan) */
-const ZTINTE = ['#E8F0F9', '#E6F7DC', '#FDF4D3', '#FBE5D3', '#F8D9D6'];
+const ZTINTE = ['#E6F1FB', '#EAF3DE', '#FAEEDA', '#FAECE7', '#FCEBEB', '#EEEDFE'];
 function vFilaRitmos(vam, conLab, hoy) {
   if (!vam) return ''; const on = n => !hoy?.length || hoy.includes(n);
   return `<span class="zr-t">🏃 Ritmo (min/km)</span><div class="zonas-rit" role="group" aria-label="Ritmos de carrera por zona">${ZONAS_VAM.map(([n, a, b]) => `<div class="${on(n) ? '' : 'off'}" style="background:${ZTINTE[n - 1]}" aria-label="Zona ${n}: de ${ritmoTxt(vam * a)} a ${ritmoTxt(vam * b)} min/km"><span class="num">${ritmoTxt(vam * a)}</span><span class="num">${ritmoTxt(vam * b)}</span></div>`).join('')}</div>
-    ${conLab ? `<div class="zonas-lab">${ZONAS_FC5.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>` : ''}`;
+    ${conLab ? `<div class="zonas-lab">${ZONAS6.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>` : ''}`;
 }
 function vTestVAM(t, coach) {
   if (!t) return ''; const tile = (k, v) => `<div><small>${k}</small><b class="num">${v}</b></div>`;
@@ -1029,32 +1029,50 @@ function vTestVAM(t, coach) {
     : `<div class="zt-tiles">${tile('Test VAM', t.fecha ? fCorta(t.fecha) : '—')}${tile('Distancia', fmtNum(t.dist, 0) + ' m')}${tile('Ritmo', t.ritmo + ' /km')}${tile('VAM', fmtNum(t.vam) + ' km/h')}</div>`;
 }
 function vZonasFC(o = {}) {
-  const srv = 'srv' in o ? o.srv : S.d?.servicio, fut = o.futbol ?? cincoZ(srv), mx = fcMaxDe(o.vals, o.perfil), Z = zonasDe(fut), manual = !!srv?.fc_zonas?.[fut ? 5 : 3]?.length; S._zsrv = srv;
-  const editar = o.coach ? `<button class="btn sm ghost" data-act="editarZonasFC">✎ Modelo y zonas</button>` : '';
+  const srv = 'srv' in o ? o.srv : S.d?.servicio, mx = fcMaxDe(o.vals, o.perfil), man = !!fcManual(srv), hayFC = ZONAS_FC5.some(z => rangoZona(z, mx, srv)); S._zsrv = srv;
+  const editar = o.coach ? `<button class="btn sm ghost" data-act="editarZonasFC">✎ Ajustar pulsaciones</button>` : '';
   const tv = testVAM(o.vals), vam = tv?.vam || null;
-  if (!mx && !manual) return (o.coach ? `<section class="section"><div class="card stack"><div class="small muted">Para ver sus zonas de frecuencia cardiaca, pon su fecha de nacimiento en "Datos del alumno", añade un test de FC máxima o ajústalas a mano.</div>${editar}</div></section>` : '')
-    + (vam ? `<section class="section"><div class="card stack zonas-fc"><span class="eyebrow">${o.coach ? 'Sus' : 'Tus'} ritmos de carrera</span>${vFilaRitmos(vam, true)}${vTestVAM(tv, o.coach)}</div></section>` : '');
-  if (false) return o.coach ? `<section class="section"><div class="card small muted">Para ver sus zonas de frecuencia cardiaca, pon su fecha de nacimiento en "Datos del alumno" o añade un test de FC máxima.</div></section>` : '';
-  const R = z => rangoZona(z, mx, srv, fut);
-  const img = fut ? ['img/zonas-fc5.jpg', 'Gráfico de 5 zonas: lactato en sangre según la intensidad, con el umbral aeróbico (VT1) en la zona 2 y el anaeróbico (VT2) en la zona 4'] : ['img/zonas-fc.jpg', 'Gráfico de 3 zonas de frecuencia cardiaca'];
-  return `<section class="section"><div class="card stack zonas-fc"><div class="row"><span class="eyebrow grow">${o.coach ? 'Sus zonas de frecuencia cardiaca' : 'Tus zonas de frecuencia cardiaca'}</span>${mx ? `<span class="pill num">FC máx ${mx} ppm</span>` : ''}</div>
-    ${o.mini ? zonasGraf(Z, R, mx, fut) || `<img src="${img[0]}" alt="${img[1]}" loading="lazy" style="width:100%;max-width:420px;border-radius:12px;display:block">` : `<img src="${img[0]}" alt="${img[1]}" loading="lazy" style="width:100%;border-radius:12px;display:block">`}
-    ${vam ? '<span class="zr-t">♥ Pulsaciones (ppm)</span>' : ''}<div class="zonas-bar" role="group" aria-label="Zonas de frecuencia cardiaca">${Z.map(z => `<button type="button" data-act="zonaFC" data-z="${z.n}" data-f="${fut ? 1 : 0}" data-mx="${mx || 0}" style="background:${z.col};color:${z.tx || '#111'}" aria-label="${esc(z.nom)}, de ${R(z)[0]} a ${R(z)[1]} ppm"><b>${z.n}</b><span class="num">${R(z)[0]}–${R(z)[1]}</span></button>`).join('')}</div>
-    ${vam && fut ? vFilaRitmos(vam, true) : `<div class="zonas-lab">${Z.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>${vam ? vFilaRitmos(vam, true) : ''}`}
+  if (!hayFC && !vam) return o.coach ? `<section class="section"><div class="card stack"><div class="small muted">Para ver sus zonas, pon su fecha de nacimiento en "Datos del alumno", añade un test de FC máxima o su test de carrera de 5 minutos.</div>${editar}</div></section>` : '';
+  const falta = [!vam && (o.coach ? 'Sin test de 5 minutos: aún no salen sus ritmos.' : 'Cuando hagas el test de carrera de 5 minutos saldrán tus ritmos.'), !hayFC && (o.coach ? 'Sin FC máxima: aún no salen sus pulsaciones.' : ''), man && (o.coach ? 'Pulsaciones ajustadas a mano.' : 'Pulsaciones ajustadas a tu medida.')].filter(Boolean).join(' ');
+  return `<section class="section"><div class="card stack zonas-fc"><div class="row"><span class="eyebrow grow">${o.coach ? 'Sus' : 'Tus'} zonas de entrenamiento</span>${mx ? `<span class="pill num">FC máx ${mx} ppm</span>` : ''}</div>
+    ${vCurvaZonas(vam, mx, srv)}
     ${vTestVAM(tv, o.coach)}
-    <div class="row"><p class="small muted grow" style="margin:0">${manual ? 'Zonas ajustadas a tu medida. ' : ''}Toca una zona para saber qué significa.</p>${editar}</div></div></section>`;
+    ${falta || editar ? `<div class="row"><p class="small muted grow" style="margin:0">${falta}</p>${editar}</div>` : ''}</div></section>`;
 }
-/* Gráfico de zonas propio (Jesús, 21 dic): bandas por pulsaciones con la curva del lactato y los umbrales; tocar una zona la explica */
-function zonasGraf(Z, R, mx, fut) {
-  const rr = Z.map(z => R(z)).filter(Boolean); if (!rr.length) return '';
-  const r0 = rr[0][0], r1 = Math.max(mx || 0, rr[rr.length - 1][1]); if (!(r1 > r0)) return '';
-  const W = 320, x = v => Math.round((v - r0) / (r1 - r0) * W * 10) / 10;
-  const curva = [...Array(41)].map((_, i) => { const t = i / 40, y = 96 - 80 * (Math.exp(3.4 * t) - 1) / (Math.exp(3.4) - 1); return `${i ? 'L' : 'M'}${(t * W).toFixed(1)},${y.toFixed(1)}`; }).join(' ');
-  const bandas = Z.map(z => { const r = R(z); if (!r) return ''; const [lo, hi] = r, cx = (x(lo) + x(hi)) / 2;
-    return `<g class="zg" data-act="zonaFC" data-z="${z.n}" data-f="${fut ? 1 : 0}" data-mx="${mx || 0}" role="button" tabindex="0" aria-label="Zona ${z.n}, ${esc(z.nom || '')}: de ${lo} a ${hi} ppm"><rect x="${x(lo)}" y="4" width="${Math.max(1, x(hi) - x(lo))}" height="96" fill="${z.col}"/><text x="${cx}" y="114" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">Z${z.n}</text><text x="${cx}" y="126" text-anchor="middle" font-size="8.5" fill="currentColor" opacity=".7">${lo}–${hi}</text></g>`; }).join('');
-  const um = fut && Z.length === 5 ? [[R(Z[1])?.[1], 'VT1'], [R(Z[3])?.[1], 'VT2']] : [];
-  return `<svg class="zonas-graf" viewBox="0 0 ${W} 130" role="group" aria-label="Lactato en sangre según las pulsaciones, por zonas · toca una zona">${bandas}<path d="${curva}" fill="none" stroke="#0B1A33" stroke-width="2.5" stroke-linecap="round" pointer-events="none"/>${um.filter(u => u[0]).map(([v, t]) => `<line x1="${x(v)}" x2="${x(v)}" y1="4" y2="100" stroke="#0B1A33" stroke-dasharray="3 3" pointer-events="none"/><text x="${x(v) + 3}" y="15" font-size="9.5" font-weight="700" fill="#0B1A33" pointer-events="none">${t}</text>`).join('')}<text x="4" y="15" font-size="9" fill="#0B1A33" opacity=".75" pointer-events="none">lactato ↑</text></svg>`;
+/* Curva de zonas (Jesús, 21 dic, opción A): bandas por % de la VAM con la curva del lactato y los umbrales; una barra mueve el punto y abajo salen la zona, sus rangos de ritmo y pulsaciones, el esfuerzo (1 a 10) y el lactato. Tocar una zona o un número de esfuerzo lleva a esa zona */
+const CZ = { x0: 6, x1: 334, y0: 8, y1: 134, xs: x => 6 + (x - 40) / 80 * 328, ys: l => 134 - Math.min(l, 12) / 12 * 126, lac: x => 0.9 + 0.25 * Math.exp(0.055 * (x - 40)), B: [40, 57, 69, 80, 94, 105, 120] };
+const czZonaDe = x => { for (let i = 1; i < 7; i++) if (x < CZ.B[i]) return ZONAS6[i - 1]; return ZONAS6[5]; };
+function vCurvaZonas(vam, mx, srv, x = 63) {
+  const F = ZONAS6.map(z => rangoZona(z, mx, srv)), man = !!fcManual(srv), { xs, ys, y0, y1, x0, x1, B } = CZ;
+  const bandas = ZONAS6.map((z, i) => `<g class="zb" data-act="czZona" data-z="${i}" role="button" tabindex="0" aria-label="Zona ${z.n}, ${esc(z.corto)}"><rect x="${xs(B[i])}" y="${y0}" width="${(xs(B[i + 1]) - xs(B[i])).toFixed(1)}" height="${y1 - y0}" fill="${z.col}"/><text x="${((xs(B[i]) + xs(B[i + 1])) / 2).toFixed(1)}" y="${y0 + 32}" text-anchor="middle" font-size="12" font-weight="700" fill="${z.tx}">Z${z.n}</text></g>`).join('');
+  const curva = [...Array(81)].map((_, k) => 40 + k).filter(v => CZ.lac(v) <= 12.5).map((v, k) => `${k ? 'L' : 'M'}${xs(v).toFixed(1)} ${ys(CZ.lac(v)).toFixed(1)}`).join('');
+  const um = [[62, 'VT1'], [86, 'VT2'], [100, 'VAM']].map(([v, t]) => `<line x1="${xs(v)}" x2="${xs(v)}" y1="${y0}" y2="${y1}" stroke="#2C2C2C" stroke-dasharray="3 3"/><text x="${xs(v) + 3}" y="${y0 + 13}" font-size="11" font-weight="700" fill="#2C2C2C">${t}</text>`).join('');
+  const eje = [40, 60, 80, 100, 120].map(v => `<text x="${xs(v)}" y="${y1 + 14}" text-anchor="${v === 40 ? 'start' : v === 120 ? 'end' : 'middle'}" font-size="11" fill="#6B7280">${v} %</text>`).join('');
+  return `<div class="cz" data-vam="${vam || ''}" data-man="${man ? 1 : ''}" data-f='${JSON.stringify(F)}'>
+    <svg class="cz-svg" viewBox="0 0 340 170" role="group" aria-label="Lactato en sangre según la intensidad (% de la VAM), con las 6 zonas; toca una zona">${bandas}<g pointer-events="none"><path d="${curva}" fill="none" stroke="#2C2C2C" stroke-width="2.5"/>${um}${eje}<text x="${x0}" y="${y1 + 30}" font-size="11" fill="#6B7280">% de la VAM →</text><text x="${x1}" y="${y1 + 30}" text-anchor="end" font-size="11" fill="#6B7280">curva = lactato en sangre</text><line class="cz-l" y1="${y0}" y2="${y1}" stroke="#0C447C" stroke-width="2"/><circle class="cz-c" r="6" fill="#185FA5" stroke="#fff" stroke-width="2"/></g></svg>
+    <label class="row small muted" style="gap:10px">Mueve la barra<input type="range" class="cz-r" min="40" max="120" step="1" value="${x}" style="flex:1" aria-label="Intensidad en % de la VAM"></label>
+    <span class="small muted">Esfuerzo percibido (1 a 10)</span>
+    <div class="cz-rpe" role="group" aria-label="Esfuerzo percibido de 1 a 10">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => { const i = ZONAS6.findIndex(z => n >= z.e[0] && n <= z.e[1]); return `<button type="button" data-act="czZona" data-z="${i}" data-e="${n}" aria-label="Esfuerzo ${n} de 10, zona ${i + 1}">${n}</button>`; }).join('')}</div>
+    <div class="cz-out" aria-live="polite" aria-atomic="true"></div></div>`;
 }
+/* Pinta el punto, el esfuerzo y el desglose de la zona (sin volver a pintar la pantalla) */
+function czPinta(el, x) {
+  if (!el) return; x = Math.max(40, Math.min(120, +x || 63)); const r = el.querySelector('.cz-r'); if (r && +r.value !== x) r.value = x;
+  const z = czZonaDe(x), i = z.n - 1, vam = +el.dataset.vam || null, F = JSON.parse(el.dataset.f || '[]'), f = F[i], { xs, ys } = CZ;
+  const l = el.querySelector('.cz-l'), c = el.querySelector('.cz-c'); if (l) { l.setAttribute('x1', xs(x)); l.setAttribute('x2', xs(x)); } if (c) { c.setAttribute('cx', xs(x)); c.setAttribute('cy', ys(CZ.lac(x))); }
+  el.querySelectorAll('.cz-rpe button').forEach(b => { const on = +b.dataset.z === i; b.setAttribute('aria-pressed', on); b.style.background = on ? z.col : ''; b.style.color = on ? z.tx : ''; b.style.borderColor = on ? z.tx : ''; });
+  const v0 = z.v[0] * 100, v1 = z.v[1] * 100, t = Math.max(0, Math.min(1, (x - v0) / (v1 - v0))), kmh = k => fmtNum(Math.round(k * 10) / 10);
+  const pulso = f ? `${f[0]} – ${f[1]} ppm` : z.n === 6 ? 'No sirve en series tan cortas' : el.dataset.man ? 'Sin ajustar para esta persona' : 'Falta su FC máxima', ritmo = vam ? `${ritmoTxt(vam * z.v[0])} – ${ritmoTxt(vam * z.v[1])} /km` : 'Falta el test de 5 min';
+  const aqui = [vam && `${ritmoTxt(vam * x / 100)} /km`, f && `≈ ${Math.round(f[0] + (f[1] - f[0]) * t)} ppm`].filter(Boolean).join(' · ');
+  el.querySelector('.cz-out').innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><span class="cz-chip" style="background:${z.col};color:${z.tx}">Z${z.n} · ${esc(z.corto)}</span><span class="small muted">${Math.round(v0)}–${Math.round(v1)} % de la VAM${vam ? ` · ${kmh(vam * z.v[0])}–${kmh(vam * z.v[1])} km/h` : ''}</span></div>
+    <div class="cz-t"><div><small>Ritmo · de más lento a más rápido</small><b class="num">${ritmo}</b></div><div><small>Pulsaciones · mínimo a máximo</small><b class="num">${pulso}</b></div><div><small>Esfuerzo (1 a 10)</small><b>${esfTxt(z)}</b></div><div><small>Lactato (mmol/L)</small><b>${z.lac}</b></div></div>
+    <p class="small muted" style="margin:0">${aqui ? `En la barra: ${aqui}. ` : ''}${esc(z.hab)}. Duración típica: ${esc(z.dur)}. Mejora: ${esc(z.mej)}.</p>`;
+}
+/* Al pintar la pantalla, cada curva se coloca en su punto */
+const czListas = () => document.querySelectorAll('.cz:not([data-ok])').forEach(el => { el.dataset.ok = 1; czPinta(el, el.querySelector('.cz-r')?.value); });
+new MutationObserver(czListas).observe(document.documentElement, { childList: true, subtree: true }); czListas();
+document.addEventListener('input', e => { if (e.target.classList?.contains('cz-r')) czPinta(e.target.closest('.cz'), e.target.value); });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.cz g[data-act]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 /* Cardio: máquinas con foto propia (se guarda en la biblioteca como «Cardio · Cinta»…) y FC por zonas */
 const MAQUINAS = ['Correr', 'Cinta', 'Stepper', 'Bicicleta', 'Elíptica', 'Remo'];
 /* Correr: modalidades (se pueden combinar) y su foto */
@@ -1074,7 +1092,7 @@ function fcTexto(t, o = {}) {
 }
 /* ---------- Running: zonas por VAM (test de 5 minutos) y FC, y sesiones de carrera por fases ---------- */
 /* % de la VAM por zona (ajustable). Ritmo min/km = 60 / (VAM × %) */
-const ZONAS_VAM = [[1, .60, .70], [2, .70, .80], [3, .80, .90], [4, .90, 1.0], [5, 1.0, 1.10]];
+const ZONAS_VAM = ZONAS6.map(z => [z.n, z.v[0], z.v[1]]);
 const vamMedida = vals => { const pr = (vals || S.d?.valoraciones || []).flatMap(v => v.pruebas || []).filter(p => p.tipo === 'ritmos'); for (const p of pr) { const d = (p.datos || []).find(x => /vam|velocidad/i.test(x.nombre || '')); const n = numDe(d?.valor); if (n) return n; } return null; };
 /* Sin test de 5 minutos (p. ej. opositores): se estima con su mejor 1000 m de las pruebas de Policía (a ritmo de 1000 m ≈ 97 % de la VAM) */
 function vamEstimada(vals) {
@@ -1105,12 +1123,12 @@ function vRitmosVAM(o = {}) {
   const vam = 'vam' in o ? o.vam : vamDe(o.vals), mx = 'mx' in o ? o.mx : fcMaxDe(o.vals, o.perfil); if (!vam) return '';
   const est = vamEsEstimada(o.vals);
   return `<section class="section"><div class="card stack"><div class="row"><span class="eyebrow grow">${o.coach ? 'Sus' : 'Tus'} zonas de carrera</span><span class="pill num">${est ? 'VAM estimada' : 'VAM'} ${fmtNum(vam)} km/h</span></div>
-    ${ZONAS_VAM.map(([n]) => `<div class="row small" style="gap:10px"><span class="pill" style="background:${ZONAS_FC5[n - 1].col};color:${ZONAS_FC5[n - 1].tx || '#111'};min-width:64px;justify-content:center">Zona ${n}</span><span class="grow">${esc(ZONAS_FC5[n - 1].corto)}</span><b class="num">${esc(zonaCarrera(n, vam, mx))}</b></div>`).join('')}
+    ${ZONAS_VAM.map(([n]) => `<div class="row small" style="gap:10px"><span class="pill" style="background:${ZONAS6[n - 1].col};color:${ZONAS6[n - 1].tx || '#111'};min-width:64px;justify-content:center">Zona ${n}</span><span class="grow">${esc(ZONAS6[n - 1].corto)}</span><b class="num">${esc(zonaCarrera(n, vam, mx))}</b></div>`).join('')}
     <p class="small muted" style="margin:0">${est ? `Ritmos estimados con ${o.coach ? 'su' : 'tu'} mejor 1000 m: con un test de carrera de 5 minutos serán más exactos.` : `Ritmos calculados con ${o.coach ? 'su' : 'tu'} test de carrera de 5 minutos.`}${mx ? ' Pulsaciones con la FC máxima.' : ''}</p></div></section>`;
 }
 const FASES = [['calentamiento', 'Calentamiento'], ['principal', 'Parte principal'], ['enfriamiento', 'Enfriamiento']];
-const TIPOS_PRINCIPAL = ['Zona 1', 'Zona 2', 'Zona 3', 'Zona 4', 'Zona 5', 'Escaleras', 'Cuestas'];
-const TIPOS_TRAMO = ['Continuo', 'Progresivo', 'Series', 'Zona 1', 'Zona 2', 'Zona 3', 'Zona 4', 'Zona 5', 'Escaleras', 'Cuestas', 'Recuperación activa'];
+const TIPOS_PRINCIPAL = ['Zona 1', 'Zona 2', 'Zona 3', 'Zona 4', 'Zona 5', 'Zona 6', 'Escaleras', 'Cuestas'];
+const TIPOS_TRAMO = ['Continuo', 'Progresivo', 'Series', 'Zona 1', 'Zona 2', 'Zona 3', 'Zona 4', 'Zona 5', 'Zona 6', 'Escaleras', 'Cuestas', 'Recuperación activa'];
 /* carrera: {fases:[{fase,tramos}]} (nuevo) o {fase,tramos} (antiguo, un bloque por fase) */
 const carreraFases = c => !c ? [] : Array.isArray(c.fases) ? c.fases : c.tramos?.length ? [{ fase: c.fase || '', tramos: c.tramos }] : [];
 const carreraTieneTramos = c => carreraFases(c).some(f => (f.tramos || []).length);
@@ -1145,30 +1163,28 @@ function fcEditor() {
   const f = S.ficha?.id === E.alumnoId ? S.ficha : null, perfil = (S.c?.perfiles || []).find(x => x.id === E.alumnoId), srv = (S.c?.servicios || []).find(x => x.alumno_id === E.alumnoId) || f?.srv, fut = srv?.fc_modelo ? cincoZ(srv) : editorEsFutbol();
   return { fut, srv, mx: fcMaxDe(f?.val || [], perfil || {}), vam: vamDe(f?.val || []) };
 }
-/* Coach: modelo de 3 o 5 zonas y pulsaciones a mano (p. ej. enfermedad coronaria) */
+/* Coach: pulsaciones de cada zona a mano (p. ej. enfermedad coronaria). Todos usan el mismo modelo de zonas; lo ajustado se guarda aparte (clave 6) */
 function formZonasFC() {
   const srv = S.ficha?.srv; if (!srv?.id) return toast('Primero asigna un plan en "Editar"');
-  const a = S.c.perfiles.find(x => x.id === S.ficha.id) || {}, mx = fcMaxDe(S.ficha.val || [], a);
-  let cinco = cincoZ(srv);
-  const filas = () => { const Z = zonasDe(cinco), man = srv.fc_zonas?.[cinco ? 5 : 3]; return Z.map(z => { const r = rangoZona(z, mx, srv, cinco) || ['', '']; return `<div class="row" style="gap:8px"><span class="pill" style="background:${z.col};color:${z.tx || '#111'};min-width:72px;justify-content:center">Zona ${z.n}</span><span class="small grow">${esc(z.corto)}<br><span class="muted">${Math.round(z.desde * 100)}–${Math.round(z.hasta * 100)} %${mx ? ` · ${Math.round(mx * z.desde)}–${Math.round(mx * z.hasta)} ppm` : ''}</span></span><input type="number" step="any" data-z="${z.n}" data-k="0" value="${r[0]}" style="width:76px" aria-label="Zona ${z.n} desde"><span>–</span><input type="number" step="any" data-z="${z.n}" data-k="1" value="${r[1]}" style="width:76px" aria-label="Zona ${z.n} hasta"></div>`; }).join('') + `<label class="row small" style="gap:8px"><input type="checkbox" id="zf-man" ${man?.length ? 'checked' : ''} style="width:20px;height:20px"> Usar estas pulsaciones a mano (si no, se calculan con su FC máxima)</label>`; };
-  abrirSheet(`<form class="stack" id="f-zf"><h2>Zonas de frecuencia cardiaca</h2>
-    <label class="f">Modelo<select id="zf-mod"><option value="3" ${!cinco ? 'selected' : ''}>3 zonas</option><option value="5" ${cinco ? 'selected' : ''}>5 zonas</option></select></label>
-    <p class="small muted" style="margin:0">${mx ? `FC máxima: ${mx} ppm.` : 'Sin FC máxima: escribe las pulsaciones a mano.'} Si cambias una pulsación se marca solo el ajuste manual.</p>
-    <div class="stack" id="zf-l" style="gap:10px">${filas()}</div><button class="btn full" type="submit">Guardar</button></form>`);
-  $('#zf-mod').addEventListener('change', ev => { cinco = ev.target.value === '5'; $('#zf-l').innerHTML = filas(); });
+  const a = S.c.perfiles.find(x => x.id === S.ficha.id) || {}, mx = fcMaxDe(S.ficha.val || [], a), man = !!fcManual(srv);
+  const filas = ZONAS_FC5.map(z => { const r = rangoZona(z, mx, srv) || ['', '']; return `<div class="row" style="gap:8px"><span class="pill" style="background:${z.col};color:${z.tx};min-width:72px;justify-content:center">Zona ${z.n}</span><span class="small grow">${esc(z.corto)}<br><span class="muted">${Math.round(z.desde * 100)}–${Math.round(z.hasta * 100)} %${mx ? ` · ${Math.round(mx * z.desde)}–${Math.round(mx * z.hasta)} ppm` : ''}</span></span><input type="number" step="any" data-z="${z.n}" data-k="0" value="${r[0]}" style="width:76px" aria-label="Zona ${z.n} desde"><span>–</span><input type="number" step="any" data-z="${z.n}" data-k="1" value="${r[1]}" style="width:76px" aria-label="Zona ${z.n} hasta"></div>`; }).join('');
+  abrirSheet(`<form class="stack" id="f-zf"><h2>Pulsaciones por zona</h2>
+    <p class="small muted" style="margin:0">${mx ? `FC máxima: ${mx} ppm.` : 'Sin FC máxima: escribe las pulsaciones a mano.'} Se calculan solas con su FC máxima; ajústalas solo si lo necesita (p. ej. un problema de corazón). Si cambias una, se marca el ajuste a mano.</p>
+    <div class="stack" id="zf-l" style="gap:10px">${filas}<label class="row small" style="gap:8px"><input type="checkbox" id="zf-man" ${man ? 'checked' : ''} style="width:20px;height:20px"> <span>Usar estas pulsaciones a mano</span></label></div><button class="btn full" type="submit">Guardar</button></form>`);
   $('#zf-l').addEventListener('input', ev => { if (ev.target.dataset.z) $('#zf-man').checked = true; });
   $('#f-zf').addEventListener('submit', async ev => {
-    ev.preventDefault(); const k = cinco ? 5 : 3, zonas = { ...(srv.fc_zonas || {}) };
-    if ($('#zf-man').checked) zonas[k] = zonasDe(cinco).map(z => [0, 1].map(i => +document.querySelector(`#zf-l [data-z="${z.n}"][data-k="${i}"]`).value || null)); else delete zonas[k];
-    const cam = { fc_modelo: k, fc_zonas: Object.keys(zonas).length ? zonas : null };
+    ev.preventDefault(); const zonas = { ...(srv.fc_zonas || {}) }; delete zonas[3]; delete zonas[5]; delete zonas[6];
+    if ($('#zf-man').checked) zonas[6] = ZONAS_FC5.map(z => [0, 1].map(i => +document.querySelector(`#zf-l [data-z="${z.n}"][data-k="${i}"]`).value || null));
+    const cam = { fc_zonas: Object.keys(zonas).length ? zonas : null };
     const { error } = await sb.from('servicios').update(cam).eq('id', srv.id); if (error) return fallo(error, /fc_/.test(error.message || '') ? 'Falta ejecutar el Bloque 48 en Supabase.' : undefined);
     Object.assign(srv, cam); const s2 = (S.c.servicios || []).find(x => x.id === srv.id); if (s2) Object.assign(s2, cam); cerrarSheet(); toast('Zonas guardadas'); render();
   });
 }
 function zonaFC(n, fut, mx) {
-  const z = zonasDe(fut).find(x => x.n === n); mx = mx || fcMaxDe(); const r = z && rangoZona(z, mx, S._zsrv, fut); if (!r) return;
-  abrirSheet(`<div class="stack"><span class="eyebrow">Zona ${n}</span><h2>${esc(z.nom)}</h2><div class="pill num" style="align-self:flex-start">${r[0]}–${r[1]} ppm · ${Math.round(z.desde * 100)}–${Math.round(z.hasta * 100)} % de la FC máxima</div><p class="small pre">${esc(z.desc)}</p><button class="btn ghost full" data-act="cerrarSheet">Entendido</button></div>`);
+  const z = ZONAS6.find(x => x.n === n); if (!z) return; mx = mx || fcMaxDe(); const r = rangoZona(z, mx, S._zsrv);
+  abrirSheet(`<div class="stack"><span class="eyebrow">Zona ${n}</span><h2>${esc(z.nom)}</h2>${r ? `<div class="pill num" style="align-self:flex-start">${r[0]}–${r[1]} ppm · ${Math.round(z.desde * 100)}–${Math.round(z.hasta * 100)} % de la FC máxima</div>` : ''}<p class="small pre">${esc(z.desc)}</p><button class="btn ghost full" data-act="cerrarSheet">Entendido</button></div>`);
 }
+
 const FRASE_DEF = 'Estar aquí y dar el paso ya es tu mayor logro. Ahora vamos juntos a hacerlo realidad.';
 /* ---------- Primer acceso guiado: 3 pantallas y tareas iniciales que se tachan solas ---------- */
 const Bienvenida = {
@@ -2409,17 +2425,17 @@ async function calIr(dia, k) {
 /* Entreno con carrera: zonas que usa (por el tipo de cada paso, sus objetivos de ritmo/FC o «Zona N» en el texto). null si no hay carrera; [] si la hay sin zonas */
 function zonasDeCarrera(d) {
   const bl = (d?.bloques_sesion || []).filter(b => b.tipo === 'cardio' && esCorrer(b.maquina || '')); if (!bl.length) return null;
-  const s = new Set(), mete = t => (String(t || '').match(/zona\s*[1-5]/gi) || []).forEach(x => s.add(+x.slice(-1)));
-  bl.forEach(b => { mete([b.nombre, b.duracion, b.notas].join(' ')); carreraFases(b.carrera).forEach(F => (F.tramos || []).forEach(t => { mete(t.tipo); objsDe(t).forEach(o => { if (+o.zona >= 1 && +o.zona <= 5) s.add(+o.zona); }); })); });
+  const s = new Set(), mete = t => (String(t || '').match(/zona\s*[1-6]/gi) || []).forEach(x => s.add(+x.slice(-1)));
+  bl.forEach(b => { mete([b.nombre, b.duracion, b.notas].join(' ')); carreraFases(b.carrera).forEach(F => (F.tramos || []).forEach(t => { mete(t.tipo); objsDe(t).forEach(o => { if (+o.zona >= 1 && +o.zona <= 6) s.add(+o.zona); }); })); });
   return [...s].sort((a, b) => a - b);
 }
 /* Portada de un entreno de carrera: sus 5 zonas de pulsaciones y de ritmo (sin la gráfica) con las de hoy resaltadas, y su test VAM (Jesús, 15 dic) */
 function vZonasEntreno(d) {
   const hoy = zonasDeCarrera(d); if (!hoy) return '';
   const al = S.obj ? (S.c?.perfiles || []).find(p => p.id === S.obj.id) || S.obj : S.perfil, srv = S.d?.servicio, mx = fcMaxDe(undefined, al), tv = testVAM(), vam = tv?.vam || null;
-  const R = z => rangoZona(z, mx, srv, true), hayFC = ZONAS_FC5.some(z => R(z)); if (!hayFC && !vam) return '';
-  const on = n => !hoy.length || hoy.includes(n), lab = `<div class="zonas-lab">${ZONAS_FC5.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>`;
-  const fc = hayFC ? `<span class="zr-t">♥ Pulsaciones (ppm)</span><div class="zonas-mini">${ZONAS_FC5.map(z => `<div class="${on(z.n) ? '' : 'off'}" style="background:${z.col};color:${z.tx || '#111'}"><b>${z.n}</b><span class="num">${R(z) ? R(z)[0] + '–' + R(z)[1] : '—'}</span></div>`).join('')}</div>` : '';
+  const R = z => rangoZona(z, mx, srv), hayFC = ZONAS_FC5.some(z => R(z)); if (!hayFC && !vam) return '';
+  const on = n => !hoy.length || hoy.includes(n), lab = `<div class="zonas-lab">${ZONAS6.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>`;
+  const fc = hayFC ? `<span class="zr-t">♥ Pulsaciones (ppm)</span><div class="zonas-mini">${ZONAS6.map(z => `<div class="${on(z.n) ? '' : 'off'}" style="background:${z.col};color:${z.tx || '#111'}"><b>${z.n}</b><span class="num">${R(z) ? R(z)[0] + '–' + R(z)[1] : '—'}</span></div>`).join('')}</div>` : '';
   const txtHoy = hoy.length ? `Hoy: ${hoy.length === 1 ? 'zona ' + hoy[0] : 'zonas ' + hoy.slice(0, -1).join(', ') + ' y ' + hoy[hoy.length - 1]}` : '';
   return `<div class="card stack pv-zonas" style="gap:6px"><div class="row"><span class="eyebrow grow">${S.obj ? 'Sus' : 'Tus'} zonas en este entreno</span>${txtHoy ? `<span class="small muted">${txtHoy}</span>` : ''}</div>${fc}${vam ? vFilaRitmos(vam, true, hoy) : lab}${vTestVAM(tv, !!S.obj)}</div>`;
 }
@@ -10956,7 +10972,7 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
       <div class="chips">${[['ritmo', 'Ritmo'], ['fc', 'Pulsaciones'], ['tiempo', 'Tiempo objetivo']].map(([v, l]) => `<button type="button" data-r="otog" data-v="${v}" data-f="${fi}" data-i="${i}" aria-pressed="${objsDe(t).some(x => x.tipo === v)}">${l}</button>`).join('')}</div>
       ${objsDe(t).map(o => { const zz = +(o.zona ?? 0), auto = o.tipo !== 'tiempo' && zz ? (o.tipo === 'ritmo' ? ritmoZ(zz, FC.vam) : fcZona(zz, FC.mx)) : '', at = `data-f="${fi}" data-i="${i}" data-t="${o.tipo}"`;
         if (o.tipo === 'tiempo') return `<label class="f">Tiempo objetivo<input type="text" data-k="aval" ${at} value="${esc(o.valor || '')}" placeholder="Ej. 1:20"></label>`;
-        return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label class="f">${o.tipo === 'ritmo' ? 'Ritmo según su test de 5 min' : 'Pulsaciones según su FC máx.'}<select data-k="azona" ${at}><option value="">A mano (escribo yo)</option>${[1, 2, 3, 4, 5].map(n => { const vz = o.tipo === 'ritmo' ? ritmoZ(n, FC.vam) : fcZona(n, FC.mx); return `<option value="${n}" ${zz === n ? 'selected' : ''}>Su zona ${n}${vz ? ' · ' + vz : ''}</option>`; }).join('')}</select></label>
+        return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label class="f">${o.tipo === 'ritmo' ? 'Ritmo según su test de 5 min' : 'Pulsaciones según su FC máx.'}<select data-k="azona" ${at}><option value="">A mano (escribo yo)</option>${(o.tipo === 'ritmo' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5]).map(n => { const vz = o.tipo === 'ritmo' ? ritmoZ(n, FC.vam) : fcZona(n, FC.mx); return `<option value="${n}" ${zz === n ? 'selected' : ''}>Su zona ${n}${vz ? ' · ' + vz : ''}</option>`; }).join('')}</select></label>
           ${zz && !auto ? `<span class="small" style="align-self:end;color:#854F0B">⚠️ ${S.editor?.alumnoId ? `Aún no tiene ${o.tipo === 'ritmo' ? 'test de 5 min (VAM)' : 'FC máxima'} en su ficha: verá «Zona ${zz}». En cuanto lo tenga, se calcula solo.` : `En cada alumno se calcula con ${o.tipo === 'ritmo' ? 'su test de 5 min' : 'su FC máxima'}.`}</span>` : !auto ? `<label class="f">${o.tipo === 'ritmo' ? 'Ritmo (valor o intervalo)' : 'Pulsaciones (valor o intervalo)'}<input type="text" data-k="aval" ${at} value="${esc(o.valor || '')}" placeholder="${o.tipo === 'ritmo' ? 'Ej. 4:30 o 4:20–4:40' : 'Ej. 150 o 150–165'}"></label>` : `<span class="small muted" style="align-self:end">Se le pone solo con sus datos: <b>${esc(auto)}</b></span>`}</div>`; }).join('')}
       <details${OTROS.some(([k]) => I[k] != null) ? ' open' : ''}><summary class="small muted">Más datos (series, repeticiones, recuperación, zonas)</summary><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${OTROS.map(([k, l, ph]) => `<label class="f">${l}<input type="text" data-k="ind" data-n="${k}" data-f="${fi}" data-i="${i}" value="${esc(I[k] || '')}" placeholder="${esc(ph)}"></label>`).join('')}</div></details>
       <label class="f">Observaciones<textarea data-k="obs" data-f="${fi}" data-i="${i}" rows="2" placeholder="${t.tipo === 'Escaleras' ? 'Ej. 3 series de cada: skipping de 1 en 1…' : 'Qué tiene que hacer y cómo'}">${esc(t.obs || '')}</textarea></label>
@@ -11688,7 +11704,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v685';
+const APP_VER = 'v686';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12210,6 +12226,7 @@ document.addEventListener('click', async e => {
     case 'valPlantilla': formValPlantilla(+b.dataset.id); break;
     case 'regDia': S.regDia = b.dataset.f; render(); break;
     case 'zonaFC': zonaFC(+b.dataset.z, b.dataset.f === '1', +b.dataset.mx || null); break;
+    case 'czZona': { const i = +b.dataset.z; czPinta(b.closest('.cz'), Math.round((CZ.B[i] + CZ.B[i + 1]) / 2)); break; }
     case 'pausarAcceso': { const on = b.dataset.on === '1'; if (on && !confirm('¿Quitarle el acceso a la app? No podrá entrar, pero su perfil, entrenos y mediciones se conservan. Puedes devolvérselo cuando quieras.')) break;
       const { error } = await sb.from('perfiles').update({ acceso_pausado: on }).eq('id', b.dataset.id); if (error) { fallo(error, /acceso_pausado/.test(error.message || '') ? 'Falta ejecutar el Bloque 70 en Supabase.' : undefined); break; }
       toast(on ? 'Acceso quitado: su perfil se conserva' : 'Acceso devuelto'); await cargarCoach(); await abrirFicha(b.dataset.id); break; }
