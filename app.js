@@ -544,6 +544,16 @@ function vLateral(actual) {
   </aside>`;
 }
 /* Si una pantalla falla, se muestra el motivo en vez de quedarse bloqueada */
+/* Partes secundarias de la pantalla (barra lateral, portapapeles…): si fallan, se omiten y se avisa, sin dejar la app en blanco */
+function seguroSilencio(fn) { try { return fn() || ''; } catch (err) { console.error(err); avisoError(err); return ''; } }
+/* Cualquier fallo inesperado se ve en pantalla con su motivo, para poder arreglarlo (antes la app se quedaba en blanco sin decir nada) */
+function avisoError(err) {
+  try { const m = String(err?.message || err?.reason?.message || err?.reason || err || 'Error').slice(0, 220); if (/ResizeObserver|Script error|Load failed|NetworkError|Failed to fetch/i.test(m)) return;
+    let b = document.getElementById('aviso-err'); if (!b) { b = document.createElement('div'); b.id = 'aviso-err'; b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:84px;z-index:9999;background:#501313;color:#fff;border-radius:12px;padding:10px 12px;font:14px/1.4 system-ui;display:flex;gap:10px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.25)'; document.body.appendChild(b); }
+    b.innerHTML = `<span style="flex:1">⚠️ Algo ha fallado. Haz una captura y mándasela a ${typeof S !== 'undefined' && S?.modo === 'coach' ? 'Claude' : 'Jesús'}: <b>${esc(m)}</b> <span style="opacity:.75">(${(() => { try { return APP_VER; } catch (e) { return ''; } })()})</span></span><button type="button" onclick="location.reload()" style="background:#fff;color:#501313;border:0;border-radius:8px;padding:6px 10px;font-weight:700">Recargar</button><button type="button" onclick="this.parentNode.remove()" aria-label="Cerrar" style="background:none;border:0;color:#fff;font-size:18px">✕</button>`; } catch (e) { }
+}
+window.addEventListener('error', e => avisoError(e.error || e.message));
+window.addEventListener('unhandledrejection', e => avisoError(e.reason));
 function seguro(fn) {
   try { return fn(); }
   catch (err) { console.error(err); return `<section class="section"><div class="card stack"><b>No se ha podido abrir esta pantalla</b><p class="small muted">Mándale a Jesús este mensaje: ${esc(String(err && err.message || err).slice(0, 200))}</p></div></section>`; }
@@ -593,7 +603,7 @@ function render0() {
       <button type="button" class="badge" data-act="logoAct" aria-label="Actualizar la app" title="Toca para actualizar la app" style="background:none;border:0;padding:0;cursor:pointer;text-align:left;color:inherit;font:inherit"><img src="icons/logo-96.jpg" alt=""><div class="t">La Obra Fitness<strong>${coach ? 'Panel coach' : 'Construyendo tu Prime'}</strong></div></button>
       <div class="row" style="gap:8px">${coach && typeof Consultas !== 'undefined' && ['inicio', 'alumnos', 'metodologia', 'pagos'].includes(actual) ? Consultas.vBoton() : ''}${esCoach ? `<div class="seg" role="group" aria-label="Vista"><button data-act="modo" data-v="alumno" aria-pressed="${!coach}">Yo</button><button data-act="modo" data-v="coach" aria-pressed="${coach}">Coach</button></div>` : ''}
       <button class="avatar" data-act="${coach ? 'cuenta' : 'menuAl'}" aria-label="${coach ? 'Mi cuenta' : 'Tu menú'}">${esCoach ? '<img src="icons/coach.jpg" alt="">' : S.perfil.foto_url ? `<img src="${esc(S.perfil.foto_url)}" alt="">` : esc((S.perfil.nombre || '?').slice(0, 2).toUpperCase())}</button></div>
-    </header>${S.prueba ? vBannerPrueba() : S.vista ? vBannerVista() : vBarraYo()}${coach && ANCHO.matches ? vLateral(actual) : !coach && ANCHO.matches ? vLateralAlumno(tabs, actual) : ''}<main id="main" class="${coach ? claseMain() : claseMainAlumno(actual)}">${(S.iaCoach && coach) ? seguro(IA.vCoach) : (S.factura && coach) ? vFacturaDoc() : (S.obj && coach) ? vDuo() + vEntreno() : (S.reporte && coach) ? vReporte() : (S.editor && !S.editor.enSes && coach) ? vEditor() : (S.ficha && S.verPlan && coach) ? vPlanDia() : (S.ficha && S.verSes && coach) ? vSesionCerrada() : (S.ficha && S.valEd && coach) ? vValoracionCoach() : (S.ficha && coach) ? vBarraBloque() + seguro(vFicha) : (!coach && actual !== 'coach' && chkBloqueaApp()) ? vBloqueoChk(chkBloqueaApp()) : (!coach && S.ia) ? seguro(IA.vChat) : (!coach && Temperamento.activo()) ? seguro(Temperamento.vista) : seguro(vistas[actual])}</main>${coach ? Clip.barra() : ''}${vBarraEntreno()}${IA.vFab(coach)}`;
+    </header>${S.prueba ? vBannerPrueba() : S.vista ? vBannerVista() : vBarraYo()}${coach && ANCHO.matches ? seguroSilencio(() => vLateral(actual)) : !coach && ANCHO.matches ? seguroSilencio(() => vLateralAlumno(tabs, actual)) : ''}<main id="main" class="${coach ? claseMain() : claseMainAlumno(actual)}">${(S.iaCoach && coach) ? seguro(IA.vCoach) : (S.factura && coach) ? vFacturaDoc() : (S.obj && coach) ? vDuo() + vEntreno() : (S.reporte && coach) ? vReporte() : (S.editor && !S.editor.enSes && coach) ? vEditor() : (S.ficha && S.verPlan && coach) ? vPlanDia() : (S.ficha && S.verSes && coach) ? vSesionCerrada() : (S.ficha && S.valEd && coach) ? vValoracionCoach() : (S.ficha && coach) ? vBarraBloque() + seguro(vFicha) : (!coach && actual !== 'coach' && chkBloqueaApp()) ? vBloqueoChk(chkBloqueaApp()) : (!coach && S.ia) ? seguro(IA.vChat) : (!coach && Temperamento.activo()) ? seguro(Temperamento.vista) : seguro(vistas[actual])}</main>${coach ? seguroSilencio(() => Clip.barra()) : ''}${seguroSilencio(vBarraEntreno)}${seguroSilencio(() => IA.vFab(coach))}`;
   document.body.classList.toggle('modo-coach', coach);
   document.body.classList.toggle('modo-alumno', !coach && ANCHO.matches);
   if (coach) aplicarFiltroAl();
@@ -11790,7 +11800,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v690';
+const APP_VER = 'v691';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
