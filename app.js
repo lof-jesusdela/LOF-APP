@@ -10190,7 +10190,7 @@ function vResultados(p, ant) {
         ${x.fd || x.fi ? `<div class="fminis">${x.fd ? `<figure>${fotoMini(x.fd, x.nombre + ' derecho')}<figcaption>Derecho</figcaption></figure>` : ''}${x.fi ? `<figure>${fotoMini(x.fi, x.nombre + ' izquierdo')}<figcaption>Izquierdo</figcaption></figure>` : ''}</div>` : ''}${x.obs ? `<div class="small pre">${esc(x.obs)}</div>` : ''}</div>`).join('')}
         ${vg?.valor ? `<div class="aprox stack" style="gap:4px"><span class="eyebrow">${esc(vg.nombre)}</span><div class="small pre">${esc(vg.valor)}</div></div>` : ''}</div>`; }).join('')}</div>`;
   }
-  if (p.tipo === 'movilidad') return `<div class="stack" style="gap:8px">${ds.map(x => `<div class="row small" style="gap:10px;align-items:center">${x.foto ? fotoMini(x.foto, x.nombre) : ''}<span class="grow">${esc(x.nombre)}</span>${x.valor ? `<span class="pill ${x.valor === 'Favorable' ? 'ok' : x.valor === 'Desfavorable' ? 'warn' : ''}">${x.valor === 'Favorable' ? '✓ ' : x.valor === 'Desfavorable' ? '! ' : ''}${esc(x.valor)}</span>` : '<span class="muted">—</span>'}</div>`).join('')}</div>`;
+  if (p.tipo === 'movilidad') return `<div class="stack" style="gap:8px">${ds.map(x => `<div class="row small" style="gap:10px;align-items:center;flex-wrap:wrap">${fotosMov(x.nombre).concat([['foto'], ['fd'], ['fi']]).filter(([k], i, a) => x[k] && a.findIndex(y => y[0] === k) === i).map(([k, t]) => x[k] ? fotoMini(x[k], x.nombre + (t && t !== 'Foto' ? ' · ' + t : '')) : '').join('')}<span class="grow">${esc(x.nombre)}${x.obs ? `<span class="muted" style="display:block">${esc(x.obs)}</span>` : ''}</span>${x.valor ? `<span class="pill ${x.valor === 'Favorable' ? 'ok' : x.valor === 'Desfavorable' ? 'warn' : ''}">${x.valor === 'Favorable' ? '✓ ' : x.valor === 'Desfavorable' ? '! ' : ''}${esc(x.valor)}</span>` : '<span class="muted">—</span>'}</div>`).join('')}</div>`;
   if (p.tipo === 'descompensacion') {
     return `<div class="stack" style="gap:12px">${ds.map(x => {
       const a = numDe(x.d), b = numDe(x.i), mx = Math.max(a || 0, b || 0) || 1, pc = difPct(x.d, x.i);
@@ -10392,13 +10392,38 @@ function vInforme(val, lista, coach, sinEvo) {
 function formResultado(pid) {
   const p = (S.d.valoraciones || []).flatMap(v => v.pruebas || []).find(x => x.id === pid); if (!p) return;
   const ds = (p.datos || []).filter(x => x.nombre), di = p.tipo === 'descompensacion';
-  abrirSheet(`<form class="stack" id="f-res"><h2>Nuevo resultado</h2><p class="small muted">${esc(p.titulo)}. Apunta lo que has hecho hoy; se compara con tu resultado anterior.</p>
+  const mov = p.tipo === 'movilidad';
+  abrirSheet(`<form class="stack" id="f-res"><h2>Nuevo resultado</h2><p class="small muted">${esc(p.titulo)}. ${mov ? 'Hazte las fotos (o que te las haga alguien) y súbelas: cadena anterior y posterior, una; el resto, una por cada lado. Deja vacío lo que no hayas hecho.' : 'Apunta lo que has hecho hoy; se compara con tu resultado anterior.'}</p>${mov && p.protocolo ? `<details class="small"><summary>Cómo se hace</summary><div class="pre" style="margin-top:6px">${esc(p.protocolo)}</div></details>` : ''}
     <label class="f">Fecha<input type="date" id="rs-f" value="${hoyISO()}" max="${hoyISO()}"></label>
     ${ds.map((x, k) => di ? `<div style="display:grid;grid-template-columns:1fr 90px 90px;gap:8px;align-items:end"><span class="row small" style="gap:10px;align-items:center">${miniEj(x, true)}<span class="stack" style="gap:4px"><b>${esc(tituloDato(x))}</b>${x.ejercicio ? `<span class="muted">${esc(x.ejercicio)}</span>` : ''}${linkVidEj(x)}</span></span><label class="f">Dcha.<input type="text" inputmode="decimal" data-rd="${k}"></label><label class="f">Izda.<input type="text" inputmode="decimal" data-ri="${k}"></label></div>`
+      : p.tipo === 'movilidad' ? `<div class="stack dato" data-mv="${k}" style="gap:6px;padding-top:8px;border-top:1px solid var(--line)"><div class="row" style="gap:10px">${miniEj(x, true)}<b class="grow">${esc(tituloDato(x))}</b>${linkVidEj(x)}</div>
+        <div class="fslots">${fotosMov(x.nombre).map(([c, t]) => slotFoto(c, null, t)).join('')}</div>
+        <input type="text" data-rv="${k}" placeholder="Cómo lo has notado (opcional)"></div>`
       : `<div class="row" style="gap:10px;align-items:flex-end">${miniEj(x, true)}<div class="stack grow" style="gap:4px"><label class="f" style="margin:0">${esc(tituloDato(x))}${x.valor ? ` <span class="muted">(antes ${esc(x.valor)})</span>` : ''}<input type="text" data-rv="${k}" placeholder="Déjalo vacío si no lo has hecho"></label>${x.ejercicio ? `<span class="small muted">${esc(x.ejercicio)}</span>` : ''}${linkVidEj(x)}</div></div>`).join('')}
     <p class="small" id="rs-err" style="color:var(--bad)"></p>
     <button class="btn full" type="submit">Guardar resultado</button></form>`);
   if (p.tipo === 'ritmos') ritmosEnVivo($('#f-res'), () => ds.map((x, k) => ({ nombre: x.nombre, input: document.querySelector(`[data-rv="${k}"]`) })).filter(x => x.input));
+  /* Fotos: vista previa al elegirla; se suben al guardar */
+  $('#f-res').addEventListener('change', ev => { const i = ev.target.closest('[data-fsel]'); if (!i || !i.files[0]) return; const sl = i.closest('[data-foto]'); sl._file = i.files[0]; sl.querySelector('.fslot-img').innerHTML = `<img src="${esc(URL.createObjectURL(i.files[0]))}" alt="">`; $('#rs-err').textContent = ''; });
+  if (mov) $('#f-res').addEventListener('submit', async e => {
+    e.preventDefault(); e.stopImmediatePropagation(); const bt = $('#f-res [type=submit]'); if (bt.disabled) return;
+    const filas = ds.map((x, k) => ({ x, k, el: document.querySelector(`[data-mv="${k}"]`) })).filter(r => r.el && (r.el.querySelector('[data-rv]').value.trim() || [...r.el.querySelectorAll('[data-foto]')].some(sl => sl._file)));
+    if (!filas.length) return $('#rs-err').textContent = 'Sube al menos una foto.';
+    bt.disabled = true; bt.textContent = 'Subiendo fotos…';
+    try {
+      const datos = [];
+      for (const { x, k, el } of filas) { const d = { nombre: x.nombre }, o = el.querySelector('[data-rv]').value.trim(); if (o) d.obs = o;
+        for (const sl of el.querySelectorAll('[data-foto]')) if (sl._file) { const blob = await reducirImagen(sl._file, 1400), ruta = `${S.user.id}/prueba-al-${Date.now().toString(36)}-${k}-${sl.dataset.foto}.jpg`;
+          const up = await sb.storage.from('planificacion').upload(ruta, blob, { contentType: 'image/jpeg' }); if (up.error) throw up.error; d[sl.dataset.foto] = ruta; }
+        datos.push(d); }
+      bt.textContent = 'Guardando…';
+      const { data: val, error } = await sb.from('valoraciones').insert({ alumno_id: S.user.id, nombre: p.titulo, fecha: $('#rs-f').value || hoyISO(), resumen: null, origen: 'alumno' }).select().single(); if (error) throw error;
+      const { error: e2 } = await sb.from('pruebas').insert({ valoracion_id: val.id, alumno_id: S.user.id, orden: 0, tipo: p.tipo, titulo: p.titulo, protocolo: p.protocolo || null, video_url: p.video_url || null, datos }); if (e2) throw e2;
+      const r = await sb.from('valoraciones').select('*,pruebas(*)').eq('alumno_id', S.user.id).order('fecha', { ascending: false });
+      S.d.valoraciones = ordenarValoraciones(r.data || []);
+      cerrarSheet(); toast('Fotos guardadas: Jesús las revisará'); S.pruebaAbierta = pid; render();
+    } catch (err) { bt.disabled = false; bt.textContent = 'Guardar resultado'; fallo(err, /bucket|row-level|security|policy/i.test(err.message || '') ? 'Falta ejecutar el Bloque 127 en Supabase.' : 'No se ha podido guardar. Prueba con otra foto o revisa la conexión.'); }
+  });
   $('#f-res').addEventListener('submit', async e => {
     e.preventDefault();
     const bt = $('#f-res [type=submit]'); if (bt.disabled) return;
@@ -10575,6 +10600,11 @@ function datosPisada(ds) {
 }
 const fotosDato = x => ['foto', 'fd', 'fi'].map(k => x[k]).filter(Boolean);
 const OPC_MOV = ['Favorable', 'Desfavorable'];
+/* Fotos de cada prueba de movilidad (Jesús, 21 dic): cadena anterior o posterior, una; cadena lateral, tobillos, isquiotibiales, hombros y cadera, dos (una por lado) */
+const fotosMov = nombre => { const n = normT(nombre); if (/derech|izquierd/.test(n)) return [['foto', 'Foto']]; const r = [], isq = /isquio/.test(n) && /posterior/.test(n);
+  if (/anterior|posterior/.test(n)) r.push(['foto', /posterior/.test(n) ? 'Cadena posterior' : 'Cadena anterior']);
+  if (/lateral|tobillo|isquio|hombro|cadera/.test(n)) r.push(['fd', isq ? 'Isquio derecho' : 'Lado derecho'], ['fi', isq ? 'Isquio izquierdo' : 'Lado izquierdo']);
+  return r.length ? r : [['foto', 'Foto']]; };
 async function cargarValoraciones() {
   const { data, error } = await sb.from('valoraciones').select('*,pruebas(*)').eq('alumno_id', S.ficha.id).order('fecha', { ascending: false });
   S.ficha.val = ordenarValoraciones(data || []); S.ficha.valError = !!error;
@@ -10607,7 +10637,7 @@ function filaDato(x, di, tipo) {
     <button type="button" class="btn sm ghost" data-quitar aria-label="Quitar" style="padding:8px 0">✕</button></div>
     ${conEj ? `<div class="row" style="gap:8px;align-items:flex-end;margin-top:6px">${miniEj(x)}<label class="f grow ej-ac-w" style="margin:0;position:relative">Ejercicio (sale su foto al alumno)<input type="search" class="ej-ac" data-k="ejercicio" value="${esc(x.ejercicio || '')}" placeholder="Busca en tu biblioteca" autocomplete="off"><div class="ej-ac-l" hidden></div></label></div>` : ''}
     ${obs ? `<label class="f" style="margin-top:6px">Ajustes de máquina u observaciones<input type="text" data-k="obs" value="${esc(x.obs || '')}" placeholder="Ej. asiento 4, respaldo 2 · compensa con la espalda"></label>` : ''}
-    ${mov ? `<div class="fslots" style="margin-top:6px">${slotFoto('foto', x.foto, 'Foto de la prueba')}</div>` : ''}</div>`;
+    ${mov ? `<div class="fslots" style="margin-top:6px">${(() => { const l = fotosMov(x.nombre); ['foto', 'fd', 'fi'].forEach(k => { if (x[k] && !l.some(y => y[0] === k)) l.push([k, k === 'fd' ? 'Lado derecho' : k === 'fi' ? 'Lado izquierdo' : 'Foto']); }); return l.map(([k, t]) => slotFoto(k, x[k], t)).join(''); })()}</div><label class="f" style="margin-top:6px">Observaciones<input type="text" data-k="obs" value="${esc(x.obs || '')}" placeholder="Lo que ves o lo que comenta el alumno"></label>` : ''}</div>`;
 }
 function filasPisada(ds) {
   return PISADA.map(([g, gt]) => `<div class="card stack" style="padding:12px;gap:10px"><b>${gt}</b>
@@ -11760,7 +11790,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v688';
+const APP_VER = 'v689';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
