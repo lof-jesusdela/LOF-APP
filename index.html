@@ -1500,6 +1500,27 @@ body.panel .timer{bottom:calc(8px + env(safe-area-inset-bottom,0px))}
 .nb-n{width:30px;height:30px;flex:none;border-radius:9px;background:#EEF0F4;color:#5b6575;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px}.nb-n.cur{background:#C9A227;color:#0B1A33}.nb-n.pas{background:#C9D2E3;color:#0B1A33}
 .nb-bib{display:flex;flex-wrap:wrap;gap:6px}.nb-bt{display:inline-flex;align-items:center;gap:2px}.nb-bt .pill{cursor:pointer;border:1px solid var(--line)}.nb-bx{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;padding:2px 4px}
 .nb-al{border-left:4px solid #3F8A3F}.nb-al-t{font-size:18px}
+/* Proceso → bloques → semanas (Entreno y «Su proceso») */
+.pe{gap:10px}.pe-tl-w{position:relative;padding-top:4px}.pe-tl{display:flex;gap:3px;height:34px}
+.pe-sg{position:relative;min-width:24px;border:0;border-radius:9px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;padding:0}
+.pe-sg.dn{background:#9BD08A;color:#173404}.pe-sg.cu{background:#C9A227;color:#0B1A33}.pe-sg.fu{background:#E6E9F0;color:#5b6575}.pe-sg.on{box-shadow:inset 0 0 0 2.5px #0B1A33}
+.pe-sg i{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1.5px;border-radius:2px;background:#0B5CFF}
+.pe-dt{display:flex;gap:3px;font-size:10.5px;color:var(--muted);margin-top:3px}.pe-dt span{min-width:24px;overflow:hidden;white-space:nowrap}
+.pe-fl{position:absolute;top:-12px;transform:translateX(-50%);font-size:13px;z-index:1}
+.pe-bl{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:10px}
+.pe-obj{margin:6px 0 0;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pe-pat{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#F7F9FC;border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-size:13.5px}.pe-pat.warn{background:#FBF6E6;border:2px solid #C9A227}
+.pe-wk{display:grid;gap:5px}.pe-w{border:0;border-radius:10px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer;font:inherit;background:#E6E9F0;color:#0B1A33;min-width:0}
+.pe-w b{font-size:12px}.pe-w span{font-size:12px;line-height:1.1}.pe-w small{font-size:10.5px;color:#5b6575}
+.pe-w.md{background:#FBF1D0;box-shadow:inset 0 0 0 1.5px #C9A227}.pe-w.cx{background:#EEEDFE;box-shadow:inset 0 0 0 1.5px #7F77DD}
+.pe-w.hoy{outline:2px solid #0B5CFF;outline-offset:1px}.pe-w.sel{box-shadow:inset 0 0 0 2.5px #0B1A33}
+.pe-lg{font-size:11px;color:var(--muted)}
+.pe-lista{display:flex;flex-direction:column;border-top:1px solid var(--line)}.pe-li{display:flex;gap:10px;align-items:flex-start;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 2px;font:inherit;cursor:pointer;color:inherit}
+.pe-li small{display:block;color:var(--muted);font-size:12px;margin-top:2px}.pe-li.cur{background:#FBF6E6;border-radius:10px;padding:10px 8px}
+.pe-obj2{display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pe-dot{width:12px;height:12px;border-radius:50%;flex:none;margin-top:4px}.pe-dot.dn{background:#3F8A3F}.pe-dot.cu{background:#C9A227}.pe-dot.fu{background:#cfd5df}
+.pe-hist>summary{cursor:pointer;list-style:none}.pe-hist>summary::-webkit-details-marker{display:none}
+.zonas-graf{width:100%;max-width:520px;height:auto;display:block;color:var(--ink,#0B1A33)}.zonas-graf .zg{cursor:pointer}.zonas-graf .zg rect{opacity:.85;transition:opacity .15s}.zonas-graf .zg:hover rect,.zonas-graf .zg:focus rect{opacity:1}
 .el-op{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;height:auto;padding:12px 14px;white-space:normal}.el-op small{font-weight:400;color:var(--muted);font-size:12.5px;line-height:1.35}
 /* «Tu bono actual» del alumno (Entreno): hechas · reservadas · por reservar */
 .bo-act{background:#F7F9FC;border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:2px}

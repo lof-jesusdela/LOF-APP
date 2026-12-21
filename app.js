@@ -1038,11 +1038,22 @@ function vZonasFC(o = {}) {
   const R = z => rangoZona(z, mx, srv, fut);
   const img = fut ? ['img/zonas-fc5.jpg', 'Gráfico de 5 zonas: lactato en sangre según la intensidad, con el umbral aeróbico (VT1) en la zona 2 y el anaeróbico (VT2) en la zona 4'] : ['img/zonas-fc.jpg', 'Gráfico de 3 zonas de frecuencia cardiaca'];
   return `<section class="section"><div class="card stack zonas-fc"><div class="row"><span class="eyebrow grow">${o.coach ? 'Sus zonas de frecuencia cardiaca' : 'Tus zonas de frecuencia cardiaca'}</span>${mx ? `<span class="pill num">FC máx ${mx} ppm</span>` : ''}</div>
-    <img src="${img[0]}" alt="${img[1]}" loading="lazy" style="width:100%;border-radius:12px;display:block">
+    ${o.mini ? zonasGraf(Z, R, mx, fut) || `<img src="${img[0]}" alt="${img[1]}" loading="lazy" style="width:100%;max-width:420px;border-radius:12px;display:block">` : `<img src="${img[0]}" alt="${img[1]}" loading="lazy" style="width:100%;border-radius:12px;display:block">`}
     ${vam ? '<span class="zr-t">♥ Pulsaciones (ppm)</span>' : ''}<div class="zonas-bar" role="group" aria-label="Zonas de frecuencia cardiaca">${Z.map(z => `<button type="button" data-act="zonaFC" data-z="${z.n}" data-f="${fut ? 1 : 0}" data-mx="${mx || 0}" style="background:${z.col};color:${z.tx || '#111'}" aria-label="${esc(z.nom)}, de ${R(z)[0]} a ${R(z)[1]} ppm"><b>${z.n}</b><span class="num">${R(z)[0]}–${R(z)[1]}</span></button>`).join('')}</div>
     ${vam && fut ? vFilaRitmos(vam, true) : `<div class="zonas-lab">${Z.map(z => `<span>${esc(z.corto)}</span>`).join('')}</div>${vam ? vFilaRitmos(vam, true) : ''}`}
     ${vTestVAM(tv, o.coach)}
     <div class="row"><p class="small muted grow" style="margin:0">${manual ? 'Zonas ajustadas a tu medida. ' : ''}Toca una zona para saber qué significa.</p>${editar}</div></div></section>`;
+}
+/* Gráfico de zonas propio (Jesús, 21 dic): bandas por pulsaciones con la curva del lactato y los umbrales; tocar una zona la explica */
+function zonasGraf(Z, R, mx, fut) {
+  const rr = Z.map(z => R(z)).filter(Boolean); if (!rr.length) return '';
+  const r0 = rr[0][0], r1 = Math.max(mx || 0, rr[rr.length - 1][1]); if (!(r1 > r0)) return '';
+  const W = 320, x = v => Math.round((v - r0) / (r1 - r0) * W * 10) / 10;
+  const curva = [...Array(41)].map((_, i) => { const t = i / 40, y = 96 - 80 * (Math.exp(3.4 * t) - 1) / (Math.exp(3.4) - 1); return `${i ? 'L' : 'M'}${(t * W).toFixed(1)},${y.toFixed(1)}`; }).join(' ');
+  const bandas = Z.map(z => { const r = R(z); if (!r) return ''; const [lo, hi] = r, cx = (x(lo) + x(hi)) / 2;
+    return `<g class="zg" data-act="zonaFC" data-z="${z.n}" data-f="${fut ? 1 : 0}" data-mx="${mx || 0}" role="button" tabindex="0" aria-label="Zona ${z.n}, ${esc(z.nom || '')}: de ${lo} a ${hi} ppm"><rect x="${x(lo)}" y="4" width="${Math.max(1, x(hi) - x(lo))}" height="96" fill="${z.col}"/><text x="${cx}" y="114" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">Z${z.n}</text><text x="${cx}" y="126" text-anchor="middle" font-size="8.5" fill="currentColor" opacity=".7">${lo}–${hi}</text></g>`; }).join('');
+  const um = fut && Z.length === 5 ? [[R(Z[1])?.[1], 'VT1'], [R(Z[3])?.[1], 'VT2']] : [];
+  return `<svg class="zonas-graf" viewBox="0 0 ${W} 130" role="group" aria-label="Lactato en sangre según las pulsaciones, por zonas · toca una zona">${bandas}<path d="${curva}" fill="none" stroke="#0B1A33" stroke-width="2.5" stroke-linecap="round" pointer-events="none"/>${um.filter(u => u[0]).map(([v, t]) => `<line x1="${x(v)}" x2="${x(v)}" y1="4" y2="100" stroke="#0B1A33" stroke-dasharray="3 3" pointer-events="none"/><text x="${x(v) + 3}" y="15" font-size="9.5" font-weight="700" fill="#0B1A33" pointer-events="none">${t}</text>`).join('')}<text x="4" y="15" font-size="9" fill="#0B1A33" opacity=".75" pointer-events="none">lactato ↑</text></svg>`;
 }
 /* Cardio: máquinas con foto propia (se guarda en la biblioteca como «Cardio · Cinta»…) y FC por zonas */
 const MAQUINAS = ['Correr', 'Cinta', 'Stepper', 'Bicicleta', 'Elíptica', 'Remo'];
@@ -4480,6 +4491,74 @@ function vBloquesHist(f, a) {
     <div class="stack" style="gap:10px">${B.length ? B.slice().reverse().map(banner).join('') : '<div class="card small muted">Aún no tiene bloques con fechas.</div>'}
     ${antes.length ? `<details class="blq-ban card"><summary><b>📚 Programas anteriores</b> <span class="small muted">· ${antes.length}</span></summary><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">${antes.slice().reverse().map(p => `<button class="btn sm ghost" data-act="abrirProg" data-id="${p.id}">${esc(p.nombre || 'Programa')}</button>`).join('')}${(f.guardados || []).map(g => `<button class="btn sm ghost" data-act="abrirProg" data-id="${g.id}">🗂 ${esc(g.contexto_nombre || g.nombre || 'Guardado')}</button>`).join('')}</div></details>` : ''}</div></section>`;
 }
+/* ---------- Proceso → bloques → semanas (Jesús, 21 dic · opción A) ----------
+   Cada bloque de su proceso tiene su semana patrón (futbolistas y opositores: el programa de ese ciclo, como hasta ahora;
+   resto: su «Bloque · …» con las fechas de ese bloque o, si no tiene, el que venía usando). Cada semana sale del patrón;
+   si se cambió solo esa semana (✏️) o lleva un contexto alternativo (🏨), se ve. Sin «bloques con fechas» ni «programas» aparte. */
+const diasN = p => (p?.dias || []).filter(d => !d.oculto && d.tipo_dia !== 'descanso').length;
+const nomProg = p => ((p?.contexto_nombre || p?.nombre || '').replace(/^Bloque · /, '')) || 'su programa';
+function bloquesProc(f) {
+  const P = proceso(f?.srv); if (!P?.ciclos?.length) return null;
+  const fija = semanaFija(f.srv), hoy = hoyISO(), L0 = lunesDe(hoy), usado = new Set();
+  const B = P.ciclos.filter(c => !c.sinPlan).map(c => {
+    const l0 = lunesDe(c.ini), pr = patronSemana(f, l0).pr;
+    const propio = !!pr && !usado.has(pr.id) && (!pr.contexto_desde || (pr.contexto_desde <= c.fin && pr.contexto_hasta >= l0)); if (pr) usado.add(pr.id);
+    const sem = []; for (let l = l0; l <= c.fin; l = sumaDias(l, 7)) {
+      const aj = ctxEnSemana(semanasAj(f), l), tmp = aj && !/^Semana del /.test(aj.contexto_nombre || ''), pw = aj || patronSemana(f, l).pr, fin = sumaDias(l, 6);
+      sem.push({ l, est: tmp ? 'cx' : aj ? 'md' : 'pt', aj, plan: diasN(pw), hechos: new Set((f.ses || []).filter(x => x.fecha >= l && x.fecha <= fin).map(x => x.fecha + ':' + x.dia_id)).size, hoy: l === L0, pasada: l < L0 });
+    }
+    return { c, pr, propio, sem, cur: !P.antes && c.ini <= hoy && hoy <= c.fin, pas: c.fin < hoy, fut: c.ini > hoy };
+  });
+  return { P, B, fija };
+}
+/* Barra con todos los bloques del proceso (tocar uno lo abre) */
+function vProcTira(f, a, B, sel, flags) {
+  const hoy = hoyISO(), ini = lunesDe(B[0].c.ini), fin = B[B.length - 1].c.fin, tot = (fecha(fin) - fecha(ini)) / 864e5 + 1, pos = d => Math.max(0, Math.min(100, (fecha(d) - fecha(ini)) / 864e5 / tot * 100));
+  const ctx = flags ? semanasAj(f).filter(x => !/^Semana del /.test(x.contexto_nombre || '') && x.contexto_desde <= fin && x.contexto_hasta >= ini) : [];
+  return `<div class="pe-tl-w">${ctx.map(x => `<span class="pe-fl" style="left:${pos(x.contexto_desde)}%" title="${esc(nomProg(x))} · ${esc(fCorta(x.contexto_desde))}">🏨</span>`).join('')}<div class="pe-tl" role="group" aria-label="Bloques de su proceso">${B.map(b => `<button type="button" class="pe-sg ${b.pas ? 'dn' : b.cur ? 'cu' : 'fu'}${b === sel ? ' on' : ''}" style="flex:${b.sem.length}" data-act="procBl" data-al="${a.id}" data-n="${b.c.n}" title="${esc(nomCiclo(b.c))}">${b.c.n}${b.cur ? `<i style="left:${Math.min(97, (Math.round((fecha(hoy) - fecha(lunesDe(b.c.ini))) / 864e5) + .5) / (b.sem.length * 7) * 100)}%"></i>` : ''}</button>`).join('')}</div></div>
+    <div class="pe-dt">${B.map(b => `<span style="flex:${b.sem.length}">${esc(fCorta(b.c.ini))}</span>`).join('')}</div>`;
+}
+/* Pestaña Entreno: su proceso arriba, el bloque elegido (el actual) con su patrón y sus semanas; debajo, el calendario de la semana */
+function vProcesoEnt(f, a) {
+  const X = bloquesProc(f); if (!X) return vBloqueTop(f, a);
+  const { P, B, fija } = X, b = B.find(x => x.c.n === S.procBl?.[a.id]) || B.find(x => x.cur) || (P.antes ? B[0] : B[B.length - 1]), semF = f.semFut || lunesDe(hoyISO()), nW = b.sem.findIndex(s => s.hoy) + 1;
+  const cand = !fija && !b.propio ? semanasAj(f).filter(x => /^Semana del /.test(x.contexto_nombre || '') && x.contexto_desde >= lunesDe(b.c.ini) && x.contexto_desde <= b.c.fin).sort((x, y) => x.contexto_desde.localeCompare(y.contexto_desde))[0] : null;
+  const patL = b.propio ? `<div class="pe-pat"><span class="grow">★ <b>Semana patrón</b> · ${diasN(b.pr)} entrenos <span class="muted">· «${esc(nomProg(b.pr))}»</span></span><button class="btn sm ghost" data-act="verPatron" data-id="${b.pr.id}">Ver / editar ›</button></div>`
+    : `<div class="pe-pat ${cand ? 'warn' : ''}"><span class="grow">${b.pr ? `Sin patrón propio: ${b.fut ? 'empezará con' : 'sigue'} «${esc(nomProg(b.pr))}»` : 'Aún no tiene semana patrón'}${cand ? `. Los entrenos nuevos están en la semana del ${esc(cand.contexto_nombre.replace(/^Semana del /, ''))}.` : ''}</span><span class="row" style="gap:6px;flex-wrap:wrap">${cand ? `<button class="btn sm" data-act="pasarBloque" data-id="${cand.id}">★ Usar la semana del ${esc(cand.contexto_nombre.replace(/^Semana del /, ''))}</button>` : ''}${fija ? `<button class="btn sm ${cand ? 'ghost' : ''}" data-act="nuevoCicloDe" data-id="${a.id}" data-c="${b.c.n}">＋ Crear su patrón</button>` : `<button class="btn sm ${cand ? 'ghost' : ''}" data-act="patronBloque" data-n="${b.c.n}" data-src="${b.pr?.id || ''}">＋ Crear su patrón${b.pr ? ' (copiando ese)' : ''}</button>`}</span></div>`;
+  const wk = `<div class="pe-wk" style="grid-template-columns:repeat(${Math.min(b.sem.length, 9)},minmax(0,1fr))">${b.sem.map((s, i) => `<button type="button" class="pe-w ${s.est}${s.l === semF ? ' sel' : ''}${s.hoy ? ' hoy' : ''}" data-act="futSem" data-l="${s.l}" aria-label="Semana ${i + 1}, del ${esc(fCorta(s.l))}"><b>S${i + 1}</b><span>${s.est === 'md' ? '✏️' : s.est === 'cx' ? '🏨' : '★'}</span><small>${s.pasada || s.hoy ? `${s.hechos}/${s.plan || '–'}` : +s.l.slice(8)}</small></button>`).join('')}</div>`;
+  return `<section class="section"><div class="card stack pe"><div class="row"><span class="eyebrow grow">Su proceso · ${B.length} bloques</span><button class="linkbtn small" data-act="fichaSub" data-s="entreno">Ver su proceso ›</button></div>${vProcTira(f, a, B, b, false)}
+    <div class="pe-bl${b.cur ? ' cur' : ''}"><div><b>${esc(nomCiclo(b.c))}</b><div class="small muted">${b.cur ? `Semana ${nW} de ${b.sem.length}` : b.pas ? 'Terminado' : 'Próximo'} · ${esc(fCorta(b.c.ini))} → ${esc(fCorta(b.c.fin))}</div>${b.c.objetivo ? `<p class="small pe-obj">🎯 ${esc(b.c.objetivo)}</p>` : ''}</div>
+      ${patL}${wk}<div class="pe-lg">★ como el patrón · ✏️ cambiada solo esa semana · 🏨 contexto alternativo · hechos/previstos · toca una semana para verla abajo</div></div></div></section>`;
+}
+/* «＋ Crear su patrón» de un bloque (no futbolistas): «Bloque · …» con las fechas de ese bloque, copiando el que venía usando */
+async function crearPatronBloque(n, src) {
+  const f = S.ficha, P = proceso(f?.srv), c = P?.ciclos?.find(x => x.n === n); if (!f || !c) return;
+  const base = src ? [f.progFull, ...(f.contextos || []), ...(f.programas || [])].find(p => p?.id === src) : null;
+  if (!await confirmarApp(`Se crea la semana patrón de «${nomCiclo(c)}» (${fCorta(c.ini)} → ${fCorta(c.fin)})${base ? `, copiando «${nomProg(base)}». Luego la editas.` : ' vacía, para añadirle sus entrenos.'}`, 'Crear su patrón')) return;
+  ocupado(true, 'Creando su semana patrón…');
+  try {
+    const { data: np, error } = await sb.from('programas').insert({ nombre: `Bloque · ${nomCiclo(c)}`, contexto_nombre: nomCiclo(c), contexto_desde: c.ini, contexto_hasta: c.fin, dias_semana: base?.dias_semana || null, alumno_id: f.id, activo: false }).select().single(); if (error) throw error;
+    if (base) await copiarDiasPrograma(base.id, np.id);
+    await recargarContextosCoach(); await cargarProgramasFicha(f); toast('Semana patrón creada'); render(); if (!base) await abrirEditor(f.id, np.id);
+  } catch (err) { fallo(err, 'No se ha podido crear la semana patrón.'); } finally { ocupado(false); }
+}
+/* Página «Su proceso»: bloques (con los contextos marcados), zonas, contextos e histórico plegado */
+function vProcesoPag(f, a) {
+  const X = bloquesProc(f); if (!X) return vBloquesHist(f, a);
+  const { B } = X, b0 = B.find(x => x.cur) || B[0];
+  return `<section class="section"><div class="section-head"><h2>Sus bloques</h2><button class="btn sm ghost" data-act="editarBloques">✎ Objetivos y semanas</button></div><div class="card stack pe">${vProcTira(f, a, B, b0, true)}
+    <div class="pe-lista">${B.map(b => `<button type="button" class="pe-li${b.cur ? ' cur' : ''}" data-act="procIr" data-al="${a.id}" data-n="${b.c.n}"><span class="pe-dot ${b.pas ? 'dn' : b.cur ? 'cu' : 'fu'}"></span><span class="grow"><b>${esc(nomCiclo(b.c))}</b><small>${esc(fCorta(b.c.ini))} → ${esc(fCorta(b.c.fin))} · ${b.sem.length} semanas · ${b.propio ? `★ «${esc(nomProg(b.pr))}»` : '<span style="color:var(--warn-text,#8a5a00)">sin patrón propio</span>'}</small>${b.c.objetivo ? `<small class="pe-obj2">🎯 ${esc(b.c.objetivo)}</small>` : ''}</span><span class="small muted">${b.pas ? '✓' : b.cur ? `sem ${b.sem.findIndex(s => s.hoy) + 1}` : ''} ›</span></button>`).join('')}</div></div></section>`;
+}
+function vHistEnt(f, a, linea) {
+  const com = (f.ses || []).flatMap(x => [{ t: x.nota }, ...(x.comentarios || []).map(o => o && { t: o.texto, n: o.nombre })].filter(o => o?.t && String(o.t).trim()).map(o => ({ ...o, f: x.fecha, id: x.id })));
+  const sin = sinRegistrar(f), nom = (a.nombre || '').split(' ')[0];
+  return `<section class="section"><details class="card pe-hist"><summary><b>📚 Histórico</b> <span class="small muted">· ${com.length} comentario${com.length === 1 ? '' : 's'} · ${(f.ses || []).length} entrenamientos</span></summary>
+    <h3 style="margin:12px 0 4px">Comentarios de sesiones y ejercicios</h3>${com.map(o => `<div class="line" data-act="verSesion" data-id="${o.id}" style="cursor:pointer"><span class="small muted num" style="width:64px;flex:none">${esc(fCorta(o.f))}</span><div class="grow small">${o.n ? `<b>${esc(o.n)}:</b> ` : ''}«${esc(o.t)}»</div><span class="small" style="color:var(--blue-text)">›</span></div>`).join('') || '<div class="empty">Sin comentarios.</div>'}
+    ${vCambiosPeso(a.id)}
+    <div class="row" style="margin:14px 0 4px"><h3 class="grow" style="margin:0">Todos sus entrenamientos</h3><button class="btn sm ghost" data-act="entrenoManual">＋ Apuntar entreno hecho</button></div>
+    ${sin.length ? `<div class="aprox small row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><span class="grow">⚠️ Entrenaste con ${esc(nom)} el <b>${sin.map(p => esc(fCorta(p.fecha))).join(', ')}</b> y no está apuntado en la app.</span><button class="btn sm" data-act="entrenoManual" data-f="${sin[0].fecha}">Apuntarlo</button></div>` : ''}
+    ${f.previas ? `<div class="line"><span class="pill gold">✓ ${f.previas}</span><div class="grow small">entrenos hechos antes de la app</div></div>` : ''}${(f.ses || []).map(linea).join('') || '<div class="empty">Aún no hay entrenamientos.</div>'}</details></section>`;
+}
 function vBloqueTop(f, a) {
   /* «Editar bloque» abre SIEMPRE el bloque (Jesús, 21 dic): antes, si esta semana tenía su copia («Semana del …»), abría la copia y los cambios se quedaban solo en esa semana */
   const L0 = lunesDe(hoyISO()), fija = semanaFija(f.srv), { pr: pat, c: bl } = patronSemana(f, L0), cur = pat, esCtx = !!cur?.contexto_desde, ajHoy = !fija ? ctxEnSemana(semanasAj(f), L0) : null;
@@ -4543,7 +4622,7 @@ function vSemanasNav(f, a) {
   return `<div class="sem-acc"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ${estado[0]}">${estado[1]}</span>${ajustes && !pasada ? `<button class="linkbtn small" data-act="semReset" data-l="${l}">↺ Recolocar como patrón</button>` : ''}</div>
     ${prin}${sec.length ? `<div class="sem-acc-g">${sec.join('')}</div>` : ''}
     ${fija && !pasada && rel <= 1 ? b('full gold', 'avisarSemana', `💬 Avisar a ${esc(nom)}: semana lista`, `data-al="${a.id}" data-l="${l}"`) : ''}
-    ${(() => { const cur = fija ? pat : (ctxEnSemana((f.contextos || []).filter(esBloqueP), L0) || f.progFull || progActual(f)), { c: bl } = patronSemana(f, L0), semBl = bl ? Math.floor((fecha(L0) - fecha(lunesDe(bl.ini))) / 6048e5) + 1 : null;
+    ${bloquesProc(f) ? `<details class="sem-mas"><summary class="small">⋯ Plantillas</summary><div class="sem-acc-g" style="margin-top:8px">${b('sm ghost', 'asignarPlantilla', '＋ Asignar plantilla', `data-al="${a.id}"`)}${pat ? b('sm ghost', 'guardarPlantilla', 'Guardar su patrón como plantilla', `data-id="${pat.id}"`) : ''}</div></details>` : (() => { const cur = fija ? pat : (ctxEnSemana((f.contextos || []).filter(esBloqueP), L0) || f.progFull || progActual(f)), { c: bl } = patronSemana(f, L0), semBl = bl ? Math.floor((fecha(L0) - fecha(lunesDe(bl.ini))) / 6048e5) + 1 : null;
       return `<details class="sem-mas"><summary class="small">${fija ? '★ Semana patrón' : '🧱 Bloque'}: ${esc(cur ? (cur.contexto_nombre || cur.nombre || '').replace(/^Bloque · /, '') : 'sin programa')}${bl && semBl > 0 ? ` · semana ${semBl} de ${bl.sem}` : ''}</summary><div class="sem-acc-g" style="margin-top:8px">
         ${!cur ? b('sm', 'editarPrograma', `Crear ${fija ? 'semana patrón' : 'programa'}`, `data-id="${a.id}"`) : fija ? b('sm ghost', 'editarPatron', '✎ Editar semana patrón', `data-id="${a.id}"`) : cur.contexto_desde ? b('sm ghost', 'abrirProg', '✎ Editar bloque', `data-id="${cur.id}"`) : b('sm ghost', 'editarPrograma', '✎ Editar bloque', `data-id="${a.id}"`)}
         ${b('sm ghost', 'asignarPlantilla', '＋ Plantilla', `data-al="${a.id}"`)}${cur ? b('sm ghost', 'guardarPlantilla', 'Guardar como plantilla', `data-id="${cur.id}"`) : ''}${fija ? b('sm ghost', 'editarBloques', '✎ Semanas de los bloques') : b('sm ghost', 'bloqueEnt', '＋ Nuevo bloque')}</div></details>`; })()}</div>`;
@@ -7038,7 +7117,7 @@ function vFichaBase() {
     ${srv?.modulo_futbol ? '' : (() => { const B = (f.contextos || []).filter(esBloqueP), c = ctxEnSemana(B, lunesDe(hoyISO())); return `<div class="row small" style="gap:8px;flex-wrap:wrap"><span class="grow">🧱 ${c ? `<b>${esc(c.contexto_nombre)}</b> · ${esc(fCtx(c))}` : B.length ? 'Ahora sin bloque con fechas (programa base)' : 'Sin bloques con fechas'}</span>${c ? `<button class="btn sm gold" data-act="bloqueSig" data-id="${c.id}">Terminar y empezar el siguiente</button>` : ''}<button class="btn sm ghost" data-act="bloqueEnt">＋ Nuevo bloque</button></div>`; })()}
     ${e.control && citaRev(a.id) ? `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><div class="grow">📅 <b>Revisión mensual ${e.control.n} reservada:</b> ${esc(fLarga(citaRev(a.id).fecha))}${citaRev(a.id).hora ? ' a las ' + esc(hhmm(citaRev(a.id).hora)) : ''}</div></div>` : e.control ? `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><div class="grow"><b>Toca su revisión mensual ${e.control.n}</b> (${esc(fCorta(e.control.fecha))}): llamada o videollamada de 10-15 minutos para ver cómo se siente, sus objetivos y su composición corporal.</div><button class="btn sm gold" data-act="revision" data-n="${e.control.n}">Registrar revisión</button></div>` : ''}
   </div></section>`;
-  const fb4 = `<div class="fx-ent">${vBloqueTop(f, a)}${(() => { const cal = srv?.modulo_futbol ? vCalFut(a) : vCalPlanCoach(f, a), acc = vSemanasNav(f, a), k = cal.lastIndexOf('</div></section>'); return k >= 0 ? cal.slice(0, k) + acc + cal.slice(k) : `<section class="section"><div class="card">${acc}</div></section>`; })()}${vAltFicha(f)}<div style="padding:0 2px"><button class="btn ghost full" data-act="fichaSub" data-s="entreno">📚 Bloques, contextos y zonas de FC · histórico y planificación ›</button></div>${IA.vFicha(f, a)}${vPresenciales(srv, f.pres, true)}</div>`;   /* Presenciales al final de Entreno, con el histórico plegado */
+  const fb4 = `<div class="fx-ent">${vProcesoEnt(f, a)}${(() => { const cal = srv?.modulo_futbol ? vCalFut(a) : vCalPlanCoach(f, a), acc = vSemanasNav(f, a), k = cal.lastIndexOf('</div></section>'); return k >= 0 ? cal.slice(0, k) + acc + cal.slice(k) : `<section class="section"><div class="card">${acc}</div></section>`; })()}${vAltFicha(f)}<div style="padding:0 2px"><button class="btn ghost full" data-act="fichaSub" data-s="entreno">📚 Su proceso: bloques, zonas de FC, contextos e histórico ›</button></div>${IA.vFicha(f, a)}${vPresenciales(srv, f.pres, true)}</div>`;   /* Presenciales al final de Entreno, con el histórico plegado */
   /* Su diario de comidas (pestaña Nutrición, con fotos) también cuenta como días apuntados */
   const com7 = (f.comidas || []).filter(x => !x.compartido && x.fecha >= ult7 && x.fecha <= hoy), diasCom = new Set([...com7.map(x => x.fecha), ...S.c.diario.filter(r => r.alumno_id === a.id && r.fecha >= ult7 && r.fecha <= hoy && (r.ingestas != null || (r.fotos || []).length)).map(r => r.fecha)]).size;
   const fotos7 = com7.flatMap(x => fotosDe(x)); if (fotos7.length) pedirFotos(fotos7.slice(-6));
@@ -7209,6 +7288,8 @@ function vFichaSub(f, a) {
     const dpwB = f.prog?.dias_semana || 0, dpw = dpwEn(a.id, lunes, dpwB), dpw4 = [0, 1, 2, 3].reduce((t, k) => t + dpwEn(a.id, sumaDias(lunes, -7 * k), dpwB), 0), P = proceso(srv), linea = s2 => `<div class="line" data-act="verSesion" data-id="${s2.id}" style="cursor:pointer"><span class="small muted num" style="width:64px;flex:none">${esc(fCorta(s2.fecha))}</span><div class="grow"><div class="small"><b>${esc(nomDia(s2.dias))}</b> · ${esc(s2.dias?.foco || '')} · ${nSeriesReg(s2.registros_series)} series${s2.duracion_min ? ` · ${s2.duracion_min} min` : ''}${s2.cansancio ? ` · cansancio ${s2.cansancio}/5` : ''}${(s2.omitidos || []).length ? ` · ${s2.omitidos.length} no realizado${s2.omitidos.length > 1 ? 's' : ''}` : ''}</div>${s2.nota ? `<div class="small muted">"${esc(s2.nota)}"</div>` : ''}</div><span class="small" style="color:var(--blue-text)">›</span></div>`;
     const semana = f.ses.filter(x => x.fecha >= lunes), bloque = P && !P.antes ? f.ses.filter(x => x.fecha >= P.cc.ini && x.fecha <= P.cc.fin && x.fecha < lunes) : [];
     const unicas = l => new Set(l.map(x => x.fecha + x.dia_id)).size, mes = unicas(f.todas.filter(x => x.fecha >= sumaDias(hoy, -27)));
+    /* «Su proceso» (Jesús, 21 dic · opción A): bloques → zonas (gráfico interactivo) → contextos → histórico plegado. Nada más */
+    if (bloquesProc(f)) return cab('Su proceso') + vProcesoPag(f, a) + vZonasFC({ vals: f.val, perfil: a, srv, coach: true, mini: true }) + vContextos(f, a) + vHistEnt(f, a, linea);
     return cab('Bloques, contextos y zonas de FC') + vBloquesHist(f, a) + vContextos(f, a) + vCambiosPeso(a.id) + vZonasFC({ vals: f.val, perfil: a, srv, coach: true }) + `
     <section class="section"><h2>Esta semana</h2><div class="card">${dpw ? barra('Entrenos de la semana', unicas(semana), dpw, '') + barra('Últimas 4 semanas', mes, dpw4, '') : ''}${semana.map(linea).join('') || '<div class="empty">Aún no ha entrenado esta semana.</div>'}</div></section>
     ${P && !P.antes ? `<section class="section"><h2>Resto del bloque · ${esc(nomCiclo(P.cc))}</h2><div class="card">${bloque.map(linea).join('') || '<div class="empty">Sin entrenamientos anteriores en este bloque.</div>'}</div></section>` : ''}
@@ -11607,7 +11688,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v683';
+const APP_VER = 'v684';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12204,6 +12285,10 @@ document.addEventListener('click', async e => {
     case 'avisoVisto': { const id = +b.dataset.id; await sb.from('avisos').update({ visto_at: new Date().toISOString() }).eq('id', id); S.d.avisos = (S.d.avisos || []).filter(x => x.id !== id); S.tab = b.dataset.t || 'hoy'; S.dia = null; render(); window.scrollTo(0, 0); break; }
     case 'hacerPatron': await hacerPatron(+b.dataset.id); break;
     case 'pasarBloque': await pasarBloque(+b.dataset.id); break;
+    case 'procBl': (S.procBl ||= {})[b.dataset.al] = +b.dataset.n; render(); break;
+    case 'procIr': (S.procBl ||= {})[b.dataset.al] = +b.dataset.n; (S.fTab ||= {})[b.dataset.al] = 'entreno'; S.fichaSub = null; render(); window.scrollTo(0, 0); break;
+    case 'patronBloque': await crearPatronBloque(+b.dataset.n, +b.dataset.src || null); break;
+    case 'verPatron': S.semCModo = 'pat'; await abrirEditor(S.ficha?.id, +b.dataset.id); break;
     case 'blqOk': try { localStorage.setItem(`lof-blqok-${b.dataset.id}-${b.dataset.n}`, '1'); } catch (e) { } render(); break;
     case 'avisarTodos': avisarSemanaTodos(); break;
     case 'avisarSemana': b.disabled = true; await avisarSemana(b.dataset.al, b.dataset.l); b.disabled = false; break;
