@@ -4490,7 +4490,14 @@ function vBloqueTop(f, a) {
   /* El bloque del proceso ya cambió pero aún no tiene su semana patrón: se sigue usando la del bloque anterior. Avisarlo claro */
   const hereda = fija && bl?.n && cur && cur.ciclo !== bl.n;
   const avisoHereda = hereda ? `<div class="card aprox" style="border:2px solid #C9A227;margin-bottom:10px"><b>⚠ ${esc(nomCiclo(bl))} todavía no tiene semana patrón</b><p class="small" style="margin:4px 0 8px">Por eso aquí y en su app sigue saliendo la de <b>${esc((cur.nombre || '').replace(/^Bloque · /, ''))}</b>. Crea la del bloque nuevo (copiando esta para editarla) o pega una que tengas copiada.</p><button class="btn sm" data-act="nuevoCicloDe" data-id="${a.id}" data-c="${bl.n}">＋ Crear la de ${esc(nomCiclo(bl))}</button></div>` : '';
-  return avisoHereda ? `<section class="section">${avisoHereda}</section>` : '';
+  /* No futbolistas (Jesús, 21 dic): su proceso ya va por el Bloque 2, sus entrenos no tienen un bloque con esas fechas y hay una semana
+     modificada dentro de ese bloque (ahí suelen quedarse los entrenos nuevos). Se pregunta; «Ya son los de…» lo oculta en este dispositivo */
+  const P2 = !fija ? proceso(f.srv) : null, cc = P2 && !P2.antes && !P2.fuera && P2.cc?.n > 1 && !P2.cc.sinPlan ? P2.cc : null, bqHoy = !fija ? ctxEnSemana((f.contextos || []).filter(esBloqueP), L0) : null;
+  const viejo = cc && !(bqHoy && bqHoy.contexto_desde <= L0 && bqHoy.contexto_hasta >= L0 && bqHoy.contexto_desde >= cc.ini) && (() => { try { return !localStorage.getItem(`lof-blqok-${a.id}-${cc.n}`); } catch (e) { return true; } })();
+  const cand = viejo ? semanasAj(f).filter(x => /^Semana del /.test(x.contexto_nombre || '') && x.contexto_desde >= cc.ini && x.contexto_desde <= cc.fin).sort((x, y) => x.contexto_desde.localeCompare(y.contexto_desde))[0] : null;
+  const nomCur = ((cur?.contexto_nombre || cur?.nombre) || 'su programa anterior').replace(/^Bloque · /, ''), sem = cand ? cand.contexto_nombre.replace(/^Semana del /, '') : '';
+  const avisoBl = cand ? `<div class="card aprox" style="border:2px solid #C9A227;margin-bottom:10px"><b>⚠ Su proceso va por ${esc(nomCiclo(cc))} (desde el ${esc(fCorta(cc.ini))}), pero sus entrenos siguen siendo «${esc(nomCur)}»</b><p class="small" style="margin:4px 0 8px">La semana del ${esc(sem)} tiene su propia copia: si ahí hiciste los entrenos de ${esc(nomCiclo(cc))}, pásala al bloque y saldrán todas las semanas.</p><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="pasarBloque" data-id="${cand.id}">★ Usar la semana del ${esc(sem)} como ${esc(nomCiclo(cc))}</button><button class="btn sm ghost" data-act="blqOk" data-id="${a.id}" data-n="${cc.n}">Ya son los de ${esc(nomCiclo(cc))}</button></div></div>` : '';
+  return avisoHereda || avisoBl ? `<section class="section">${avisoHereda}${avisoBl}</section>` : '';
   return `<section class="section">${avisoHereda}<details class="card fx-ban"><summary><span class="fx-ban-ic">${fija ? '★' : '🧱'}</span><span class="grow"><span class="eyebrow">${fija ? 'Bloque actual · semana patrón' : 'Bloque actual'}</span><br><b>${esc(cur ? (cur.contexto_nombre || cur.nombre || '').replace(/^Bloque · /, '') : 'Sin programa')}</b>${bl && semBl > 0 ? `<span class="small muted"> · semana ${semBl} de ${bl.sem}</span>` : ''}</span></summary><div class="fx-ban-in stack" style="gap:12px">
     <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-start"><div class="grow" style="min-width:220px">
       <div class="small muted">${[bl && semBl > 0 ? `${esc(bl.nombre || nomCiclo(bl))} · semana ${semBl} de ${bl.sem}` : '', bl ? `hasta el ${esc(fCorta(bl.fin))}` : '', cur ? `${dias.length} ${dias.length === 1 ? 'entrenamiento' : 'entrenamientos'}${cur.dias_semana ? ` · ${cur.dias_semana} días por semana` : ''}` : ''].filter(Boolean).join(' · ')}${fija ? '<br>Se repite cada semana del bloque que no hayas modificado.' : ''}</div></div>
@@ -5755,12 +5762,18 @@ async function pasarBloque(id) {
   const f = S.ficha, c = (f?.contextos || []).find(x => x.id === id); if (!f || !c) return;
   if (semanaFija(f.srv)) return hacerPatron(id);
   const lun = lunesDe(c.contexto_desde), bq = ctxEnSemana((f.contextos || []).filter(esBloqueP), lun), base = bq || f.progFull, nomB = bq ? (bq.contexto_nombre || bq.nombre.replace(/^Bloque · /, '')) : (base?.nombre || 'su programa');
-  if (!await confirmarApp(bq ? `«${c.contexto_nombre}» pasará a ser el bloque «${nomB}» desde el ${fCorta(lun)} hasta el ${fCorta(bq.contexto_hasta)}. Lo anterior al ${fCorta(lun)} no cambia.` : `«${c.contexto_nombre}» pasará a ser su programa desde ya. El de ahora («${nomB}») queda en «Programas anteriores».`, 'Pasarla al bloque')) return;
+  /* Sin bloque de entrenos con fechas pero con bloques en su proceso (Bloque 1, 2…): pasa a ser los entrenos del bloque del proceso de esa semana, con sus fechas */
+  const P = proceso(f.srv), cic = !bq && P?.ciclos?.find(x => !x.sinPlan && x.ini <= sumaDias(lun, 6) && x.fin >= lun);
+  const tras = semanasAj(f).filter(x => x.id !== id && /^Semana del /.test(x.contexto_nombre || '') && x.contexto_desde > lun && x.contexto_desde <= (bq?.contexto_hasta || cic?.fin || '9999')).map(x => x.contexto_nombre.replace(/^Semana del /, ''));
+  const ojo = tras.length ? ` Ojo: ${tras.length === 1 ? 'la semana del ' + tras[0] + ' tiene' : 'las semanas del ' + tras.join(', ') + ' tienen'} su propia copia y ahí seguirá mandando esa copia.` : '';
+  if (!await confirmarApp((bq ? `«${c.contexto_nombre}» pasará a ser el bloque «${nomB}» desde el ${fCorta(lun)} hasta el ${fCorta(bq.contexto_hasta)}. Lo anterior al ${fCorta(lun)} no cambia.` : cic ? `«${c.contexto_nombre}» pasará a ser los entrenamientos de «${nomCiclo(cic)}» del ${fCorta(lun)} al ${fCorta(cic.fin)} (y después, hasta que crees los del siguiente bloque). Lo anterior al ${fCorta(lun)} no cambia.` : `«${c.contexto_nombre}» pasará a ser su programa desde ya. El de ahora («${nomB}») queda en «Programas anteriores».`) + ojo, 'Pasarla al bloque')) return;
   ocupado(true, 'Pasando la semana al bloque…');
   try {
     if (bq) {
       const r1 = await sb.from('programas').update(lun > bq.contexto_desde ? { contexto_hasta: sumaDias(lun, -1) } : { contexto_hasta: sumaDias(bq.contexto_desde, -1), contexto_nombre: `${nomB} · versión anterior` }).eq('id', bq.id); if (r1.error) throw r1.error;
       const r2 = await sb.from('programas').update({ nombre: bq.nombre, contexto_nombre: bq.contexto_nombre || nomB, contexto_desde: lun, contexto_hasta: bq.contexto_hasta, ...(bq.dias_semana ? { dias_semana: bq.dias_semana } : {}) }).eq('id', id); if (r2.error) throw r2.error;
+    } else if (cic) {
+      const r2 = await sb.from('programas').update({ nombre: `Bloque · ${nomCiclo(cic)}`, contexto_nombre: nomCiclo(cic), contexto_desde: lun, contexto_hasta: cic.fin }).eq('id', id); if (r2.error) throw r2.error;
     } else {
       const r1 = await sb.from('programas').update({ activo: false }).eq('alumno_id', f.id).is('contexto_desde', null).neq('id', id); if (r1.error) throw r1.error;
       const r2 = await sb.from('programas').update({ contexto_desde: null, contexto_hasta: null, contexto_nombre: null, activo: true, nombre: base?.nombre || 'Programa' }).eq('id', id); if (r2.error) throw r2.error;
@@ -7060,7 +7073,7 @@ function vFichaBase() {
       srv?.oposicion && ['oposicion', '👮', '🎯', 'Oposición · pruebas físicas', Oposicion.resumen(true), Oposicion.tarjeta(true), 'Oposición'],
       ['checkins', 2, '✅', 'Check-ins y revisiones', `${dpw ? `${cur.entrenos}/${dpw} entrenos` : ''}${chks[0] ? ` · último check-in ${esc(fCorta(chks[0].semana_inicio))}` : ''}`, fb2, 'Check-ins'],
       ['plan', 3, '📑', 'Plan contratado y bloques', `${esc(srv?.producto || 'Sin plan')}${P && !P.antes && !P.fuera ? ` · semana ${P.semana}${P.sinFin ? '' : ' de ' + P.total}` : ''}`, fb3 + `<h2 style="margin:18px 0 8px">Pagos</h2>` + fb9, 'Plan'],
-      modE && ['entreno', 4, '🏋️', 'Entrenamiento · bloque actual', `${esc(f.prog?.nombre || 'Sin programa')}${dpw ? ` · ${cur.entrenos}/${dpw} esta semana` : ''}`, fb4, 'Entreno'],
+      modE && ['entreno', 4, '🏋️', 'Entrenamiento · bloque actual', `${esc(((patronSemana(f, lunesDe(hoyISO())).pr || f.prog)?.contexto_nombre || (patronSemana(f, lunesDe(hoyISO())).pr || f.prog)?.nombre || 'Sin programa').replace(/^Bloque · /, ''))}${dpw ? ` · ${cur.entrenos}/${dpw} esta semana` : ''}`, fb4, 'Entreno'],
       srv?.modulo_nutricion && ['nutri', 5, '🥗', 'Nutrición', !midoCoach(a.id) ? esc(Nutricion.FASES[Nutricion.faseCoach(a.id)]?.[0] || 'Plan de alimentación') : ing7.pct != null ? `${ing7.pct} % de ingestas bien · ${ing7.dias} días registrados` : `${ing7.dias} de 7 días registrados`, fb5, 'Nutrición'],
       (srv?.modulo_habitos || (!srv?.modulo_futbol && Temperamento.tieneDatos(a))) && ['habitos',   /* solo con Hábitos activado (o si ya tiene un cuestionario de temperamento, para no perderlo) */ 6, '🧭', 'Hábitos y temperamento', pasos7 != null ? `${fmtNum(pasos7, 0)} pasos de media · objetivo ${fmtNum(obj, 0)}` : '', fb6, 'Hábitos'],
       ['progreso', 7, '📈', 'Progreso y composición corporal', ultM ? `Última medición ${esc(fCorta(ultM.fecha))}${ultM.peso != null ? ' · ' + fmtNum(ultM.peso, 1) + ' kg' : ''}${ultM.grasa_pct != null ? ' · ' + fmtNum(ultM.grasa_pct, 1) + ' % grasa' : ''}` : 'Sin mediciones', fb7 + vTestsFicha(f), 'Progreso'],
@@ -11594,7 +11607,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v682';
+const APP_VER = 'v683';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12191,6 +12204,7 @@ document.addEventListener('click', async e => {
     case 'avisoVisto': { const id = +b.dataset.id; await sb.from('avisos').update({ visto_at: new Date().toISOString() }).eq('id', id); S.d.avisos = (S.d.avisos || []).filter(x => x.id !== id); S.tab = b.dataset.t || 'hoy'; S.dia = null; render(); window.scrollTo(0, 0); break; }
     case 'hacerPatron': await hacerPatron(+b.dataset.id); break;
     case 'pasarBloque': await pasarBloque(+b.dataset.id); break;
+    case 'blqOk': try { localStorage.setItem(`lof-blqok-${b.dataset.id}-${b.dataset.n}`, '1'); } catch (e) { } render(); break;
     case 'avisarTodos': avisarSemanaTodos(); break;
     case 'avisarSemana': b.disabled = true; await avisarSemana(b.dataset.al, b.dataset.l); b.disabled = false; break;
     case 'semCopiarAnt': b.disabled = true; await copiarSemanaAnterior(b.dataset.l); b.disabled = false; break;
