@@ -5689,7 +5689,7 @@ function abrirDesdeAviso(url) {
 }
 /* Buscador de ejercicios de la valoración: como el de las sesiones (lista completa con foto); al elegir, pone su foto y su vídeo */
 (() => {
-  const pinta = inp => { const l = inp.parentElement.querySelector('.ej-ac-l'); if (!l) return; const q = norm(inp.value).split(/\s+/).filter(Boolean);
+  const pinta = inp => { const l = inp.closest('.ej-ac-w')?.querySelector('.ej-ac-l'); if (!l) return;   /* el campo puede estar dentro del envoltorio de la ✕ */ const q = norm(inp.value).split(/\s+/).filter(Boolean);
     const base = (S.c?.ejercicios || []).filter(z => !/^cardio ·/i.test(z.nombre || '')).filter(z => q.every(w => norm(z.nombre + ' ' + (z.musculo || '')).includes(w)))
       .sort((a, b) => (!!b.imagen_url - !!a.imagen_url) || a.nombre.localeCompare(b.nombre, 'es')).slice(0, 60);
     l.innerHTML = base.length ? base.map(z => `<button type="button" class="ej-ac-i" data-n="${esc(z.nombre)}">${z.imagen_url ? `<img src="${esc(z.imagen_url)}" alt="" loading="lazy">` : '<span class="ej-ac-ph">🏋️</span>'}<span class="grow">${esc(z.nombre)}${z.musculo ? `<small>${esc(z.musculo)}</small>` : ''}</span>${z.video_url ? '<span title="Tiene vídeo">🎬</span>' : ''}</button>`).join('') : '<div class="small muted" style="padding:10px">Sin resultados en tu biblioteca</div>';
@@ -5702,7 +5702,7 @@ function abrirDesdeAviso(url) {
       const fila = w.parentElement, mini = fila.firstElementChild; if (mini && mini !== w) mini.outerHTML = miniEj({ ejercicio: n });
       const dato = w.closest('[data-dato]'), pr = dato?.querySelector('[data-k="nombre"]'); if (pr && !pr.value.trim()) pr.value = n;   /* sin nombre de prueba: usa el del ejercicio */
       inp.blur(); return; }
-    document.querySelectorAll('.ej-ac-l:not([hidden])').forEach(l => { if (!l.parentElement.contains(e.target)) l.hidden = true; });
+    document.querySelectorAll('.ej-ac-l:not([hidden])').forEach(l => { if (!l.closest('.ej-ac-w').contains(e.target)) l.hidden = true; });
   });
 })();
 try { navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.t === 'abrir') abrirDesdeAviso(e.data.url); }); } catch (e) { }
@@ -11812,7 +11812,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v693';
+const APP_VER = 'v694';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
