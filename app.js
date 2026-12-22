@@ -10190,7 +10190,10 @@ function anteriorDe(lista, val, p) {
   return lista.filter(v => v.fecha < val.fecha).map(v => (v.pruebas || []).find(x => x.tipo === p.tipo && x.titulo === p.titulo)).find(Boolean);
 }
 const fotoMini = (r, alt) => { pedirImgPrueba(r); const u = IMG_PRUEBA[r]; return u ? `<button class="img fmini" data-act="verImagen" data-src="${esc(u)}" aria-label="Ver foto: ${esc(alt)}"><img src="${esc(u)}" alt="${esc(alt)}" loading="lazy"></button>` : '<span class="fmini vacio"></span>'; };
-function vResultados(p, ant) {
+/* Último resultado que el alumno ha apuntado de esta fila (mismo nombre o mismo ejercicio) */
+const ultimoAl = (x, regs) => { const n = normT(x.nombre || ''), e = normT(x.ejercicio || ''); for (const { v, x: pr } of regs || []) { const y = (pr.datos || []).find(d => (d.valor || d.d || d.i) && ((n && normT(d.nombre || '') === n) || (e && normT(d.ejercicio || '') === e))); if (y) return { y, v }; } return null; };
+const datoUsado = (d, base) => base.some(x => (x.nombre && normT(d.nombre || '') === normT(x.nombre)) || (x.ejercicio && d.ejercicio && normT(d.ejercicio) === normT(x.ejercicio)));
+function vResultados(p, ant, regs) {
   const ds = (p.datos || []).filter(x => x.nombre);
   if (!ds.length) return '';
   if (p.tipo === 'carrera' && ds.some(x => x.g)) {
@@ -10202,18 +10205,20 @@ function vResultados(p, ant) {
   }
   if (p.tipo === 'movilidad') return `<div class="stack" style="gap:8px">${ds.map(x => `<div class="row small" style="gap:10px;align-items:center;flex-wrap:wrap">${fotosMov(x.nombre).concat([['foto'], ['fd'], ['fi']]).filter(([k], i, a) => x[k] && a.findIndex(y => y[0] === k) === i).map(([k, t]) => x[k] ? fotoMini(x[k], x.nombre + (t && t !== 'Foto' ? ' · ' + t : '')) : '').join('')}<span class="grow">${esc(x.nombre)}${x.obs ? `<span class="muted" style="display:block">${esc(x.obs)}</span>` : ''}</span>${x.valor ? `<span class="pill ${x.valor === 'Favorable' ? 'ok' : x.valor === 'Desfavorable' ? 'warn' : ''}">${x.valor === 'Favorable' ? '✓ ' : x.valor === 'Desfavorable' ? '! ' : ''}${esc(x.valor)}</span>` : '<span class="muted">—</span>'}</div>`).join('')}</div>`;
   if (p.tipo === 'descompensacion') {
-    return `<div class="stack" style="gap:12px">${ds.map(x => {
+    return `<div class="stack" style="gap:12px">${ds.map(x0 => {
+      const al = ultimoAl(x0, regs), x = al ? { ...x0, d: al.y.d || x0.d, i: al.y.i || x0.i, obs: al.y.obs || x0.obs } : x0;
       const a = numDe(x.d), b = numDe(x.i), mx = Math.max(a || 0, b || 0) || 1, pc = difPct(x.d, x.i);
       const debil = pc ? (a < b ? 'derecho' : 'izquierdo') : null, col = pc == null ? 'var(--muted)' : pc >= 15 ? 'var(--bad)' : pc >= 8 ? 'var(--warn)' : 'var(--ok)';
-      return `<div class="stack" style="gap:5px"><div class="row small" style="align-items:center;gap:10px">${miniEj(x)}<b class="grow">${esc(tituloDato(x))}${x.ejercicio && normT(x.ejercicio) !== normT(tituloDato(x)) ? `<div class="small muted" style="font-weight:400">${esc(x.ejercicio)}</div>` : ''}${linkVidEj(x) ? `<div style="margin-top:4px">${linkVidEj(x)}</div>` : ''}</b>${pc != null ? `<span class="pill" style="color:${col}">${pc} %${debil ? ' · más débil el lado ' + debil : ''}</span>` : ''}</div>
+      return `<div class="stack" style="gap:5px"><div class="row small" style="align-items:center;gap:10px">${miniEj(x)}<b class="grow">${esc(tituloDato(x))}${x.ejercicio && normT(x.ejercicio) !== normT(tituloDato(x)) ? `<div class="small muted" style="font-weight:400">${esc(x.ejercicio)}</div>` : ''}${linkVidEj(x) ? `<div style="margin-top:4px">${linkVidEj(x)}</div>` : ''}</b>${al ? `<span class="pill" style="font-size:11px" title="Lo apuntó el alumno">${esc(fCorta(al.v.fecha))}</span>` : ''}${pc != null ? `<span class="pill" style="color:${col}">${pc} %${debil ? ' · más débil el lado ' + debil : ''}</span>` : ''}</div>
         <div class="lado"><span class="small muted">Dcha.</span><div class="track"><i style="width:${(a || 0) / mx * 100}%;background:var(--blue)"></i></div><b class="small num">${esc(x.d || '—')}</b></div>
         <div class="lado"><span class="small muted">Izda.</span><div class="track"><i style="width:${(b || 0) / mx * 100}%;background:var(--gold)"></i></div><b class="small num">${esc(x.i || '—')}</b></div>${x.obs ? `<span class="small muted">⚙ ${esc(x.obs)}</span>` : ''}${(() => { const y = ant && (ant.datos || []).find(z => z.nombre === x.nombre); if (!y || (!y.d && !y.i)) return ''; const dd = numDe(x.d) - numDe(y.d), di = numDe(x.i) - numDe(y.i), a0 = difPct(y.d, y.i); const f = n => isNaN(n) || !n ? '' : `<b style="color:var(--${n > 0 ? 'ok' : 'bad'})">${n > 0 ? '+' : ''}${fmtNum(n)}</b>`; return `<div class="small muted">Antes: dcha. ${esc(y.d || '—')} ${f(dd)} · izda. ${esc(y.i || '—')} ${f(di)}${a0 != null ? ' · diferencia ' + a0 + ' % → ' + (pc ?? '—') + ' %' : ''}</div>`; })()}</div>`;
     }).join('')}<p class="note">Diferencia por encima del 15 %: desequilibrio a trabajar. Entre 8 y 15 %: a vigilar.</p></div>`;
   }
-  const nums = ds.map(x => numDe(x.valor)), mx = Math.max(1, ...nums.filter(n => n != null)), barras = p.tipo === '1rm';
+  const al = ds.map(x => ultimoAl(x, regs)), val = (x, k) => al[k] ? al[k].y.valor : x.valor;
+  const nums = ds.map((x, k) => numDe(val(x, k))), mx = Math.max(1, ...nums.filter(n => n != null)), barras = p.tipo === '1rm';
   return `<div class="stack" style="gap:8px">${ds.map((x, k) => {
-    const prev = ant && (ant.datos || []).find(y => y.nombre === x.nombre), dv = prev && nums[k] != null && numDe(prev.valor) != null ? nums[k] - numDe(prev.valor) : null;
-    return `<div class="stack" style="gap:4px"><div class="row small" style="align-items:center;gap:10px">${miniEj(x)}<span class="grow">${esc(tituloDato(x))}${x.ejercicio && normT(x.ejercicio) !== normT(tituloDato(x)) ? `<div class="muted">${esc(x.ejercicio)}</div>` : ''}${linkVidEj(x) ? `<div style="margin-top:4px">${linkVidEj(x)}</div>` : ''}</span><b class="num">${esc(x.valor || '—')}</b>${dv ? `<span class="pill ${dv > 0 ? 'ok' : 'bad'} num">${dv > 0 ? '+' : ''}${fmtNum(dv)}</span>` : ''}</div>${barras && nums[k] != null ? `<div class="track"><i style="width:${nums[k] / mx * 100}%;background:var(--blue)"></i></div>` : ''}${x.obs ? `<span class="small muted">⚙ ${esc(x.obs)}</span>` : ''}</div>`;
+    const a = al[k], prev = a ? (x.valor ? x : null) : ant && (ant.datos || []).find(y => y.nombre === x.nombre), dv = prev && nums[k] != null && numDe(prev.valor) != null ? nums[k] - numDe(prev.valor) : null;
+    return `<div class="stack" style="gap:4px"><div class="row small" style="align-items:center;gap:10px">${miniEj(x)}<span class="grow">${esc(tituloDato(x))}${x.ejercicio && normT(x.ejercicio) !== normT(tituloDato(x)) ? `<div class="muted">${esc(x.ejercicio)}</div>` : ''}${linkVidEj(x) ? `<div style="margin-top:4px">${linkVidEj(x)}</div>` : ''}${a?.y.obs ? `<div class="muted" style="margin-top:2px">💬 ${esc(a.y.obs)}</div>` : ''}</span>${a ? `<span class="pill" style="font-size:11px" title="Lo apuntó el alumno">${esc(fCorta(a.v.fecha))}</span>` : ''}<b class="num">${esc(val(x, k) || '—')}</b>${dv ? `<span class="pill ${dv > 0 ? 'ok' : 'bad'} num">${dv > 0 ? '+' : ''}${fmtNum(dv)}</span>` : ''}</div>${barras && nums[k] != null ? `<div class="track"><i style="width:${nums[k] / mx * 100}%;background:var(--blue)"></i></div>` : ''}${x.obs ? `<span class="small muted">⚙ ${esc(x.obs)}</span>` : ''}</div>`;
   }).join('')}</div>`;
 }
 /* Resultados que el alumno ha ido añadiendo de esta prueba después de este informe (más reciente primero) */
@@ -10225,6 +10230,13 @@ function registrosDe(lista, val, p) {
 const txtDatos = ds => (ds || []).filter(x => x.nombre && (x.valor || x.d || x.i)).map(x => `${x.nombre}${x.ejercicio && normT(x.ejercicio) !== normT(x.nombre) ? ` (${x.ejercicio})` : ''}: ${x.valor || `dcha. ${x.d || '—'} / izda. ${x.i || '—'}`}`).join(' · ');
 function vRegistros(regs, p, coach) {
   if (!regs.length) return '';
+  const inline = ['1rm', 'descompensacion', 'otra', 'policia'].includes(p.tipo) || !['movilidad', 'ritmos', 'fc', 'pisada'].includes(p.tipo);
+  if (inline) { const sueltos = regs.flatMap(({ v, x }) => (x.datos || []).filter(d => (d.valor || d.d || d.i) && !datoUsado(d, p.datos || [])).map(d => ({ v, d })));
+    return `${sueltos.length ? `<div class="stack" style="gap:4px"><span class="eyebrow">${coach ? 'Otros resultados que ha apuntado' : 'Otros resultados tuyos'}</span>${sueltos.map(({ v, d }) => `<div class="line small"><span class="muted num" style="width:64px;flex:none">${esc(fCorta(v.fecha))}</span><span class="grow">${esc(txtDatos([d]))}</span></div>`).join('')}</div>` : ''}
+      <details class="small"><summary class="muted">Historial de ${coach ? 'sus' : 'tus'} resultados (${regs.length})</summary><div style="margin-top:6px">${vRegistrosLista(regs, p, coach)}</div></details>`; }
+  return vRegistrosLista(regs, p, coach);
+}
+function vRegistrosLista(regs, p, coach) {
   const base = (p.datos || []), num = (x, n) => numDe((x.datos || []).find(y => y.nombre === n)?.valor);
   return `<div class="stack" style="gap:6px"><span class="eyebrow">${coach ? 'Resultados que ha añadido' : 'Tus resultados'}</span>${regs.map(({ v, x }, i) => {
     const prev = regs[i + 1]?.x || p, dOf = (o, n) => (o.datos || []).find(y => y.nombre === n) || {};
@@ -10300,7 +10312,7 @@ function vPrueba(p, lista, val, coach) {
   return `<details class="card prueba" ${coach || S.pruebaAbierta === p.id ? 'open' : ''}><summary><div class="row"><div class="grow"><h3>${esc(p.titulo)}</h3><div class="small muted">${esc(resumenPrueba(p))}${regs.length ? ` · último resultado ${esc(fCorta(regs[0].v.fecha))}` : ''}</div></div><span class="mas">＋</span></div></summary>
     <div class="stack" style="margin-top:12px">
     ${vImgPrueba(p)}
-    ${vResultados(p, ant)}
+    ${vResultados(p, ant, regs)}
     ${vRegistros(regs, p, coach)}
     ${ant ? `<p class="small muted">Comparado con ${esc(fCorta(lista.find(v => (v.pruebas || []).includes(ant)).fecha))}.</p>` : ''}
     ${p.valoracion ? `<div class="stack" style="gap:4px"><span class="eyebrow">Valoración del coach</span><div class="small pre">${esc(p.valoracion)}</div></div>` : ''}
@@ -11800,7 +11812,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v691';
+const APP_VER = 'v692';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
