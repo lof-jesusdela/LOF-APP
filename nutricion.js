@@ -1610,7 +1610,7 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
     if (!d?.servicio?.modulo_nutricion || !n || n.comErr) return null;
     const f = fase(d), r = resumenInc(n.plan || []), it = r.items || {}, hoy = hoyISO();
     if (f !== 'recogida' && !(r.inicio && diaInc(r) <= 14 && !['contextos', 'equivalencias', 'menus', 'contexto'].some(k => { const x = docDe(n, k); return !!x && tiene(x); }))) return null;
-    const c0 = n.comidas.map(x => x.fecha).sort()[0], ini = r.inicio || (c0 && c0 >= sumaDias(hoy, -13) ? c0 : hoy), dias = [...Array(7)].map((_, i) => sumaDias(ini, i));
+    const c0 = n.comidas.map(x => x.fecha).sort()[0], ini = r.inicio || (c0 && c0 >= sumaDias(hoy, -13) ? c0 : hoy), dias = [...Array(7)].map((_, i) => sumaDias(ini7(ini, n.comidas), i));
     /* 14 días para subirlo todo (Jesús, 17 dic): el registro de comidas sigue siendo de 7 */
     const diasCon = dias.filter(x => n.comidas.some(c => c.fecha === x)).length, diaR = Math.max(1, Math.floor((fecha(hoy) - fecha(ini)) / 864e5) + 1), dia = Math.min(14, diaR), quedan = Math.max(0, 14 - diaR);
     const cq = k => typeof Cuest !== 'undefined' ? Cuest.estado(k, d?.cuest) : null;
@@ -1677,8 +1677,10 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
   }
   document.addEventListener('change', e => { const t = e.target; if (t.id === 's1-cam' || t.id === 'cm-pick') { const f = [...t.files]; t.value = ''; if (f.length) formComidas(f, false, t.id === 'cm-pick' ? S.cmPre : null); S.cmPre = null; } if (t.id === 's1-an') { const f = [...t.files]; t.value = ''; subirAnalitica(f); } });
   /* Vista semanal del coach: 7 columnas (días) × filas (ingesta 1, 2, 3…) */
+  /* Los 7 días del registro empiezan el primer día con comidas desde su incorporación (Jesús, 22 dic: el alumno y el coach veían semanas distintas) */
+  const ini7 = (ini, comidas) => (comidas || []).map(x => x.fecha).filter(x => x >= ini).sort()[0] || ini;
   const r7Base = f => { const r = resumenInc(f.plan || []), ult = (f.comidas || []).map(x => x.fecha).sort().pop();
-    return r.inicio && r.inicio <= hoyISO() && (!ult || ult <= sumaDias(r.inicio, 6)) ? r.inicio : sumaDias(ult && ult < hoyISO() ? ult : hoyISO(), -6); };
+    return r.inicio && r.inicio <= hoyISO() ? ini7(r.inicio, f.comidas) : sumaDias(ult && ult < hoyISO() ? ult : hoyISO(), -6); };
   /* Comidas con nombre (Jesús, 17 dic): se guardan en «momento». «Comida» se enseña como Almuerzo (las carpetas de Mis comidas usan «Comida»).
      Las antiguas (1ª, 2ª, 3ª…) se colocan solas según cuántas hizo ese día; sin número, por la hora. No se cambia ningún dato. */
   const MOM7 = [['Desayuno', 'Desayuno', '🍳', '08:30'], ['Media mañana', 'Media mañana', '🍎', '11:30'], ['Comida', 'Almuerzo', '🍽', '14:30'], ['Merienda', 'Merienda', '🥪', '18:00'], ['Cena', 'Cena', '🌙', '21:30'], ['Picoteo', 'Picoteo', '🥜', '']];
