@@ -10806,7 +10806,7 @@ function vEditor() {
     ${d.bloques_sesion.map(b => `<div class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:10px">
       <div class="row" style="flex-wrap:wrap"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">${esc(b.nombre)}${b.variante ? ` <span class="pill blue">${esc(b.variante)}</span>` : ''}</h3>${(() => { const k = d.bloques_sesion.indexOf(b), pr = d.bloques_sesion[k - 1]; return b.tipo === 'fuerza' && pr?.tipo === 'fuerza' ? `<button class="btn sm ghost" data-act="unirBloque" data-id="${b.id}" title="Pasa sus ejercicios al bloque ${esc(pr.letra)}">⤒ Unir con ${esc(pr.letra)}</button>` : ''; })()}<button class="btn sm ghost" data-act="dupBloque" data-id="${b.id}">⧉ Copiar</button><button class="btn sm ghost" data-act="edBloque" data-id="${b.id}">✎ Editar bloque</button></div>
       ${b.agrupacion ? `<div class="small muted">${esc(b.agrupacion)}</div>` : ''}
-      ${b.tipo === 'fuerza' ? `${edEjercicios(b, (e, i) => `<div class="ed-ej" data-ejid="${e.id}" data-blq="${b.id}">${(() => { const u = e.imagen_url || (S.c.ejercicios || []).find(x => x.id === e.ejercicio_id)?.imagen_url; return u ? `<img class="ed-mini" src="${esc(u)}" alt="" loading="lazy" data-act="edEj" data-id="${e.id}">` : `<span class="ed-mini ed-sin" data-act="edEj" data-id="${e.id}" title="Sin foto: toca para añadirla">📷</span>`; })()}<div class="grow" data-act="edEj" data-id="${e.id}" style="cursor:pointer;min-width:0"><b class="small">${i + 1}. ${esc(e.nombre || e.ejercicios?.nombre || '')}</b><div class="small muted">${resumen(e)}</div></div>${i > 0 ? `<button class="mini" data-act="separarEj" data-id="${e.id}" aria-label="Separar en un bloque nuevo desde este ejercicio" title="Separar en un bloque nuevo desde aquí">✂</button>` : ''}<button class="mini" data-act="aBloque" data-id="${e.id}" aria-label="Mover a otro bloque" title="Mover a otro bloque">⇄</button><button class="mini" data-act="moverEj" data-id="${e.id}" data-dir="-1" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>↑</button><button class="mini" data-act="moverEj" data-id="${e.id}" data-dir="1" aria-label="Bajar" ${i === b.ejercicios_sesion.length - 1 ? 'disabled' : ''}>↓</button></div>`)}
+      ${b.tipo === 'fuerza' ? `${edEjercicios(b, (e, i) => `<div class="ed-ej" data-ejid="${e.id}" data-blq="${b.id}">${(() => { const u = e.imagen_url || (S.c.ejercicios || []).find(x => x.id === e.ejercicio_id)?.imagen_url; return u ? `<img class="ed-mini" src="${esc(u)}" alt="" loading="lazy" data-act="edEj" data-id="${e.id}">` : `<span class="ed-mini ed-sin" data-act="edEj" data-id="${e.id}" title="Sin foto: toca para añadirla">📷</span>`; })()}<div class="grow" data-act="edEj" data-id="${e.id}" style="cursor:pointer;min-width:0"><b class="small">${i + 1}. ${esc(e.nombre || e.ejercicios?.nombre || '')}</b><div class="small muted">${resumen(e)}</div></div>${i > 0 ? `<button class="mini" data-act="separarEj" data-id="${e.id}" aria-label="Separar en un bloque nuevo desde este ejercicio" title="Separar en un bloque nuevo desde aquí">✂</button>` : ''}<button class="mini" data-act="aBloque" data-id="${e.id}" aria-label="Mover a otro bloque u otro día" title="Mover a otro bloque u otro día">⇄</button><button class="mini" data-act="moverEj" data-id="${e.id}" data-dir="-1" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>↑</button><button class="mini" data-act="moverEj" data-id="${e.id}" data-dir="1" aria-label="Bajar" ${i === b.ejercicios_sesion.length - 1 ? 'disabled' : ''}>↓</button></div>`)}
         <button class="btn sm ghost" data-act="edEj" data-bloque="${b.id}" style="align-self:flex-start">+ Añadir ejercicio</button>` : `<div class="row" style="gap:10px">${(b.imagen_url || (esContrasteFrioCalor(b) && IMG_CONTRASTE) || miniYoutube(b.video_url) || fotosCardio(b)[0]) ? `<img class="ed-mini" src="${esc(b.imagen_url || (esContrasteFrioCalor(b) && IMG_CONTRASTE) || miniYoutube(b.video_url) || fotosCardio(b)[0])}" alt="" loading="lazy" data-act="verImagen" data-src="${esc(b.imagen_url)}" onerror="this.outerHTML='<span class=&quot;ed-mini ed-sin&quot;>⚠</span>'">` : ''}<div class="small muted">${esc(b.tipo === 'cardio' ? [b.duracion, fcTexto(b.fc_objetivo, fcEditor()), b.maquina].filter(Boolean).join(' · ') : 'Movilidad')}</div></div>`}
     </div>`).join('')}
     <button class="btn sm" data-act="edParte" data-dia="${d.id}" style="align-self:flex-start">＋ Añadir parte</button>
@@ -10852,11 +10852,11 @@ const SemC = {
   vista() {
     const I = this.info(); if (!I || I.E.dia) return '';
     const L = this.orden(I), modo = I.ctx ? 'sem' : 'pat', fila = (k, t) => { const it = L.filter(x => (x.k ?? null) === k);
-      return `<div class="sc-fila" data-sk="${k ?? ''}"><span class="sc-d">${t}</span><div class="sc-ch">${it.map(x => `<div role="button" tabindex="0" class="sc-chip${k == null ? ' sin' : ''}" data-sc="${x.d.id}">${esc(nomDia(x.d))}${x.h ? ` <i>${esc(x.h)}</i>` : ''}</div>`).join('') || '<span class="sc-vac">—</span>'}</div></div>`; };
+      return `<div class="sc-fila${modo === 'sem' && k != null && sumaDias(I.lunes, k) === hoyISO() ? ' hoy' : ''}" data-sk="${k ?? ''}"><span class="sc-d">${t}</span><div class="sc-ch">${it.map(x => `<div role="button" tabindex="0" class="sc-chip${k == null ? ' sin' : ''}" data-sc="${x.d.id}">${esc(nomDia(x.d))}${x.h ? ` <i>${esc(x.h)}</i>` : ''}</div>`).join('') || '<span class="sc-vac">—</span>'}</div></div>`; };
     const rel = Math.round((fecha(I.lunes) - fecha(lunesDe(hoyISO()))) / (7 * 864e5)), et = rel === 0 ? 'Esta semana' : rel === 1 ? 'La próxima semana' : rel === -1 ? 'La semana pasada' : 'Semana';
     return `<section class="section"><div class="section-head"><h2>📅 ${modo === 'sem' ? `${et} · ${esc(fCorta(I.lunes))} – ${esc(fCorta(sumaDias(I.lunes, 6)))}` : 'Semana patrón'}</h2><span class="small muted">mantén pulsado y arrastra · toca para día y hora</span></div>
       <div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">${I.f ? `<button class="btn sm ${modo === 'sem' ? '' : 'ghost'}" data-act="semcModo" data-m="sem">Su semana real</button><button class="btn sm ${modo === 'pat' ? '' : 'ghost'}" data-act="semcModo" data-m="pat">Patrón · todas las semanas</button>` : ''}</div>
-      <div class="card stack sc-w" style="gap:4px">${[0, 1, 2, 3, 4, 5, 6].map(k => fila(k, capD(k).slice(0, 3) + (modo === 'sem' ? ' ' + (+sumaDias(I.lunes, k).slice(8)) : ''))).join('')}${L.some(x => x.k == null) ? fila(null, 'Sin día') : ''}</div>
+      <div class="card stack sc-w" style="gap:8px"><div style="overflow-x:auto"><div class="sc-cal">${[0, 1, 2, 3, 4, 5, 6].map(k => fila(k, capD(k).slice(0, 3) + (modo === 'sem' ? ' ' + (+sumaDias(I.lunes, k).slice(8)) : ''))).join('')}</div></div>${L.some(x => x.k == null) ? fila(null, 'Sin día') : ''}</div>
       <p class="note">${modo === 'sem' ? (I.esCtx ? 'Es lo que hace esta semana, igual que su calendario. Lo que cambies aquí solo afecta a esta semana.' : 'Es lo que hace esta semana, igual que su calendario. Al primer cambio se guarda como «solo esta semana»; las demás siguen el patrón.') : 'Lo que cambies aquí vale para todas las semanas que no hayas modificado.'} El orden Día 1, 2, 3… sigue el de la semana.</p></section>`;
   },
   async guardarH(aid, H) {
@@ -11619,18 +11619,34 @@ async function separarEj(id) {
   } catch (err) { fallo(err, 'No se ha podido separar: ' + (err.message || 'revisa la conexión')); }
   refrescarEditor();
 }
-/* Mover un ejercicio a otro bloque del mismo día */
+/* Mover un ejercicio a otro bloque: del mismo día o de otro día de la semana (Jesús, 26 dic) */
 function aBloque(id) {
-  const d = S.editor.prog.dias.find(x => x.bloques_sesion.some(b => b.ejercicios_sesion.some(e => e.id === id))); if (!d) return;
-  const act = d.bloques_sesion.find(b => b.ejercicios_sesion.some(e => e.id === id));
-  const otros = d.bloques_sesion.filter(b => b.id !== act.id && b.tipo === 'fuerza');
-  abrirSheet(`<div class="stack"><h2>Mover a otro bloque</h2>${otros.length ? otros.map(b => `<button class="btn ghost" style="text-align:left" data-act="aBloqueOk" data-id="${id}" data-b="${b.id}"><b>${esc(b.letra)}</b> · ${esc(b.nombre)}</button>`).join('') : '<p class="note">Este día no tiene otro bloque de fuerza.</p>'}<button class="btn ghost" data-act="cerrarSheet">Cancelar</button></div>`);
+  const P = S.editor.prog, d = P.dias.find(x => x.bloques_sesion.some(b => b.ejercicios_sesion.some(e => e.id === id))); if (!d) return;
+  const act = d.bloques_sesion.find(b => b.ejercicios_sesion.some(e => e.id === id)), ej = act.ejercicios_sesion.find(e => e.id === id);
+  const bt = (b, txt) => `<button class="btn ghost" style="text-align:left" data-act="aBloqueOk" data-id="${id}" data-b="${b.id}">${txt}</button>`;
+  const mismo = d.bloques_sesion.filter(b => b.id !== act.id && b.tipo === 'fuerza');
+  const otros = P.dias.filter(x => x.id !== d.id && !x.oculto).sort((a, b) => a.numero - b.numero).map(x => { const fz = x.bloques_sesion.filter(b => b.tipo === 'fuerza');
+    return `<div class="stack" style="gap:6px"><b class="small">Día ${x.numero} · ${esc(nomDia(x))}</b>${fz.map(b => bt(b, `<b>${esc(b.letra)}</b> · ${esc(b.nombre)}${b.variante ? ' · ' + esc(b.variante) : ''}`)).join('')}<button class="btn ghost" style="text-align:left" data-act="aDiaNuevo" data-id="${id}" data-d="${x.id}">＋ En un bloque nuevo al final de este día</button></div>`; }).join('');
+  abrirSheet(`<div class="stack"><h2>Mover ejercicio</h2><p class="small muted" style="margin-top:-6px">${esc(ej?.nombre || ej?.ejercicios?.nombre || 'Ejercicio')} · se mueve con sus series, pautas y notas.</p>
+    <span class="eyebrow">En este día</span>${mismo.length ? mismo.map(b => bt(b, `<b>${esc(b.letra)}</b> · ${esc(b.nombre)}`)).join('') : '<p class="note" style="margin:0">Este día no tiene otro bloque de fuerza.</p>'}
+    ${otros ? `<span class="eyebrow" style="margin-top:6px">A otro día de esta semana</span>${otros}` : ''}<button class="btn ghost" data-act="cerrarSheet">Cancelar</button></div>`);
 }
 async function aBloqueOk(id, bid) {
   const d = S.editor.prog.dias.find(x => x.bloques_sesion.some(b => b.id === bid)), dest = d?.bloques_sesion.find(b => b.id === bid); if (!dest) return;
+  const orig = S.editor.prog.dias.find(x => x.bloques_sesion.some(b => b.ejercicios_sesion.some(e => e.id === id)));
   const orden = Math.max(0, ...dest.ejercicios_sesion.map(e => e.orden || 0)) + 1;
   const { error } = await sb.from('ejercicios_sesion').update({ bloque_id: bid, orden, grupo: null }).eq('id', id); if (error) return fallo(error);
-  cerrarSheet(); toast('Ejercicio movido al bloque ' + dest.letra); refrescarEditor();
+  cerrarSheet(); toast(orig && orig.id !== d.id ? `Ejercicio movido al Día ${d.numero} · bloque ${dest.letra}` : 'Ejercicio movido al bloque ' + dest.letra); refrescarEditor();
+}
+/* Al final de otro día, en un bloque de fuerza nuevo */
+async function aDiaNuevo(id, did) {
+  const d = S.editor.prog.dias.find(x => x.id === did); if (!d) return;
+  try {
+    const { data: nb, error } = await sb.from('bloques_sesion').insert({ dia_id: did, letra: '~p', tipo: 'fuerza', nombre: 'Fuerza' }).select().single(); if (error) throw error;
+    await reletrar({ bloques_sesion: [...d.bloques_sesion, nb] });
+    const { error: e2 } = await sb.from('ejercicios_sesion').update({ bloque_id: nb.id, orden: 1, grupo: null }).eq('id', id); if (e2) throw e2;
+    cerrarSheet(); toast(`Ejercicio movido al Día ${d.numero} · bloque ${nb.letra}`); refrescarEditor();
+  } catch (err) { fallo(err, 'No se ha podido mover el ejercicio.'); refrescarEditor(); }
 }
 /* Ordenar ejercicios arrastrando: mantén el dedo sobre un ejercicio (medio segundo) y muévelo arriba o abajo dentro de su bloque */
 (() => {
@@ -11812,7 +11828,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v694';
+const APP_VER = 'v695';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12433,6 +12449,7 @@ document.addEventListener('click', async e => {
     case 'edEj': formEjSesion(b.dataset.id ? +b.dataset.id : null, b.dataset.bloque ? +b.dataset.bloque : null); break;
     case 'aBloque': aBloque(+b.dataset.id); break;
     case 'aBloqueOk': await aBloqueOk(+b.dataset.id, +b.dataset.b); break;
+    case 'aDiaNuevo': await aDiaNuevo(+b.dataset.id, +b.dataset.d); break;
     case 'moverEj': await moverEj(+b.dataset.id, +b.dataset.dir); break;
     case 'dupBloque': formDuplicar(+b.dataset.id); break;
     case 'unirBloque': await unirBloque(+b.dataset.id); break;
