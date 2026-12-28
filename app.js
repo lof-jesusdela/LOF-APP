@@ -6192,18 +6192,39 @@ async function copiarDiaA(diaId, origen, destino, titulo) {
   }
   return nd;
 }
+/* Elegir semana y día para copiar o pasar un entreno (Jesús, 28 dic): ◀ ▶ entre semanas, los 7 días y «Otra fecha».
+   Si el entreno es de una semana pasada, empieza en esta semana */
+function elegirFecha(o) {
+  const H = hoyISO(), L0 = lunesDe(H); let lun = o.lun0 < L0 ? L0 : o.lun0, sel = null;
+  abrirSheet(`<div class="stack"><h2 style="margin:0">${esc(o.titulo)}</h2><p class="small muted" style="margin:0">${esc(o.sub)}</p>
+    <div class="row" style="gap:8px"><button type="button" class="btn ghost" id="ef-a" aria-label="Semana anterior">◀</button><div class="grow" style="text-align:center" id="ef-s"></div><button type="button" class="btn ghost" id="ef-b" aria-label="Semana siguiente">▶</button></div>
+    <div id="ef-d" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px"></div>
+    <label class="f" id="ef-ow" hidden>Otra fecha<input type="date" id="ef-f"></label>
+    <button type="button" class="btn full" id="ef-ok" disabled>Elige un día</button><button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
+  const pinta = () => { const rel = Math.round((fecha(lun) - fecha(L0)) / (7 * 864e5));
+    $('#ef-s').innerHTML = `<b>${rel === 0 ? 'Esta semana' : rel === 1 ? 'La próxima semana' : rel === -1 ? 'La semana pasada' : 'Semana'}</b><div class="small muted">${esc(fCorta(lun))} – ${esc(fCorta(sumaDias(lun, 6)))}</div>`;
+    $('#ef-d').innerHTML = [0, 1, 2, 3, 4, 5, 6].map(k => { const fx = sumaDias(lun, k), no = fx === o.de || (o.maxHoy && fx > H);
+      return `<button type="button" class="btn ${fx === sel ? '' : 'ghost'}" data-ef="${fx}" ${no ? 'disabled' : ''} style="flex-direction:column;padding:8px 4px"><b>${capD(k).slice(0, 3)} ${+fx.slice(8)}</b><small class="muted">${fx === H ? 'hoy' : fx === o.de ? 'ahora' : ''}</small></button>`; }).join('') + `<button type="button" class="btn ghost" id="ef-o" style="border-style:dashed;padding:8px 4px">📅 Otra fecha</button>`;
+    const ok = $('#ef-ok'); ok.disabled = !sel; ok.textContent = sel ? `${o.cta} al ${DSEM_L[(fecha(sel).getDay() + 6) % 7]} ${fCorta(sel)}` : 'Elige un día'; };
+  pinta();
+  $('#ef-a').addEventListener('click', () => { lun = sumaDias(lun, -7); pinta(); });
+  $('#ef-b').addEventListener('click', () => { lun = sumaDias(lun, 7); pinta(); });
+  $('#ef-d').addEventListener('click', ev => { if (ev.target.closest('#ef-o')) { $('#ef-ow').hidden = false; $('#ef-f').focus(); return; } const b = ev.target.closest('[data-ef]'); if (!b || b.disabled) return; sel = b.dataset.ef; pinta(); });
+  $('#ef-f').addEventListener('change', ev => { const v = ev.target.value; if (!v || v === o.de || (o.maxHoy && v > H)) return; sel = v; lun = lunesDe(v); pinta(); });
+  $('#ef-ok').addEventListener('click', async () => { if (!sel) return; cerrarSheet(); await o.onPick(lunesDe(sel), (fecha(sel).getDay() + 6) % 7, sel); });
+}
 function formCopiarCal(d, nom, pid) {
   const aid = d.dataset.al, lun = d.dataset.l, dia = +d.dataset.dia, de = d.closest('[data-dk]') ? +d.closest('[data-dk]').dataset.dk : -1;
   const L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   abrirSheet(`<div class="stack"><h2 style="margin:0">⧉ Copiar</h2><p class="small muted" style="margin:0">${esc(nom)}</p>
-    <details class="card" open><summary><b>Repetirlo otro día de esta semana</b></summary><p class="small muted">Se añade a su programa de esta semana (si la semana no estaba modificada, se crea su copia). Las demás semanas no cambian.</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">${L.map((l, k) => `<button type="button" class="btn ghost" data-cp="${k}" ${k === de ? 'disabled' : ''}>${l}</button>`).join('')}</div></details>
+    <details class="card" open><summary><b>Repetirlo otro día (esta u otra semana)</b></summary><p class="small muted">Se añade solo a la semana que elijas (si no estaba modificada, se crea su copia). El bloque no cambia.</p>
+      <button type="button" class="btn full" id="cp-fecha">📅 Elegir semana y día</button></details>
     <details class="card"><summary><b>Copiarlo a otro alumno</b></summary><p class="small muted">Se añade como un día nuevo en su programa activo, con todos sus bloques y ejercicios.</p>
       <input type="search" id="cp-q" placeholder="Buscar alumno…" autocomplete="off"><div class="stack" id="cp-l" style="gap:6px;max-height:260px;overflow:auto"></div></details>
     <details class="card"><summary><b>Duplicarlo como día nuevo de su programa</b></summary><p class="small muted">Para hacer una variante: se crea una copia y se abre en el editor.</p>
       <button type="button" class="btn full" id="cp-dup">Duplicar y editar</button></details>
     <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
-  document.querySelectorAll('[data-cp]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); await repetirCal(aid, lun, dia, +b.dataset.cp); }));
+  $('#cp-fecha').addEventListener('click', () => { cerrarSheet(); setTimeout(() => elegirFecha({ titulo: '¿Dónde lo copias?', sub: `${nom} · solo cambia la semana que elijas`, lun0: lun, de: de >= 0 ? sumaDias(lun, de) : null, cta: 'Copiar', onPick: (l, k) => repetirCal(aid, l, dia, k) }), 60); });
   const als = S.c.perfiles.filter(x => esCliente(x) && x.id !== aid).sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
   const pinta = () => { const q = norm($('#cp-q').value); $('#cp-l').innerHTML = als.filter(x => !q || norm(x.nombre).includes(q)).slice(0, 30).map(x => `<button type="button" class="btn ghost" data-cpa="${x.id}" style="justify-content:flex-start">${esc(x.nombre)}</button>`).join('') || '<span class="small muted">Nadie coincide</span>'; };
   $('#cp-q').addEventListener('input', pinta); pinta();
@@ -6382,10 +6403,14 @@ function formEliminarCal(d, nom) {
         else if (k === 'eliminar') setTimeout(() => formEliminarCal(d, nom), 60);
         else { d.dataset.menu = '1'; d.click(); delete d.dataset.menu; } }));
       return; }
-    abrirSheet(`<div class="stack"><h2 style="margin:0">¿A qué día lo pasas?</h2><p class="small muted" style="margin:0">${esc(nom)} · ${d.dataset.ses ? 'ya hecha: cambia su fecha en el historial.' : 'solo cambia esta semana.'}</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">${L.map((l, k) => `<button type="button" class="btn ${k === de ? '' : 'ghost'}" data-mv="${k}" ${k === de || (d.dataset.ses && k > hoyK) ? 'disabled' : ''}>${l}${k === hoyK ? ' · hoy' : ''}</button>`).join('')}</div>
-      <button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
-    document.querySelectorAll('#sheet [data-mv], .sheet [data-mv]').forEach(b => b.addEventListener('click', async () => { cerrarSheet(); if (d.dataset.ses) await moverHechaCal(d.dataset.al, d.dataset.ses, sumaDias(lun, +b.dataset.mv)); else if (d.dataset.copia != null) await moverCopiaCal(d.dataset.al, lun, +d.dataset.copia, +b.dataset.mv); else await moverSesionCal(d.dataset.al, lun, d.dataset.drag, +b.dataset.mv); }));
+    /* Pasar a otro día, de esta u otra semana: en la misma semana se mueve como siempre; a otra semana, se pone allí y se quita de esta */
+    elegirFecha({ titulo: '¿A qué día lo pasas?', sub: `${nom} · ${d.dataset.ses ? 'ya hecha: cambia su fecha en el historial' : 'solo cambian las semanas implicadas, el bloque no'}`, lun0: d.dataset.ses ? lun : lun, de: de >= 0 ? sumaDias(lun, de) : null, maxHoy: !!d.dataset.ses, cta: 'Pasar',
+      onPick: async (l, k, fx) => {
+        if (d.dataset.ses) return moverHechaCal(d.dataset.al, d.dataset.ses, fx);
+        if (l === lun) return d.dataset.copia != null ? moverCopiaCal(d.dataset.al, lun, +d.dataset.copia, k) : moverSesionCal(d.dataset.al, lun, d.dataset.drag, k);
+        await repetirCal(d.dataset.al, l, +d.dataset.dia, k);
+        if (d.dataset.copia != null) await quitarCopiaCal(d.dataset.al, lun, +d.dataset.copia); else await eliminarEntrenoCal(d, nom, 'semana');
+        toast(`Pasado al ${DSEM_L[k]} ${fCorta(fx)}`); } });
   });
 })();
 function formEquipo(aid) {
@@ -11861,7 +11886,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v698';
+const APP_VER = 'v699';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
