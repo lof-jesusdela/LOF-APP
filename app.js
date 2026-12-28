@@ -8451,7 +8451,7 @@ function vEjercicios() {
     : `<p class="note">Toca los ejercicios que son el mismo (marca 2 o más). Luego eliges con cuál te quedas: los demás desaparecen y todos los programas pasan a usar el que elijas.</p>`) : ''}
   ${chipsZonasEj(S.ejGrupo, 'data-act="ejGrupo" data-v', k => S.c.ejercicios.filter(z => !z.privado && zonaEjOk(z, k)).length)}
   <input type="text" id="ej-buscar" placeholder="Buscar por nombre o músculo" value="${esc(S.filtroEj || '')}">
-  <div class="card">${vis.map(x => `<div class="line" data-act="${S.ejInt ? 'ejSel' : 'editarEjercicio'}" data-id="${x.id}" style="cursor:pointer${sel.includes(x.id) ? ';background:var(--gold-bg,#fff6dc)' : ''}">${S.ejInt ? `<input type="checkbox" ${sel.includes(x.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none;pointer-events:none" tabindex="-1" aria-label="Seleccionar">` : ''}${x.imagen_url ? `<img src="${esc(x.imagen_url)}" alt="" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex:none" onerror="this.outerHTML='<span class=&quot;pill bad&quot;>Foto rota</span>'">` : `<div class="ico">${svg('ejercicios')}</div>`}<div class="grow"><h3>${esc(x.nombre)}</h3><div class="small muted">${esc(x.musculo || 'Sin músculo')}</div></div><div class="stack" style="gap:4px;align-items:flex-end"><span class="pill ${x.video_url ? 'ok' : 'warn'}">${x.video_url ? 'Vídeo' : 'Sin vídeo'}</span><span class="pill ${x.imagen_url ? 'ok' : 'warn'}">${x.imagen_url ? 'Foto' : 'Sin foto'}</span>${x.musculo_img_url ? '' : '<span class="pill warn">Sin músculo</span>'}</div>${S.ejInt ? '' : `<button type="button" class="btn sm ghost" data-act="ejIntDe" data-id="${x.id}" title="Integrar con otro ejercicio" aria-label="Integrar ${esc(x.nombre)} con otro ejercicio" style="flex:none">🔗 Integrar</button>`}</div>`).join('') || '<div class="empty">No hay ejercicios con ese nombre.</div>'}</div>${S.ejInt && sel.length ? `<div style="position:sticky;bottom:76px;padding:10px 0;z-index:5"><button class="btn full gold" data-act="ejIntegrar" ${sel.length < 2 ? 'disabled' : ''}>${sel.length < 2 ? 'Marca al menos 2 ejercicios' : `Integrar ${sel.length} ejercicios en uno`}</button></div>` : ''}</section>`;
+  ${S.ejInt ? '' : '<p class="note">Truco: mantén pulsado un ejercicio y suéltalo encima de otro para integrarlo en él.</p>'}<div class="card">${vis.map(x => `<div class="line${S.ejInt ? '' : ' bib-ej'}" data-act="${S.ejInt ? 'ejSel' : 'editarEjercicio'}" data-id="${x.id}" style="cursor:pointer${sel.includes(x.id) ? ';background:var(--gold-bg,#fff6dc)' : ''}">${S.ejInt ? `<input type="checkbox" ${sel.includes(x.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none;pointer-events:none" tabindex="-1" aria-label="Seleccionar">` : ''}${x.imagen_url ? `<img src="${esc(x.imagen_url)}" alt="" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex:none" onerror="this.outerHTML='<span class=&quot;pill bad&quot;>Foto rota</span>'">` : `<div class="ico">${svg('ejercicios')}</div>`}<div class="grow"><h3>${esc(x.nombre)}</h3><div class="small muted">${esc(x.musculo || 'Sin músculo')}</div></div><div class="stack" style="gap:4px;align-items:flex-end"><span class="pill ${x.video_url ? 'ok' : 'warn'}">${x.video_url ? 'Vídeo' : 'Sin vídeo'}</span><span class="pill ${x.imagen_url ? 'ok' : 'warn'}">${x.imagen_url ? 'Foto' : 'Sin foto'}</span>${x.musculo_img_url ? '' : '<span class="pill warn">Sin músculo</span>'}</div>${S.ejInt ? '' : `<button type="button" class="btn sm ghost" data-act="ejIntDe" data-id="${x.id}" title="Integrar con otro ejercicio" aria-label="Integrar ${esc(x.nombre)} con otro ejercicio" style="flex:none">🔗 Integrar</button>`}</div>`).join('') || '<div class="empty">No hay ejercicios con ese nombre.</div>'}</div>${S.ejInt && sel.length ? `<div style="position:sticky;bottom:76px;padding:10px 0;z-index:5"><button class="btn full gold" data-act="ejIntegrar" ${sel.length < 2 ? 'disabled' : ''}>${sel.length < 2 ? 'Marca al menos 2 ejercicios' : `Integrar ${sel.length} ejercicios en uno`}</button></div>` : ''}</section>`;
 }
 /* Integrar ejercicios duplicados: el elegido se queda y los demás se funden en él (los programas pasan a usar el elegido) */
 async function formIntegrarEj() {
@@ -8481,6 +8481,33 @@ async function formIntegrarEj() {
     } catch (err) { bt.disabled = false; bt.textContent = 'Integrar'; $('#int-err').textContent = err.message || 'No se ha podido integrar.'; console.error(err); }
   });
 }
+/* Integrar arrastrando (Jesús, 28 dic): mantén pulsado un ejercicio y suéltalo sobre otro. Se queda el de abajo (el principal) y desaparece el que arrastras, que antes le pasa lo que le falte */
+(() => {
+  let t = null, st = null, drag = null, saltaClick = false;
+  const bajo = (x, y) => { const el = document.elementFromPoint(x, y)?.closest?.('.bib-ej'); return el && el !== drag?.el ? el : null; };
+  const ini = (e, el) => { const p = e.touches ? e.touches[0] : e; st = { x: p.clientX, y: p.clientY }; clearTimeout(t);
+    t = setTimeout(() => { const r = el.getBoundingClientRect(), g = el.cloneNode(true); g.className = 'line bib-fan'; g.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;pointer-events:none;z-index:999`;
+      document.body.appendChild(g); drag = { el, g, dy: st.y - r.top, obj: null }; el.classList.add('bib-orig'); document.body.classList.add('ed-arrastrando'); try { navigator.vibrate?.(15); } catch (er) { } }, 450); };
+  const mov = e => { const p = e.touches ? e.touches[0] : e; if (!st) return;
+    if (!drag) { if (Math.abs(p.clientY - st.y) > 8 || Math.abs(p.clientX - st.x) > 8) { clearTimeout(t); st = null; } return; }
+    e.preventDefault(); drag.g.style.top = (p.clientY - drag.dy) + 'px';
+    const o = bajo(p.clientX, p.clientY); if (o !== drag.obj) { drag.obj?.classList.remove('bib-obj'); o?.classList.add('bib-obj'); drag.obj = o; }
+    if (p.clientY < 80) window.scrollBy(0, -12); else if (p.clientY > window.innerHeight - 80) window.scrollBy(0, 12); };
+  const fin = async () => { clearTimeout(t); st = null; if (!drag) return; const { el, g, obj } = drag; drag = null; g.remove(); el.classList.remove('bib-orig'); obj?.classList.remove('bib-obj'); document.body.classList.remove('ed-arrastrando'); saltaClick = true; setTimeout(() => { saltaClick = false; }, 400);
+    if (!obj) return; const A = S.c.ejercicios.find(z => z.id === +el.dataset.id), B = S.c.ejercicios.find(z => z.id === +obj.dataset.id); if (!A || !B) return;
+    if (!await confirmarApp(`¿Integrar «${A.nombre}» en «${B.nombre}»? Se queda «${B.nombre}» (completado con lo que le falte) y «${A.nombre}» desaparece. Los entrenos que lo usaban pasan al que se queda.`, 'Sí, integrar')) return;
+    try { const { error } = await sb.rpc('fusionar_ejercicios', { principal: B.id, duplicados: [A.id], completar: true });
+      if (error) throw /fusionar_ejercicios|function/i.test(error.message || '') ? new Error('Falta ejecutar el Bloque 65 en Supabase.') : error;
+      toast(`Integrado en «${B.nombre}»`); await cargarAlumno(S.user.id); await cargarPlantillas(); render();
+    } catch (err) { fallo(err, 'No se ha podido integrar.'); } };
+  document.addEventListener('touchstart', e => { const el = e.target.closest?.('.bib-ej'); if (el && !e.target.closest('button')) ini(e, el); }, { passive: true });
+  document.addEventListener('touchmove', mov, { passive: false });
+  document.addEventListener('touchend', fin); document.addEventListener('touchcancel', fin);
+  document.addEventListener('mousedown', e => { const el = e.target.closest?.('.bib-ej'); if (el && !e.target.closest('button')) ini(e, el); });
+  document.addEventListener('mousemove', e => { if (st) mov(e); }); document.addEventListener('mouseup', fin);
+  document.addEventListener('click', e => { if (saltaClick && e.target.closest?.('.bib-ej')) { e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest?.('.bib-ej')) e.preventDefault(); });
+})();
 function formEjercicio(id) {
   const nuevo = id == null, x = nuevo ? { nombre: '' } : S.c.ejercicios.find(z => z.id === id); if (!x) return;
   abrirSheet(`<form class="stack" id="f-ej"><h2>${nuevo ? 'Nuevo ejercicio' : esc(x.nombre)}</h2>
@@ -11907,7 +11934,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v700';
+const APP_VER = 'v701';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
