@@ -6321,7 +6321,7 @@ async function eliminarEntrenoCal(d, nom, alcance) {
       if (idB) await quitar(idB); else soloSem = true;
     }
     await recargarContextosCoach(); await cargarProgramasFicha(f); await SemC.sincronizar?.(f, [lun])?.catch?.(e => console.warn(e));
-    toast(alcance === 'semana' ? `«${nom}» quitado solo de esa semana` : soloSem ? `«${nom}» no estaba en el bloque: quitado de esa semana` : `«${nom}» quitado del bloque · lo recuperas desde el editor`); render();
+    toast(alcance === 'semana' ? `«${nom}» quitado solo de esa semana` : soloSem ? `«${nom}» no estaba en el bloque: quitado de esa semana` : `«${nom}» quitado del bloque · lo recuperas desde el editor`); if (S.editor) await refrescarEditor(); else render();
   } catch (err) { fallo(err, 'No se ha podido quitar el entreno.'); } finally { ocupado(false); }
 }
 function formEliminarCal(d, nom) {
@@ -9931,7 +9931,13 @@ async function quitarDia(id) {
   if (error) { ({ error } = await sb.from('dias').update({ oculto: true }).eq('id', id)); oculto = true; }
   if (error) return fallo(error, /oculto/.test(error.message || '') ? 'Ese día ya tiene entrenos registrados: ejecuta el Bloque 59 para poder quitarlo conservando su historial.' : 'No se ha podido eliminar.');
   try { await renumerarDias(p.dias.filter(x => x.id !== id), editorSemana()); } catch (e) { }
-  toast(oculto ? 'Día quitado del bloque (su historial se conserva)' : 'Día eliminado'); refrescarEditor();
+  toast(oculto ? 'Día quitado del bloque (su historial se conserva)' : 'Día eliminado');
+  /* Si esta semana tiene su propia copia con ese entreno, se ofrece quitarlo también de ella (Jesús, 28 dic: si no, el calendario de arriba lo seguía enseñando) */
+  try { const I = SemC.info(), clave = x => norm(x?.titulo || x?.nombre || ''), c = I?.p !== p && I?.p?.contexto_desde ? I.p : null, gem = c && (c.dias || []).find(x => !x.oculto && clave(x) && clave(x) === clave(d));
+    if (gem && await confirmarApp(`Esta semana tiene su propia copia y «${nomDia(d)}» sigue en ella. ¿Lo quitas también de esta semana?`, 'Quitar también de esta semana')) {
+      let { error: e1 } = await sb.from('dias').update({ oculto: true }).eq('id', gem.id); if (e1) ({ error: e1 } = await sb.from('dias').delete().eq('id', gem.id)); if (e1) throw e1;
+      if (I.f) { await recargarContextosCoach(); await cargarProgramasFicha(I.f); } toast('Quitado también de esta semana'); } } catch (e) { fallo(e, 'No se ha podido quitar de esta semana.'); }
+  refrescarEditor();
 }
 async function restaurarDia(id) {
   const p = S.editor?.prog, { error } = await sb.from('dias').update({ oculto: false, numero: p.dias.length + 1 }).eq('id', id); if (error) return fallo(error);
@@ -10939,8 +10945,10 @@ const SemC = {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f">Día<select id="sc-k"><option value="">Sin día</option>${[0, 1, 2, 3, 4, 5, 6].map(i => `<option value="${i}" ${k === i ? 'selected' : ''}>${capD(i)}</option>`).join('')}</select></label>
       <label class="f">Hora<input type="time" id="sc-h" value="${esc(h)}" step="300"></label></div>
       <button class="btn full" type="submit">Guardar</button>
-      <button type="button" class="btn ghost full" id="sc-ed">✎ Editar el entreno</button><button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></form>`);
+      <button type="button" class="btn ghost full" id="sc-ed">✎ Editar el entreno</button>${I.f ? '<button type="button" class="btn ghost full" id="sc-del" style="color:var(--bad)">🗑 Eliminar…</button>' : ''}<button type="button" class="btn ghost full" data-act="cerrarSheet">Cancelar</button></form>`);
     $('#sc-ed').addEventListener('click', () => { cerrarSheet(); S.editor.dia = d.id; render(); window.scrollTo(0, 0); });
+    /* Eliminar desde el calendario del editor: solo esta semana o de todo el bloque, como en el calendario de la ficha */
+    $('#sc-del')?.addEventListener('click', () => { cerrarSheet(); formEliminarCal({ dataset: { l: I.lunes, dia: String(d.id), al: I.E.alumnoId } }, nomDia(d)); });
     $('#f-sc').addEventListener('submit', async e => { e.preventDefault(); const nk = $('#sc-k').value === '' ? null : +$('#sc-k').value, nh = normHora($('#sc-h').value) || '', c = {};
       if (nk !== k) c.k = nk; if (nh !== h) c.h = nh; cerrarSheet(); if (Object.keys(c).length) { toast('Guardando…'); await this.aplicar(I, { [d.id]: c }); toast('Semana actualizada'); } });
   }
@@ -11853,7 +11861,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v697';
+const APP_VER = 'v698';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
