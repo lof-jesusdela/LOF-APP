@@ -2272,7 +2272,18 @@ function vBloquesDia(d, cont, ro) {
     return ro ? html : `<div class="paso">${b.tipo === 'fuerza' && g.length < 2 ? html : `<div class="paso-u" data-paso-n="${esc(b.letra || '')}" data-paso-t="${esc(b.nombre || '')}">${html}</div>`}</div>`;
   }).join('');
 }
+/* Test dentro del entreno (Jesús, 28 dic): «Rellenar» abre el mismo formulario que en Progreso; hecho si hoy ya apuntó ese test */
+const testHecho = t => (S.d?.valoraciones || []).some(v => v.fecha === hoyISO() && v.origen === 'alumno' && (v.pruebas || []).some(p => p.tipo === t));
+function vBloqueTest(b) {
+  const P = PLANTILLAS[b.maquina] || {}, ok = testHecho(b.maquina), puede = !!S.d?.valoraciones && !S.vista && S.perfil?.rol !== 'coach';   /* lo guarda como suyo: solo el propio alumno */
+  const que = b.maquina === 'ritmos' ? 'Apunta la distancia que hagas en 5 minutos' : b.maquina === 'movilidad' ? 'Sube tus fotos (una o dos por prueba)' : ['1rm', 'descompensacion'].includes(b.maquina) ? 'Apunta el peso de cada ejercicio' : 'Apunta tu resultado';
+  return `<div class="card stack test-blq${ok ? ' hecho' : ''}"><div class="row"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">🧪 ${esc(b.nombre)}</h3>${ok ? '<span class="pill ok">✓ Hecho</span>' : ''}</div>
+    <p class="small muted" style="margin:0">${ok ? 'Ya lo has apuntado hoy. Si quieres, puedes corregirlo con otro resultado.' : que}</p>
+    ${P.protocolo ? `<details class="small"><summary>Cómo se hace</summary><div class="pre" style="margin-top:6px">${esc(P.protocolo)}</div></details>` : ''}${b.detalle ? `<p class="note">${esc(b.detalle)}</p>` : ''}
+    ${puede ? `<button type="button" class="btn ${ok ? 'ghost' : ''} full" data-act="testRes" data-t="${esc(b.maquina || '')}">${ok ? '✎ Apuntar otra vez' : '✍️ Rellenar el test'}</button>` : '<span class="small muted">El alumno lo rellena desde su app.</span>'}</div>`;
+}
 function vBloque(b, cont, ro) {
+  if (b.tipo === 'test') return vBloqueTest(b);
   if (b.tipo !== 'fuerza') {
     return `<div class="card stack"><div class="row"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">${esc(b.nombre)}</h3></div>
       ${imgBloque(b)}
@@ -10467,8 +10478,13 @@ function vInforme(val, lista, coach, sinEvo) {
     ${(val.pruebas || []).map(p => vPrueba(p, lista, val, coach)).join('') || '<div class="card empty">Aún no hay pruebas en esta valoración.</div>'}`;
 }
 /* El alumno añade un resultado nuevo de una prueba (queda como un registro suyo; solo el coach edita o borra) */
-function formResultado(pid) {
-  const p = (S.d.valoraciones || []).flatMap(v => v.pruebas || []).find(x => x.id === pid); if (!p) return;
+function formResultado(pid, tipoT) {
+  /* Desde un test del entreno: su última prueba de ese tipo (con sus ejercicios y fotos) o, si nunca la hizo, la plantilla */
+  const todas = (S.d.valoraciones || []).flatMap(v => (v.pruebas || []).map(x => ({ x, v })));
+  let p = pid ? todas.find(o => o.x.id === pid)?.x : null;
+  if (!p && tipoT) { const base = todas.filter(o => o.x.tipo === tipoT && (o.x.datos || []).some(d => d.nombre)), pr = base.find(o => o.v.origen !== 'alumno') || base[0], T = PLANTILLAS[tipoT];
+    p = pr ? pr.x : T ? { id: null, tipo: tipoT, titulo: T.titulo, protocolo: T.protocolo, datos: T.datos.map(n => ({ nombre: n })) } : null; }
+  if (!p) return;
   const ds = (p.datos || []).filter(x => x.nombre), di = p.tipo === 'descompensacion';
   const mov = p.tipo === 'movilidad';
   abrirSheet(`<form class="stack" id="f-res"><h2>Nuevo resultado</h2><p class="small muted">${esc(p.titulo)}. ${mov ? 'Hazte las fotos (o que te las haga alguien) y súbelas: cadena anterior y posterior, una; el resto, una por cada lado. Deja vacío lo que no hayas hecho.' : 'Apunta lo que has hecho hoy; se compara con tu resultado anterior.'}</p>${mov && p.protocolo ? `<details class="small"><summary>Cómo se hace</summary><div class="pre" style="margin-top:6px">${esc(p.protocolo)}</div></details>` : ''}
@@ -10506,7 +10522,7 @@ function formResultado(pid) {
     e.preventDefault();
     const bt = $('#f-res [type=submit]'); if (bt.disabled) return;
     const v = sel => (document.querySelector(sel)?.value || '').trim();
-    const datos = completarRitmos(p.tipo, ds.map((x, k) => di ? { nombre: x.nombre, d: v(`[data-rd="${k}"]`), i: v(`[data-ri="${k}"]`) } : { nombre: x.nombre, valor: v(`[data-rv="${k}"]`) }).filter(x => x.valor || x.d || x.i));
+    const datos = completarRitmos(p.tipo, ds.map((x, k) => ({ ...(di ? { nombre: x.nombre, d: v(`[data-rd="${k}"]`), i: v(`[data-ri="${k}"]`) } : { nombre: x.nombre, valor: v(`[data-rv="${k}"]`) }), ...(x.ejercicio ? { ejercicio: x.ejercicio } : {}) })).filter(x => x.valor || x.d || x.i));
     if (!datos.some(x => x.valor || x.d || x.i)) return $('#rs-err').textContent = 'Apunta al menos un resultado.';
     bt.disabled = true; bt.textContent = 'Guardando…';
     try {
@@ -11077,7 +11093,9 @@ function formBloque(id, diaId, preset = null) {
   const corrB = esCorrer(b?.maquina) && !/^cinta$/i.test((b?.maquina || '').trim()), maqL = corrB ? 'Correr' : MAQUINAS.find(m => normaliza(m) === normaliza(b?.maquina || '')) || '', maqOtra = !maqL && !!b?.maquina, modosB = modosCorrer(b?.maquina).map(c => c[0]);
   abrirSheet(`<form class="stack" id="f-blq"><h2>${b ? 'Editar bloque' : 'Nuevo bloque'}</h2>
     <div style="display:grid;grid-template-columns:70px 1fr;gap:8px"><label class="f">Letra<input type="text" id="b-l" maxlength="2" value="${esc(b?.letra || sig)}"></label><label class="f">Nombre<input type="text" id="b-n" value="${esc(b?.nombre || '')}" placeholder="Ej. Tren inferior" required></label></div>
-    <label class="f">Tipo<select id="b-t">${[['fuerza', 'Fuerza (ejercicios con series)'], ['cardio', 'Cardio'], ['movilidad', 'Movilidad'], ['invisible', 'Entrenamiento invisible (electro, contrastes…)']].map(([v, l]) => `<option value="${v}" ${b?.tipo === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="f">Tipo<select id="b-t">${[['fuerza', 'Fuerza (ejercicios con series)'], ['cardio', 'Cardio'], ['movilidad', 'Movilidad'], ['invisible', 'Entrenamiento invisible (electro, contrastes…)'], ['test', '🧪 Test físico (el alumno apunta su resultado)']].map(([v, l]) => `<option value="${v}" ${b?.tipo === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <div class="stack" id="b-tw" style="gap:6px" ${b?.tipo === 'test' ? '' : 'hidden'}><label class="f">¿Qué test?<select id="b-tt">${Object.entries(PLANTILLAS).filter(([k]) => k !== 'otra').map(([k, x]) => `<option value="${k}" ${b?.tipo === 'test' && b?.maquina === k ? 'selected' : ''}>${esc(x.titulo)}</option>`).join('')}</select></label>
+      <p class="small muted" style="margin:0">Al abrir su entreno le sale para rellenar: distancia, fotos o pesos (con los ejercicios de su último test). Lo que apunte se guarda en Progreso.</p></div>
 ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partido)<select id="b-mo">${[['', 'Normal'], ['pre', 'Antes del partido'], ['post', 'Después del partido']].map(([v, l]) => `<option value="${v}" ${(b?.momento || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
     <label class="f">Indicación del bloque (superserie, circuito…)<input type="text" id="b-ag" value="${esc(b?.agrupacion || '')}" placeholder="Ej. 1 y 2 juntos (superserie). Descanso 1 minuto."></label>
     <div class="stack" id="b-cardio" style="gap:12px" ${(b?.tipo || 'fuerza') === 'cardio' ? '' : 'hidden'}>
@@ -11191,6 +11209,7 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
     pintarRun();
   });
   const pintarCardio = () => {
+    $('#b-tw').hidden = $('#b-t').value !== 'test'; if ($('#b-t').value === 'test' && !$('#b-n').value.trim()) $('#b-n').value = PLANTILLAS[$('#b-tt').value]?.titulo || 'Test';
     $('#b-cardio').hidden = $('#b-t').value !== 'cardio'; $('#b-movw').hidden = !($('#b-t').value === 'movilidad' && (S.c.movCat || []).length); $('#b-invw').hidden = $('#b-t').value !== 'invisible';
     $('#b-ma').hidden = $('#b-mq').value !== 'otra'; $('#b-fc').hidden = $('#b-fz').value !== 'otra'; $('#b-co').hidden = $('#b-mq').value !== 'Correr'; $('#b-pc').hidden = $('#b-fz').value !== 'pc'; if ($('#b-run').hidden === ($('#b-t').value === 'cardio' && $('#b-mq').value === 'Correr')) pintarRun();
     const zv = $('#b-fz').value; $('#b-fzt').textContent = zv === 'pc' ? ($('#b-pc').value.trim() ? fcTexto($('#b-pc').value.trim().replace(/%?$/, ' %'), FC) + (FC.mx ? '' : ' (pon su FC máxima o su fecha de nacimiento para ver las pulsaciones)') : '') : zv && zv !== 'otra' ? fcTexto('Zona ' + zv, FC) + (FC.mx ? '' : ' (pon su FC máxima o su fecha de nacimiento para ver las pulsaciones)') : '';
@@ -11209,7 +11228,8 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
   $('#b-ml').addEventListener('click', ev => { const bt = ev.target.closest('[data-mcat]'); if (!bt) return; const x = (S.c.movCat || []).find(z => z.id === +bt.dataset.mcat); if (!x) return;
     const pre = /^(.+?) · /.exec($('#b-n').value)?.[1]; $('#b-n').value = pre ? `${pre} · ${x.titulo}` : x.titulo; $('#b-vi').value = x.video_url || ''; imgCat = x.imagen_url && !/ytimg/.test(x.imagen_url) ? x.imagen_url : (miniYoutube(x.video_url) || null);
     toast(`Cambiado por «${x.titulo}». Pulsa Guardar`); });
-  ['#b-t', '#b-mq', '#b-fz', '#b-img'].forEach(k => $(k).addEventListener('change', pintarCardio)); $('#b-pc').addEventListener('input', pintarCardio);
+  ['#b-t', '#b-mq', '#b-fz', '#b-img'].forEach(k => $(k).addEventListener('change', pintarCardio));
+  $('#b-tt').addEventListener('change', () => { const t = PLANTILLAS[$('#b-tt').value]?.titulo; if (t && (!$('#b-n').value.trim() || Object.values(PLANTILLAS).some(x => x.titulo === $('#b-n').value.trim()))) $('#b-n').value = t; }); $('#b-pc').addEventListener('input', pintarCardio);
   $('#b-invc').addEventListener('click', ev => { const x = ev.target.closest('[data-v]'); if (!x) return; document.querySelectorAll('#b-invc [data-v]').forEach(y => y.setAttribute('aria-pressed', y === x)); $('#b-n').value = x.dataset.v; });
   if (preset && !b) { if (preset.tipo) $('#b-t').value = preset.tipo; if (preset.nombre) $('#b-n').value = preset.nombre; if (preset.maquina) $('#b-mq').value = preset.maquina; }
   pintarCardio();
@@ -11228,6 +11248,7 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
     if (v('#b-va') || b?.variante) row.variante = v('#b-va');
     if (/^contrastes?\b.*(fr[ií]o|calor)/i.test(row.nombre)) row.tipo = 'invisible';   // siempre es entrenamiento invisible
     if (row.tipo === 'invisible') row.duracion = v('#b-idu');
+    if (row.tipo === 'test') { row.maquina = $('#b-tt').value; row.fc_objetivo = null; row.duracion = null; }
     if (row.tipo === 'cardio' && $('#b-mq').value === 'Correr') { leerRun(); RUN.fases.forEach(F => F.tramos.forEach(t => { Object.keys(t.ind).forEach(k => { if (!t.ind[k]) delete t.ind[k]; }); })); const FF = RUN.fases.filter(F => F.tramos.length); if (FF.length) row.carrera = { fases: FF }; else if (b?.carrera) row.carrera = null; }
     else if (b?.carrera) row.carrera = null;
     if (row.tipo === 'cardio' && $('#b-mq').value === 'Correr' && !$('#b-img').files[0]) row.imagen_url = null;   // correr: siempre las fotos de cada modalidad (antes, sin foto previa, se colaba la de «Cardio · Correr» y alternaba en cada guardado)
@@ -11244,7 +11265,7 @@ ${editorEsFutbol() || b?.momento ? `    <label class="f">Momento (día de partid
       }
     }
     const { error } = b ? await sb.from('bloques_sesion').update(row).eq('id', b.id) : await sb.from('bloques_sesion').insert({ ...row, dia_id: dia.id });
-    if (error) { console.error(error); return mal(/check constraint|tipo/.test(error.message || '') && row.tipo === 'invisible' ? 'Falta ejecutar el Bloque 49 en Supabase para los entrenamientos invisibles.' : /carrera/.test(error.message || '') ? 'Falta ejecutar el Bloque 47 en Supabase para las sesiones de carrera.' : /variante/.test(error.message || '') ? 'Falta ejecutar el Bloque 45 en Supabase para las opciones de bloque.' : /imagen_url/.test(error.message || '') ? 'Falta ejecutar el Bloque 38 en Supabase para guardar imágenes de bloque.' : /momento/.test(error.message || '') ? 'Falta ejecutar el Bloque 24 en Supabase.' : 'No se ha podido guardar: ' + (error.message || 'revisa la conexión')); }
+    if (error) { console.error(error); return mal(/check constraint|tipo/.test(error.message || '') && row.tipo === 'test' ? 'Falta ejecutar el Bloque 128 en Supabase para los test dentro del entreno.' : /check constraint|tipo/.test(error.message || '') && row.tipo === 'invisible' ? 'Falta ejecutar el Bloque 49 en Supabase para los entrenamientos invisibles.' : /carrera/.test(error.message || '') ? 'Falta ejecutar el Bloque 47 en Supabase para las sesiones de carrera.' : /variante/.test(error.message || '') ? 'Falta ejecutar el Bloque 45 en Supabase para las opciones de bloque.' : /imagen_url/.test(error.message || '') ? 'Falta ejecutar el Bloque 38 en Supabase para guardar imágenes de bloque.' : /momento/.test(error.message || '') ? 'Falta ejecutar el Bloque 24 en Supabase.' : 'No se ha podido guardar: ' + (error.message || 'revisa la conexión')); }
     cerrarSheet(); toast('Bloque guardado'); refrescarEditor();
   });
   $('#b-del')?.addEventListener('click', async ev => { const x = ev.currentTarget; if (!x.dataset.ok) { x.dataset.ok = 1; x.textContent = 'Pulsa otra vez: se borrará el bloque y sus ejercicios'; return; } const { error } = await sb.from('bloques_sesion').delete().eq('id', b.id); if (error) return fallo(error, 'No se puede borrar: ese bloque ya tiene series registradas.'); cerrarSheet(); toast('Bloque eliminado'); refrescarEditor(); });
@@ -11886,7 +11907,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v699';
+const APP_VER = 'v700';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12507,6 +12528,7 @@ document.addEventListener('click', async e => {
     case 'edEj': formEjSesion(b.dataset.id ? +b.dataset.id : null, b.dataset.bloque ? +b.dataset.bloque : null); break;
     case 'aBloque': aBloque(+b.dataset.id); break;
     case 'aBloqueOk': await aBloqueOk(+b.dataset.id, +b.dataset.b); break;
+    case 'testRes': formResultado(null, b.dataset.t); break;
     case 'aDiaNuevo': await aDiaNuevo(+b.dataset.id, +b.dataset.d); break;
     case 'moverEj': await moverEj(+b.dataset.id, +b.dataset.dir); break;
     case 'dupBloque': formDuplicar(+b.dataset.id); break;
