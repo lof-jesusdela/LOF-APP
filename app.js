@@ -11782,14 +11782,41 @@ async function separarEj(id) {
   refrescarEditor();
 }
 /* Mover un ejercicio a otro bloque: del mismo día o de otro día de la semana (Jesús, 26 dic) */
-function aBloque(id) {
+/* Mantener pulsado un ejercicio (Jesús, 28 dic): editar, copiar, mover, ver como el alumno o eliminar */
+function menuEj(id) {
+  const e = S.editor?.prog?.dias.flatMap(d => d.bloques_sesion).flatMap(b => b.ejercicios_sesion).find(x => x.id === id); if (!e) return;
+  const op = (act, t, x = '') => `<button class="btn ghost full" style="text-align:left" data-act="${act}" data-id="${id}" ${x}>${t}</button>`;
+  abrirSheet(`<div class="stack" style="gap:8px"><h2 style="margin:0">${esc(e.nombre || e.ejercicios?.nombre || 'Ejercicio')}</h2>
+    ${op('edEj', '✎ Editar')}${op('aCopiarEj', '⧉ Copiar a este u otro día')}${op('aBloque', '↪ Mover a otro bloque o día')}${op('verEjAl', '👁 Ver como lo verá entrenando')}
+    <button class="btn ghost full" style="text-align:left;color:var(--bad)" data-act="borrarEjMenu" data-id="${id}">🗑 Eliminar</button><button class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`);
+}
+function verEjAl(id) {
+  const e = S.editor?.prog?.dias.flatMap(d => d.bloques_sesion).flatMap(b => b.ejercicios_sesion).find(x => x.id === id); if (!e) return;
+  let h = ''; try { h = vEjercicio(e, 1, null); } catch (er) { try { h = vEjercicio(e, 1, { plan: true }); } catch (er2) { h = '<p class="small muted">No se puede previsualizar este ejercicio.</p>'; } }
+  abrirSheet(`<div class="stack"><h2 style="margin:0">Así lo verá entrenando</h2><p class="small muted" style="margin:0">Vista previa: no guarda nada.</p><div inert>${h}</div><button class="btn full" data-act="cerrarSheet">Cerrar</button></div>`);
+}
+async function borrarEjMenu(id) {
+  if (!await confirmarApp('¿Eliminar este ejercicio de la sesión? Lo que ya entrenó se queda en su historial.', 'Sí, eliminar')) return;
+  const { error } = await sb.from('ejercicios_sesion').delete().eq('id', id);
+  if (error) return fallo(error, /foreign|violates|registros/i.test(error.message || '') ? 'Para quitar ejercicios que ya se han entrenado falta ejecutar el Bloque 84 en Supabase.' : 'No se ha podido quitar el ejercicio.');
+  toast('Ejercicio eliminado'); refrescarEditor();
+}
+/* Copia: mismo destino que mover, pero deja el original donde está */
+async function copiarEjA(id, bid) {
+  const dest = S.editor.prog.dias.flatMap(d => d.bloques_sesion).find(b => b.id === bid); if (!dest) return;
+  const { data: o, error: e0 } = await sb.from('ejercicios_sesion').select('*').eq('id', id).single(); if (e0) return fallo(e0);
+  const { id: _i, created_at, ...row } = o; row.bloque_id = bid; row.orden = Math.max(0, ...dest.ejercicios_sesion.map(e => e.orden || 0)) + 1; row.grupo = null;
+  const { error } = await sb.from('ejercicios_sesion').insert(row); if (error) return fallo(error);
+  cerrarSheet(); toast('Ejercicio copiado al bloque ' + dest.letra); refrescarEditor();
+}
+function aBloque(id, copiar) {
   const P = S.editor.prog, d = P.dias.find(x => x.bloques_sesion.some(b => b.ejercicios_sesion.some(e => e.id === id))); if (!d) return;
   const act = d.bloques_sesion.find(b => b.ejercicios_sesion.some(e => e.id === id)), ej = act.ejercicios_sesion.find(e => e.id === id);
-  const bt = (b, txt) => `<button class="btn ghost" style="text-align:left" data-act="aBloqueOk" data-id="${id}" data-b="${b.id}">${txt}</button>`;
-  const mismo = d.bloques_sesion.filter(b => b.id !== act.id && b.tipo === 'fuerza');
+  const bt = (b, txt) => `<button class="btn ghost" style="text-align:left" data-act="${copiar ? 'aCopiarOk' : 'aBloqueOk'}" data-id="${id}" data-b="${b.id}">${txt}</button>`;
+  const mismo = d.bloques_sesion.filter(b => (copiar || b.id !== act.id) && b.tipo === 'fuerza');
   const otros = P.dias.filter(x => x.id !== d.id && !x.oculto).sort((a, b) => a.numero - b.numero).map(x => { const fz = x.bloques_sesion.filter(b => b.tipo === 'fuerza');
-    return `<div class="stack" style="gap:6px"><b class="small">Día ${x.numero} · ${esc(nomDia(x))}</b>${fz.map(b => bt(b, `<b>${esc(b.letra)}</b> · ${esc(b.nombre)}${b.variante ? ' · ' + esc(b.variante) : ''}`)).join('')}<button class="btn ghost" style="text-align:left" data-act="aDiaNuevo" data-id="${id}" data-d="${x.id}">＋ En un bloque nuevo al final de este día</button></div>`; }).join('');
-  abrirSheet(`<div class="stack"><h2>Mover ejercicio</h2><p class="small muted" style="margin-top:-6px">${esc(ej?.nombre || ej?.ejercicios?.nombre || 'Ejercicio')} · se mueve con sus series, pautas y notas.</p>
+    return `<div class="stack" style="gap:6px"><b class="small">Día ${x.numero} · ${esc(nomDia(x))}</b>${fz.map(b => bt(b, `<b>${esc(b.letra)}</b> · ${esc(b.nombre)}${b.variante ? ' · ' + esc(b.variante) : ''}`)).join('')}<button class="btn ghost" style="text-align:left" data-act="aDiaNuevo" data-id="${id}" data-d="${x.id}" ${copiar ? 'data-c="1"' : ''}>＋ En un bloque nuevo al final de este día</button></div>`; }).join('');
+  abrirSheet(`<div class="stack"><h2>${copiar ? 'Copiar' : 'Mover'} ejercicio</h2><p class="small muted" style="margin-top:-6px">${esc(ej?.nombre || ej?.ejercicios?.nombre || 'Ejercicio')} · ${copiar ? 'se copia' : 'se mueve'} con sus series, pautas y notas.</p>
     <span class="eyebrow">En este día</span>${mismo.length ? mismo.map(b => bt(b, `<b>${esc(b.letra)}</b> · ${esc(b.nombre)}`)).join('') : '<p class="note" style="margin:0">Este día no tiene otro bloque de fuerza.</p>'}
     ${otros ? `<span class="eyebrow" style="margin-top:6px">A otro día de esta semana</span>${otros}` : ''}<button class="btn ghost" data-act="cerrarSheet">Cancelar</button></div>`);
 }
@@ -11801,11 +11828,12 @@ async function aBloqueOk(id, bid) {
   cerrarSheet(); toast(orig && orig.id !== d.id ? `Ejercicio movido al Día ${d.numero} · bloque ${dest.letra}` : 'Ejercicio movido al bloque ' + dest.letra); refrescarEditor();
 }
 /* Al final de otro día, en un bloque de fuerza nuevo */
-async function aDiaNuevo(id, did) {
+async function aDiaNuevo(id, did, copiar) {
   const d = S.editor.prog.dias.find(x => x.id === did); if (!d) return;
   try {
     const { data: nb, error } = await sb.from('bloques_sesion').insert({ dia_id: did, letra: '~p', tipo: 'fuerza', nombre: 'Fuerza' }).select().single(); if (error) throw error;
     await reletrar({ bloques_sesion: [...d.bloques_sesion, nb] });
+    if (copiar) { S.editor.prog.dias.find(x => x.id === did).bloques_sesion.push({ ...nb, ejercicios_sesion: [] }); return copiarEjA(id, nb.id); }
     const { error: e2 } = await sb.from('ejercicios_sesion').update({ bloque_id: nb.id, orden: 1, grupo: null }).eq('id', id); if (e2) throw e2;
     cerrarSheet(); toast(`Ejercicio movido al Día ${d.numero} · bloque ${nb.letra}`); refrescarEditor();
   } catch (err) { fallo(err, 'No se ha podido mover el ejercicio.'); refrescarEditor(); }
@@ -11815,14 +11843,15 @@ async function aDiaNuevo(id, did) {
   let t = null, st = null, drag = null, saltaClick = false;
   const filas = blq => [...document.querySelectorAll(`.ed-ej[data-blq="${blq}"]`)];
   const ini = (e, el) => { const p = e.touches ? e.touches[0] : e; st = { x: p.clientX, y: p.clientY, el }; clearTimeout(t);
-    t = setTimeout(() => { drag = { el, blq: el.dataset.blq, y0: st.y }; el.classList.add('ed-arr'); document.body.classList.add('ed-arrastrando'); try { navigator.vibrate?.(15); } catch (er) { } }, 450); };
+    t = setTimeout(() => { drag = { el, blq: el.dataset.blq, y0: st.y, x0: st.x, movio: false }; el.classList.add('ed-arr'); document.body.classList.add('ed-arrastrando'); try { navigator.vibrate?.(15); } catch (er) { } }, 450); };
   const mov = e => { const p = e.touches ? e.touches[0] : e; if (!st) return;
     if (!drag) { if (Math.abs(p.clientY - st.y) > 8 || Math.abs(p.clientX - st.x) > 8) { clearTimeout(t); st = null; } return; }
-    e.preventDefault();
+    e.preventDefault(); if (Math.abs(p.clientY - drag.y0) > 10 || Math.abs(p.clientX - drag.x0) > 10) drag.movio = true; if (!drag.movio) return;
     const L = filas(drag.blq).filter(x => x !== drag.el), sig = L.find(x => { const r = x.getBoundingClientRect(); return p.clientY < r.top + r.height / 2; });
     if (sig) { if (drag.el.nextElementSibling !== sig) sig.before(drag.el); } else if (L.length && L[L.length - 1].nextElementSibling !== drag.el) L[L.length - 1].after(drag.el);
     const r0 = window.innerHeight; if (p.clientY < 80) window.scrollBy(0, -12); else if (p.clientY > r0 - 80) window.scrollBy(0, 12); };
-  const fin = async () => { clearTimeout(t); st = null; if (!drag) return; const { el, blq } = drag; drag = null; el.classList.remove('ed-arr'); document.body.classList.remove('ed-arrastrando'); saltaClick = true; setTimeout(() => { saltaClick = false; }, 400);
+  const fin = async () => { clearTimeout(t); st = null; if (!drag) return; const { el, blq, movio } = drag; drag = null; el.classList.remove('ed-arr'); document.body.classList.remove('ed-arrastrando'); saltaClick = true; setTimeout(() => { saltaClick = false; }, 400);
+    if (!movio) return menuEj(+el.dataset.ejid);   /* mantener pulsado sin mover: menú del ejercicio */
     const ids = filas(blq).map(x => +x.dataset.ejid), B = S.editor?.prog?.dias.flatMap(d => d.bloques_sesion).find(b => String(b.id) === String(blq)); if (!B) return;
     const antes = B.ejercicios_sesion.map(x => x.id); if (ids.join() === antes.join()) return;
     try { for (let i = 0; i < ids.length; i++) { const x = B.ejercicios_sesion.find(z => z.id === ids[i]); if (x && x.orden !== i + 1) { const { error } = await sb.from('ejercicios_sesion').update({ orden: i + 1 }).eq('id', ids[i]); if (error) throw error; } }
@@ -11990,7 +12019,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v707';
+const APP_VER = 'v708';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12612,7 +12641,11 @@ document.addEventListener('click', async e => {
     case 'aBloque': aBloque(+b.dataset.id); break;
     case 'aBloqueOk': await aBloqueOk(+b.dataset.id, +b.dataset.b); break;
     case 'testRes': formResultado(null, b.dataset.t); break;
-    case 'aDiaNuevo': await aDiaNuevo(+b.dataset.id, +b.dataset.d); break;
+    case 'aDiaNuevo': await aDiaNuevo(+b.dataset.id, +b.dataset.d, !!b.dataset.c); break;
+    case 'aCopiarEj': aBloque(+b.dataset.id, true); break;
+    case 'aCopiarOk': await copiarEjA(+b.dataset.id, +b.dataset.b); break;
+    case 'verEjAl': verEjAl(+b.dataset.id); break;
+    case 'borrarEjMenu': cerrarSheet(); await borrarEjMenu(+b.dataset.id); break;
     case 'moverEj': await moverEj(+b.dataset.id, +b.dataset.dir); break;
     case 'dupBloque': formDuplicar(+b.dataset.id); break;
     case 'unirBloque': await unirBloque(+b.dataset.id); break;
