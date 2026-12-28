@@ -2274,13 +2274,23 @@ function vBloquesDia(d, cont, ro) {
 }
 /* Test dentro del entreno (Jesús, 28 dic): «Rellenar» abre el mismo formulario que en Progreso; hecho si hoy ya apuntó ese test */
 const testHecho = t => (S.d?.valoraciones || []).some(v => v.fecha === hoyISO() && v.origen === 'alumno' && (v.pruebas || []).some(p => p.tipo === t));
+function pruebaBase(tipoT) {
+  const base = (S.d?.valoraciones || []).flatMap(v => (v.pruebas || []).map(x => ({ x, v }))).filter(o => o.x.tipo === tipoT && (o.x.datos || []).some(d => d.nombre)), pr = base.find(o => o.v.origen !== 'alumno') || base[0], T = PLANTILLAS[tipoT];
+  return pr ? pr.x : T ? { id: null, tipo: tipoT, titulo: T.titulo, protocolo: T.protocolo, datos: T.datos.map(n => ({ nombre: n })) } : null;
+}
+/* Lo que tiene que hacer en el test, a la vista: cada ejercicio con su foto y qué apunta (peso, dcha./izda. o fotos) */
+function listaTest(t) {
+  const p = pruebaBase(t); if (!p) return ''; const ds = (p.datos || []).filter(x => x.nombre); if (!ds.length) return '';
+  const que = x => t === 'movilidad' ? `📷 ${fotosMov(x.nombre).length === 1 ? '1 foto' : fotosMov(x.nombre).length + ' fotos'}` : t === 'descompensacion' ? 'Dcha. · Izda.' : t === '1rm' ? 'kg' : '';
+  return `<div class="stack" style="gap:0">${ds.map(x => `<div class="row" style="gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)">${miniEj(x, true)}<div class="grow"><b>${esc(tituloDato(x))}</b>${x.ejercicio && x.ejercicio !== tituloDato(x) ? `<div class="small muted">${esc(x.ejercicio)}</div>` : ''}</div>${que(x) ? `<span class="pill">${que(x)}</span>` : ''}</div>`).join('')}</div>`;
+}
 function vBloqueTest(b) {
   const P = PLANTILLAS[b.maquina] || {}, ok = testHecho(b.maquina), puede = !!S.d?.valoraciones && !S.vista && S.perfil?.rol !== 'coach';   /* lo guarda como suyo: solo el propio alumno */
   const que = b.maquina === 'ritmos' ? 'Apunta la distancia que hagas en 5 minutos' : b.maquina === 'movilidad' ? 'Sube tus fotos (una o dos por prueba)' : ['1rm', 'descompensacion'].includes(b.maquina) ? 'Apunta el peso de cada ejercicio' : 'Apunta tu resultado';
   return `<div class="card stack test-blq${ok ? ' hecho' : ''}"><div class="row"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">🧪 ${esc(b.nombre)}</h3>${ok ? '<span class="pill ok">✓ Hecho</span>' : ''}</div>
     <p class="small muted" style="margin:0">${ok ? 'Ya lo has apuntado hoy. Si quieres, puedes corregirlo con otro resultado.' : que}</p>
-    ${P.protocolo ? `<details class="small"><summary>Cómo se hace</summary><div class="pre" style="margin-top:6px">${esc(P.protocolo)}</div></details>` : ''}${b.detalle ? `<p class="note">${esc(b.detalle)}</p>` : ''}
-    ${puede ? `<button type="button" class="btn ${ok ? 'ghost' : ''} full" data-act="testRes" data-t="${esc(b.maquina || '')}">${ok ? '✎ Apuntar otra vez' : '✍️ Rellenar el test'}</button>` : '<span class="small muted">El alumno lo rellena desde su app.</span>'}</div>`;
+    ${P.protocolo ? `<details class="small"><summary>Cómo se hace</summary><div class="pre" style="margin-top:6px">${esc(P.protocolo)}</div></details>` : ''}${b.detalle ? `<p class="note">${esc(b.detalle)}</p>` : ''}${ok ? '' : listaTest(b.maquina)}
+    ${puede ? `<button type="button" class="btn ${ok ? 'ghost' : ''} full" data-act="testRes" data-t="${esc(b.maquina || '')}">${ok ? '✎ Apuntar otra vez' : '✍️ Rellenar el test'}</button>` : '<span class="small muted">Vista previa: el alumno lo rellena desde su app con el botón «✍️ Rellenar el test».</span>'}</div>`;
 }
 function vBloque(b, cont, ro) {
   if (b.tipo === 'test') return vBloqueTest(b);
@@ -10509,8 +10519,7 @@ function formResultado(pid, tipoT) {
   /* Desde un test del entreno: su última prueba de ese tipo (con sus ejercicios y fotos) o, si nunca la hizo, la plantilla */
   const todas = (S.d.valoraciones || []).flatMap(v => (v.pruebas || []).map(x => ({ x, v })));
   let p = pid ? todas.find(o => o.x.id === pid)?.x : null;
-  if (!p && tipoT) { const base = todas.filter(o => o.x.tipo === tipoT && (o.x.datos || []).some(d => d.nombre)), pr = base.find(o => o.v.origen !== 'alumno') || base[0], T = PLANTILLAS[tipoT];
-    p = pr ? pr.x : T ? { id: null, tipo: tipoT, titulo: T.titulo, protocolo: T.protocolo, datos: T.datos.map(n => ({ nombre: n })) } : null; }
+  if (!p && tipoT) p = pruebaBase(tipoT);
   if (!p) return;
   const ds = (p.datos || []).filter(x => x.nombre), di = p.tipo === 'descompensacion';
   const mov = p.tipo === 'movilidad';
@@ -11934,7 +11943,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v701';
+const APP_VER = 'v702';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
