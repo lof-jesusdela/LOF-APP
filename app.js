@@ -1614,6 +1614,19 @@ function vTusEntrenos(p, hechoSemana, hoyN) {
     return `<div class="te-it${hecho ? ' hecho' : ''}${d === sig ? ' sig' : ''}${esDia(d, hoyN) ? ' today' : ''}${il ? ' te-ban' : ''}"${a ? ` data-act="abrirDia" data-id="${d.id}" role="button" tabindex="0"` : ''}>${il ? `<span class="te-fondo" style="background-image:url('${esc(il)}')" aria-hidden="true"></span>${hecho ? '<span class="te-ok te-ok-b">✓</span>' : ''}` : `<span class="te-ic"><img src="${esc(ic.url)}" alt="" loading="lazy">${hecho ? '<span class="te-ok">✓</span>' : ''}</span>`}<div class="grow" style="min-width:0"><b class="te-t">${esc(num)} · ${esc(d.titulo || d.foco || d.nombre)}</b><div class="te-m"><span class="te-mus">${esc(ic.n)}</span>${E.min ? ` · ${E.min} min` : ''} ${puntos(d)}</div>${extra}</div>${der}</div>`; }).join('');
 }
 /* Lo primero de Entreno: el entreno que le toca HOY (por el día de la semana, su horario o lo que marcó en su check-in). Si hoy no toca, no sale */
+/* Todos los entrenos de hoy (doble sesión, Jesús 28 dic): el que toca y los que se hayan añadido o movido a hoy */
+function entrenosDeHoy() {
+  const D = S.d, p = D.programa; if (!p?.dias?.length) return [];
+  const hoy = hoyISO(), lunes = lunesDe(hoy), i = (new Date().getDay() + 6) % 7, DP = p.dias.filter(d => !d.oculto), asg = planDe(lunes)?.asig || null;
+  const movido = x => semanaFija(D.servicio) && !!asg && asg['i' + x.id] != null && SemC.ixN(x) == null;
+  const todos = () => [D.programa, D.programaBase, ...(D.contextos || [])].filter(Boolean).flatMap(q => q.dias || []);
+  const L = []; const mete = d => { if (d && d.tipo_dia !== 'descanso' && !L.some(x => x.id === d.id)) L.push(d); };
+  if (semanaFija(D.servicio) && asg) DP.filter(x => movido(x) && +asg['i' + x.id] === i).forEach(mete);
+  DP.filter(x => !movido(x) && esDia(x, norm(DSEM_L[i]))).forEach(mete);
+  const base = entrenoDeHoy(); if (base) mete(base.d);
+  (asg?.extra || []).filter(e => +e.k === i).forEach(e => mete(todos().find(x => x.id === +e.dia)));
+  return L.map(d => ({ d, hecho: (D.sesiones || []).some(s => s.fecha === hoy && s.dia_id === d.id && esCompleta(s)) }));
+}
 function entrenoDeHoy() {
   const D = S.d, p = D.programa; if (!p?.dias?.length) return null;
   const hoy = hoyISO(), lunes = lunesDe(hoy), i = (new Date().getDay() + 6) % 7, DP = p.dias.filter(d => !d.oculto), k = d => norm(d?.titulo || d?.nombre || '');
@@ -1627,8 +1640,20 @@ function entrenoDeHoy() {
   if (!d || d.tipo_dia === 'descanso') return null;
   return { d, hecho: (D.sesiones || []).some(s => s.fecha === hoy && s.dia_id === d.id && esCompleta(s)) };
 }
+/* Doble sesión: la que toca (la primera sin hacer) en grande; las demás debajo, más pequeñas */
+function vEntrenosHoy(L) {
+  const P = proceso(S.d.servicio), act = L.find(x => !x.hecho) || null, nEj = d => (d.bloques_sesion || []).filter(b => b.tipo === 'fuerza').reduce((s, b) => s + (b.ejercicios_sesion || []).length, 0);
+  const grande = ({ d }, k) => { const il = imgDia(d), n = nEj(d); return `<div class="hoy-hero${il ? ' hh-img' : ''}"${il ? ` style="--hh-img:url('${esc(il)}')"` : ''}><span class="hh-e">Sesión ${k + 1} de ${L.length} · ${P && !P.antes && !P.fuera ? `Ciclo ${P.ciclo} · semana ${P.semCiclo} de ${P.cc.sem} · ` : ''}${esc(fLarga(hoyISO()))}</span>
+    <h3>${esc(d.titulo || d.foco || d.nombre)}</h3>${estTxt(d) ? `<p>${esc(estTxt(d))}</p>` : ''}<div class="hh-chips">${n ? `<span>${n} ejercicios</span>` : ''}${tipoDiaDe(d) ? `<span>${tipoDiaDe(d)[2]} ${tipoDiaDe(d)[1]}</span>` : ''}</div>
+    <button class="btn full" data-act="abrirDia" data-id="${d.id}">▶ Empezar sesión ${k + 1}</button></div>`; };
+  const peque = ({ d, hecho }, k) => `<div class="hh-mini${hecho ? ' hecho' : ''}"${hecho ? '' : ` data-act="abrirDia" data-id="${d.id}" role="button" tabindex="0"`}><div class="grow" style="min-width:0"><span class="hh-mini-e">Sesión ${k + 1}${hecho ? ' · hecha' : ''}</span><b>${esc(d.titulo || d.foco || d.nombre)}</b>${estTxt(d) ? `<span class="small muted">${esc(estTxt(d))}</span>` : ''}</div>${hecho ? '<span class="hh-mini-ok">✓</span>' : '<span class="btn sm ghost">▶ Empezar</span>'}</div>`;
+  return `<section class="section" style="margin-top:8px"><h2>${act ? `Empieza tus ${L.length} entrenos de hoy` : `Tus ${L.length} entrenos de hoy`}</h2>
+    ${act ? grande(act, L.indexOf(act)) : '<div class="hh-ok" style="margin-bottom:8px">✓ Hoy ya has hecho las dos. ¡Bien!</div>'}
+    <div class="stack" style="gap:8px;margin-top:8px">${L.map((x, k) => x === act ? '' : peque(x, k)).join('')}</div></section>`;
+}
 function vEntrenoHoy() {
-  const t = entrenoDeHoy(); if (!t) return ''; const { d, hecho } = t, P = proceso(S.d.servicio), n = (d.bloques_sesion || []).filter(b => b.tipo === 'fuerza').reduce((s, b) => s + (b.ejercicios_sesion || []).length, 0);
+  const L = entrenosDeHoy(); if (!L.length) return ''; if (L.length > 1) return vEntrenosHoy(L);
+  const { d, hecho } = L[0], P = proceso(S.d.servicio), n = (d.bloques_sesion || []).filter(b => b.tipo === 'fuerza').reduce((s, b) => s + (b.ejercicios_sesion || []).length, 0);
   const il = imgDia(d);   /* fondo: la ilustración de su temática, oscurecida por abajo para que el texto se lea */
   return `<section class="section" style="margin-top:8px"><h2>${hecho ? 'Tu entreno de hoy' : 'Empieza tu entreno de hoy'}</h2><div class="hoy-hero${il ? ' hh-img' : ''}"${il ? ` style="--hh-img:url('${esc(il)}')"` : ''}>
     <span class="hh-e">${P && !P.antes && !P.fuera ? `Ciclo ${P.ciclo} · semana ${P.semCiclo} de ${P.cc.sem} · ` : ''}${esc(fLarga(hoyISO()))}</span>
@@ -11828,7 +11853,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v695';
+const APP_VER = 'v697';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
