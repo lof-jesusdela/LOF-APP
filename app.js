@@ -2299,7 +2299,7 @@ function vBloque(b, cont, ro) {
       ${imgBloque(b)}
       ${b.tipo === 'invisible' && b.duracion ? `<div class="kpis" style="grid-template-columns:1fr"><div class="kpi"><div class="l">Duración</div><b>${esc(b.duracion)}</b></div></div>` : ''}
       ${b.tipo === 'cardio' && carreraTieneTramos(b.carrera) ? vCarrera(b.carrera) : b.tipo === 'cardio' ? `<div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><div class="l">Duración</div><b>${esc(b.duracion || '—')}</b></div><div class="kpi"><div class="l">Frecuencia cardiaca</div><b style="color:var(--bad)">${esc(fcTexto(b.fc_objetivo) || '—')}</b></div></div><div class="small muted">${esc([b.maquina, b.objetivo].filter(Boolean).join(' · '))}</div>` : ''}
-      ${b.detalle ? `<p class="note">${esc(b.detalle)}</p>` : ''}
+      ${vDetalleBloque(b, b.tipo === 'movilidad')}
       ${b.video_url ? `<a class="btn sm ghost" style="align-self:flex-start" href="${esc(b.video_url)}" target="_blank" rel="noopener">Ver vídeo</a>` : ''}</div>`;
   }
   const grupos = cadenasDe(b.ejercicios_sesion, b.agrupacion);
@@ -2496,6 +2496,16 @@ function vZonasEntreno(d) {
   return `<div class="card stack pv-zonas" style="gap:6px"><div class="row"><span class="eyebrow grow">${S.obj ? 'Sus' : 'Tus'} zonas en este entreno</span>${txtHoy ? `<span class="small muted">${txtHoy}</span>` : ''}</div>${fc}${vam ? vFilaRitmos(vam, true, hoy) : lab}${vTestVAM(tv, !!S.obj)}</div>`;
 }
 /* Sesión de carrera de un vistazo (Jesús, 28 dic): barra de tiempo por zonas y cada fase con su minuto de inicio y fin, su zona y sus notas */
+/* Detalle de un bloque (movilidad, invisible, cardio…) a la vista: cada línea como una parte; si empieza por un tiempo o unas veces, se resalta (Jesús, 28 dic) */
+function vDetalleBloque(b, conDur) {
+  const L = String(b.detalle || '').split(/\n+/).map(x => x.replace(/^\s*(?:[-•·*]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+  const dur = conDur && b.tipo !== 'cardio' && b.duracion ? `<div class="lc-p"><div class="row" style="gap:8px"><span class="grow">⏱ Duración</span><b>${esc(b.duracion)}</b></div></div>` : '';
+  if (!L.length) return dur ? `<div class="lc">${dur}</div>` : '';
+  const re = /^((?:\d+(?:[.,]\d+)?\s*(?:min(?:utos?)?|'|’|s|seg(?:undos)?|h|x|×|veces|series|rondas|reps?)\b\.?)(?:\s*(?:x|×)\s*\d+\s*\w*)?)\s*[:·-]?\s*/i;
+  const filas = L.length === 1 && !re.test(L[0]) ? `<div class="lc-obs">📝 ${esc(L[0])}</div>` : `<div class="lc-f" style="border-top:0;padding-top:0"><div class="grow stack" style="gap:6px">${L.map((x, i) => { const m = x.match(re);
+    return `<div class="row" style="gap:8px;align-items:baseline;font-size:14px"><span class="lc-n">${i + 1}</span>${m ? `<b style="white-space:nowrap">${esc(m[1].trim())}</b><span class="grow">${esc(x.slice(m[0].length))}</span>` : `<span class="grow">${esc(x)}</span>`}</div>`; }).join('')}</div></div>`;
+  return `<div class="lc">${dur}${filas}</div>`;
+}
 function vLineaCarrera(b, vam, mx) {
   const fases = carreraFases(b.carrera).filter(f => (f.tramos || []).length); if (!fases.length) return '';
   const zDe = t => zonaN(t.tipo) || +(objsDe(t).find(o => +o.zona)?.zona || 0) || (/recuper/i.test(t.tipo || '') ? 1 : 0);
@@ -2517,7 +2527,7 @@ function vLineaCarrera(b, vam, mx) {
     filas.push(`<div class="lc-f"><span class="lc-t num">${desconocido ? '' : `${mm(ini)}–${mm(t0)}`}</span><div class="grow stack" style="gap:4px"><b>${esc(nomF)}</b>${items.join('')}</div></div>`); });
   const tot = seg.reduce((a, x) => a + x.m, 0) || 1;
   const barra = `<div class="lc-bar">${seg.map(x => `<i style="flex:${x.m.toFixed(2)};background:${x.z ? ZONAS6[x.z - 1].col : 'var(--line)'}"></i>`).join('')}</div>${desconocido ? '' : `<div class="lc-esc num"><span>0'</span><span>${mm(t0)}</span></div>`}`;
-  return `<div class="lc">${barra}${filas.join('')}${b.detalle ? `<div class="lc-obs">📝 ${esc(b.detalle)}</div>` : ''}</div>`;
+  return `<div class="lc">${barra}${filas.join('')}${vDetalleBloque(b)}</div>`;
 }
 function vPrevia(d) {
   const sx = sexoDe(S.obj?.id || S.user?.id), tema = temaDe(d, sx), nomT = TEMAS.find(t => t[0] === tema)?.[1] || '', bl = d.bloques_sesion || [];
@@ -2537,7 +2547,7 @@ function vPrevia(d) {
   const fila = (src, nom, sub) => `<div class="pv-ej">${src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'pv-sin'}))">` : '<span class="pv-sin"></span>'}<div class="grow"><b>${esc(nom)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div></div>`;
   const bloques = bl.map(b => `<div class="pv-bl"><h4>${esc(b.nombre || b.letra || '')}</h4>${b.tipo === 'fuerza'
     ? b.ejercicios_sesion.map(e => { const x = ejDe(e); return fila(x.imagen_url, x.nombre || 'Ejercicio', `${e.series} ${e.series === 1 ? 'serie' : 'series'}${e.repeticiones ? ' · ' + e.repeticiones + ' reps' : ''}${e.metodos?.nombre ? ' · ' + nomMet(e.metodos.nombre) : ''}`); }).join('')
-    : fila(b.imagen_url || fotosCardio(b)[0] || miniYoutube(b.video_url), b.maquina || b.nombre || '', b.duracion || '') + (b.tipo === 'cardio' && carreraTieneTramos(b.carrera) ? vLineaCarrera(b, testVAM()?.vam || null, fcMaxDe(undefined, S.obj ? (S.c?.perfiles || []).find(p => p.id === S.obj.id) || S.obj : S.perfil)) : b.detalle ? `<div class="lc-obs">📝 ${esc(b.detalle)}</div>` : '')}</div>`).join('');
+    : fila(b.imagen_url || fotosCardio(b)[0] || miniYoutube(b.video_url), b.maquina || b.nombre || '', b.duracion || '') + (b.tipo === 'cardio' && carreraTieneTramos(b.carrera) ? vLineaCarrera(b, testVAM()?.vam || null, fcMaxDe(undefined, S.obj ? (S.c?.perfiles || []).find(p => p.id === S.obj.id) || S.obj : S.perfil)) : vDetalleBloque(b, true))}</div>`).join('');
   return `<div class="pv">
     <div class="pv-hero" style="${img ? `background-image:url('${esc(img)}')` : ''}"><button class="pv-volver" data-act="cerrarDia" aria-label="Volver"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 5l-7 7 7 7"/></svg></button></div>
     <div class="pv-card">
@@ -10962,7 +10972,7 @@ function vEditor() {
       <div class="row" style="flex-wrap:wrap"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">${esc(b.nombre)}${b.variante ? ` <span class="pill blue">${esc(b.variante)}</span>` : ''}</h3>${(() => { const k = d.bloques_sesion.indexOf(b), pr = d.bloques_sesion[k - 1]; return b.tipo === 'fuerza' && pr?.tipo === 'fuerza' ? `<button class="btn sm ghost" data-act="unirBloque" data-id="${b.id}" title="Pasa sus ejercicios al bloque ${esc(pr.letra)}">⤒ Unir con ${esc(pr.letra)}</button>` : ''; })()}<button class="btn sm ghost" data-act="dupBloque" data-id="${b.id}">⧉ Copiar</button><button class="btn sm ghost" data-act="edBloque" data-id="${b.id}">✎ Editar bloque</button></div>
       ${b.agrupacion ? `<div class="small muted">${esc(b.agrupacion)}</div>` : ''}
       ${b.tipo === 'fuerza' ? `${edEjercicios(b, (e, i) => `<div class="ed-ej" data-ejid="${e.id}" data-blq="${b.id}">${(() => { const u = e.imagen_url || (S.c.ejercicios || []).find(x => x.id === e.ejercicio_id)?.imagen_url; return u ? `<img class="ed-mini" src="${esc(u)}" alt="" loading="lazy" data-act="edEj" data-id="${e.id}">` : `<span class="ed-mini ed-sin" data-act="edEj" data-id="${e.id}" title="Sin foto: toca para añadirla">📷</span>`; })()}<div class="grow" data-act="edEj" data-id="${e.id}" style="cursor:pointer;min-width:0"><b class="small">${i + 1}. ${esc(e.nombre || e.ejercicios?.nombre || '')}</b><div class="small muted">${resumen(e)}</div></div>${i > 0 ? `<button class="mini" data-act="separarEj" data-id="${e.id}" aria-label="Separar en un bloque nuevo desde este ejercicio" title="Separar en un bloque nuevo desde aquí">✂</button>` : ''}<button class="mini" data-act="aBloque" data-id="${e.id}" aria-label="Mover a otro bloque u otro día" title="Mover a otro bloque u otro día">⇄</button><button class="mini" data-act="moverEj" data-id="${e.id}" data-dir="-1" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>↑</button><button class="mini" data-act="moverEj" data-id="${e.id}" data-dir="1" aria-label="Bajar" ${i === b.ejercicios_sesion.length - 1 ? 'disabled' : ''}>↓</button></div>`)}
-        <button class="btn sm ghost" data-act="edEj" data-bloque="${b.id}" style="align-self:flex-start">+ Añadir ejercicio</button>` : `<div class="row" style="gap:10px">${(b.imagen_url || (esContrasteFrioCalor(b) && IMG_CONTRASTE) || miniYoutube(b.video_url) || fotosCardio(b)[0]) ? `<img class="ed-mini" src="${esc(b.imagen_url || (esContrasteFrioCalor(b) && IMG_CONTRASTE) || miniYoutube(b.video_url) || fotosCardio(b)[0])}" alt="" loading="lazy" data-act="verImagen" data-src="${esc(b.imagen_url)}" onerror="this.outerHTML='<span class=&quot;ed-mini ed-sin&quot;>⚠</span>'">` : ''}<div class="small muted">${esc(b.tipo === 'cardio' ? [b.duracion, fcTexto(b.fc_objetivo, fcEditor()), b.maquina].filter(Boolean).join(' · ') : 'Movilidad')}</div></div>${b.tipo === 'cardio' && carreraTieneTramos(b.carrera) ? (() => { const F = fcEditor(); return `<div data-act="edBloque" data-id="${b.id}" style="cursor:pointer">${vCarrera(b.carrera, { vam: F.vam ?? null, mx: F.mx ?? null })}</div>`; })() : ''}`}
+        <button class="btn sm ghost" data-act="edEj" data-bloque="${b.id}" style="align-self:flex-start">+ Añadir ejercicio</button>` : `<div class="row" style="gap:10px">${(b.imagen_url || (esContrasteFrioCalor(b) && IMG_CONTRASTE) || miniYoutube(b.video_url) || fotosCardio(b)[0]) ? `<img class="ed-mini" src="${esc(b.imagen_url || (esContrasteFrioCalor(b) && IMG_CONTRASTE) || miniYoutube(b.video_url) || fotosCardio(b)[0])}" alt="" loading="lazy" data-act="verImagen" data-src="${esc(b.imagen_url)}" onerror="this.outerHTML='<span class=&quot;ed-mini ed-sin&quot;>⚠</span>'">` : ''}<div class="small muted">${esc(b.tipo === 'cardio' ? [b.duracion, fcTexto(b.fc_objetivo, fcEditor()), b.maquina].filter(Boolean).join(' · ') : 'Movilidad')}</div></div>${b.tipo === 'cardio' && carreraTieneTramos(b.carrera) ? (() => { const F = fcEditor(); return `<div data-act="edBloque" data-id="${b.id}" style="cursor:pointer">${vCarrera(b.carrera, { vam: F.vam ?? null, mx: F.mx ?? null })}</div>`; })() : `<div data-act="edBloque" data-id="${b.id}" style="cursor:pointer">${vDetalleBloque(b, b.tipo === 'movilidad')}</div>`}`}
     </div>`).join('')}
     <button class="btn sm" data-act="edParte" data-dia="${d.id}" style="align-self:flex-start">＋ Añadir parte</button>
   </div></section>`).join('') : '<div class="section card empty">Crea el programa para empezar a añadir días.</div>'}`;
@@ -12019,7 +12029,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v708';
+const APP_VER = 'v709';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
