@@ -2276,7 +2276,7 @@ function vBloquesDia(d, cont, ro) {
 const testHecho = t => (S.d?.valoraciones || []).some(v => v.fecha === hoyISO() && v.origen === 'alumno' && (v.pruebas || []).some(p => p.tipo === t));
 function pruebaBase(tipoT) {
   const base = (S.d?.valoraciones || []).flatMap(v => (v.pruebas || []).map(x => ({ x, v }))).filter(o => o.x.tipo === tipoT && (o.x.datos || []).some(d => d.nombre)), pr = base.find(o => o.v.origen !== 'alumno') || base[0], T = PLANTILLAS[tipoT];
-  return pr ? pr.x : T ? { id: null, tipo: tipoT, titulo: T.titulo, protocolo: T.protocolo, datos: T.datos.map(n => ({ nombre: n })) } : null;
+  return pr ? pr.x : T ? { id: null, tipo: tipoT, titulo: T.titulo, protocolo: T.protocolo, datos: filasTest(tipoT, !!S.d?.servicio?.modulo_futbol).map(n => ({ nombre: n })) } : null;
 }
 /* Lo que tiene que hacer en el test, a la vista: cada ejercicio con su foto y qué apunta (peso, dcha./izda. o fotos) */
 function listaTest(t) {
@@ -10241,9 +10241,9 @@ const fotoEjDe = (nombre, tipo) => { if (!TIPOS_FOTO_EJ.includes(tipo)) return {
 const miniEj = (x, plano) => { const u = imgEjDato(x); if (u && plano) return `<img src="${esc(u)}" alt="${esc(x.ejercicio || x.nombre)}" loading="lazy" style="width:64px;height:64px;border-radius:10px;object-fit:cover;flex:none;background:#eee">`; return u ? `<button type="button" class="img fmini" data-act="verImagen" data-src="${esc(u)}" aria-label="Ver cómo se hace: ${esc(x.ejercicio || x.nombre)}" style="width:56px;height:56px;flex:none"><img src="${esc(u)}" alt="${esc(x.ejercicio || x.nombre)}" loading="lazy"></button>` : ''; };
 /* Tests y valoraciones (como el apartado CONTROL de las hojas) */
 const PLANTILLAS = {
-  '1rm': { titulo: 'Test 1RM · fuerza máxima', cols: 'valor', datos: ['Cintura escapular', 'Bíceps', 'Jalón vertical', 'Pectoral', 'Tríceps', 'Empuje vertical', 'Adductores', 'Glúteos', 'Abdomen'],
+  '1rm': { titulo: 'Test 1RM · fuerza máxima', cols: 'valor', datos: ['Apertura de pecho', 'Apertura de espalda', 'Jalón al pecho', 'Press militar', 'Bíceps', 'Tríceps', 'Leg press', 'Curl femoral sentado', 'Extensión de rodilla (cuádriceps)', 'Abducción de cadera (glúteo)', 'Adducción de cadera (adductores)'],   /* patrón de Jesús (28 dic) */
     protocolo: 'Para valorar tu fuerza máxima a 1 sola repetición hace falta una buena aproximación en cada máquina.\n\nAproximación:\n1º Unas 8 repeticiones con un peso medio (exigente pero sin fatiga).\n2º Subes a un peso más exigente para hacer 5-6 repeticiones a RIR 2-3.\n3º 2-3 repeticiones con un peso aún mayor; en la última, bajada muy lenta.\n\nEl 1RM:\nDescansas 30 segundos, eliges un peso con el que creas que solo puedes hacer 1 repetición y lo intentas. Vas subiendo el peso, administrando el descanso, hasta que ya no puedas levantarlo. Se anota el último peso que pudiste.' },
-  descompensacion: { titulo: 'Test de descompensaciones (unilateral)', cols: 'di', datos: ['Empuje unilateral (brazo)', 'Tracción unilateral (brazo)', 'Empuje de pierna', 'Isquiotibiales', 'Cuádriceps'],
+  descompensacion: { titulo: 'Test de descompensaciones (unilateral)', cols: 'di', datos: ['Jalón a una mano', 'Press militar a una mano', 'Leg press a una pierna'], extraFutbol: ['Extensión de rodilla a una pierna', 'Curl femoral sentado a una pierna'],
     protocolo: 'Sirve para saber con qué brazo eres más débil en empujes y tracciones, y con qué pierna.\n\nAproximación:\n1º Un peso exigente que no te fatigue: 8-10 repeticiones con ambas extremidades a RIR 2-3.\n2º Subes el peso para hacer 5-6 repeticiones a RIR 2-3.\n\nEl test:\nHaces 1 repetición con una extremidad y acto seguido con la otra (siempre solo 1). Si lo consigues, sigues subiendo el peso hasta que una de las dos no pueda; continúas con la otra hasta que tampoco pueda y anotamos la diferencia. Si no hay descompensación y las dos acaban con el mismo peso, también se anota.' },
   fc: { titulo: 'Zonas de frecuencia cardiaca', cols: 'valor', datos: ['FC máxima', 'Zona 1 · predominio aeróbico (60–70 %)', 'Zona 2 · umbral (70–85 %)', 'Zona 3 · predominio anaeróbico (85–90 %)'],
     protocolo: 'Estimamos tu frecuencia cardiaca máxima con la fórmula de Tanaka: FC máx = 208,75 − (0,7 × edad).\n\nZona 1: base y cimientos de tu capacidad cardiovascular; predominio de las grasas y fatiga muy baja.\nZona 2: empieza a predominar el metabolismo de los hidratos; la fatiga aparece antes.\nZona 3: zona de potencia (VO2max); solo se mantiene segundos o pocos minutos.' },
@@ -10366,9 +10366,9 @@ function vImgPrueba(p) {
 let FTD = null;   /* borrador del gestor: { 'tipo|prueba': { e: 'nombre del ejercicio', t: 'cómo se llama el test' } } */
 const sinFotoBox = '<span style="width:64px;height:64px;border-radius:10px;background:#eee;display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:22px">＋</span>';
 function formFotosTests(reset = true) {
-  if (reset || !FTD) { FTD = {}; TIPOS_FOTO_EJ.forEach(t => PLANTILLAS[t].datos.forEach(n => { const k = t + '|' + n, en = entradaTest(k), e = ejDeTest(n, t); FTD[k] = { e: e?.nombre || '', t: en?.t || '' }; })); }
+  if (reset || !FTD) { FTD = {}; TIPOS_FOTO_EJ.forEach(t => todasFilasTest(t).forEach(n => { const k = t + '|' + n, en = entradaTest(k), e = ejDeTest(n, t); FTD[k] = { e: e?.nombre || '', t: en?.t || '' }; })); }
   abrirSheet(`<form class="stack" id="f-ft"><h2>Fotos y vídeos de los tests</h2><p class="small muted">Para cada prueba, elige el ejercicio de tu biblioteca (se guarda su nombre, foto y vídeo) y, si quieres, cómo se llamará la prueba en el test. Al guardar se cambia en los tests de <b>todos los alumnos</b> y en los nuevos.</p>
-    ${TIPOS_FOTO_EJ.map(t => `<div class="stack" style="gap:10px"><span class="eyebrow">${esc(PLANTILLAS[t].titulo)}</span>${PLANTILLAS[t].datos.map(n => { const k = t + '|' + n, d = FTD[k], e = ejPorNombre(d.e);
+    ${TIPOS_FOTO_EJ.map(t => `<div class="stack" style="gap:10px"><span class="eyebrow">${esc(PLANTILLAS[t].titulo)}</span>${todasFilasTest(t).map(n => { const k = t + '|' + n, d = FTD[k], e = ejPorNombre(d.e);
       return `<div class="row" style="gap:10px;align-items:center"><button type="button" data-act="ftElegir" data-k="${esc(k)}" aria-label="Elegir ejercicio" style="padding:0;border:0;background:none;cursor:pointer;flex:none">${e?.imagen_url ? miniEj({ ejercicio: e.nombre, ej_img: e.imagen_url, nombre: n }, true) : sinFotoBox}</button>
         <div class="stack grow" style="gap:6px;min-width:0"><label class="f" style="margin:0">Nombre en el test<input type="text" data-ft-t="${esc(k)}" value="${esc(d.t)}" placeholder="${esc(n)}"></label>
         <button type="button" class="btn sm ghost" data-act="ftElegir" data-k="${esc(k)}" style="align-self:flex-start;text-align:left;white-space:normal">${e ? '✎ ' + esc(e.nombre) + (e.video_url ? ' · 🎬' : '') : '＋ Elegir ejercicio'}</button></div></div>`; }).join('')}</div>`).join('')}
@@ -10715,7 +10715,10 @@ function formValoracion(id) {
   });
   $('#v-del')?.addEventListener('click', async ev => { const x = ev.currentTarget; if (!x.dataset.ok) { x.dataset.ok = 1; x.textContent = 'Pulsa otra vez para borrar el test y sus pruebas'; return; } const { error } = await sb.from('valoraciones').delete().eq('id', v.id); if (error) return fallo(error); cerrarSheet(); S.valEd = null; toast('Test eliminado'); await cargarValoraciones(); });
 }
-const nuevaPruebaRow = (tipo, valId, orden) => { const t = PLANTILLAS[tipo] || PLANTILLAS.otra; return { valoracion_id: valId, alumno_id: S.ficha.id, orden, tipo, titulo: t.titulo, protocolo: t.protocolo || null, datos: t.cols === 'pisada' ? datosPisada([]) : t.datos.map(n => ({ ...(t.cols === 'di' ? { nombre: n, d: '', i: '' } : { nombre: n, valor: '' }), ...fotoEjDe(n, tipo) })) }; };
+/* Filas por defecto de un test: en asimetrías, los futbolistas llevan además extensión y femoral a una pierna */
+const filasTest = (tipo, futbol) => { const t = PLANTILLAS[tipo] || PLANTILLAS.otra; return [...t.datos, ...(futbol ? t.extraFutbol || [] : [])]; };
+const todasFilasTest = tipo => filasTest(tipo, true);
+const nuevaPruebaRow = (tipo, valId, orden) => { const t = PLANTILLAS[tipo] || PLANTILLAS.otra, fut = !!(S.c.servicios || []).find(x => x.alumno_id === S.ficha.id && x.activo !== false)?.modulo_futbol; return { valoracion_id: valId, alumno_id: S.ficha.id, orden, tipo, titulo: t.titulo, protocolo: t.protocolo || null, datos: t.cols === 'pisada' ? datosPisada([]) : filasTest(tipo, fut).map(n => ({ ...(t.cols === 'di' ? { nombre: n, d: '', i: '' } : { nombre: n, valor: '' }), ...fotoEjDe(n, tipo) })) }; };
 /* Pisada y biomecánica en cinta: caminata 6 km/h y carrera 12 km/h × (frente, lateral, espaldas), con observación y foto derecha/izquierda,
    más una valoración del coach para todo el caminar y otra para todo el correr. Convierte el formato antiguo (dos resultados) sin perder nada */
 const PISADA = [['caminata', 'Caminata · 6 km/h', /camin/i], ['carrera', 'Carrera · 12 km/h', /carrera|corr/i]], VISTAS = [['frente', 'De frente'], ['lateral', 'De lateral'], ['espaldas', 'De espaldas']];
@@ -11943,7 +11946,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v702';
+const APP_VER = 'v703';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
