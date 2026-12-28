@@ -1253,7 +1253,7 @@ function lineasPend(s) {
   const yn = (act, extra) => `<div class="md-yn"><button type="button" data-act="${act}" data-v="1" ${extra}>Hecho</button><button type="button" data-act="${act}" data-v="0" ${extra}>No</button></div>`;
   if (s.modulo_futbol) pendientesFutbol().forEach(x => lineas.push([x.atr ? '⚠️' : '⚽', esc(x.txt), x.atr ? 'Con estos datos Jesús ajusta tu carga. Rellénalo cuanto antes.' : esc(x.sub || 'Te toca hoy'), `data-act="wellness" data-t="${x.t}" data-f="${x.f}"`, 'Rellenar ›', !!x.atr]));
   else if (activo) {
-    const r = (S.d.diario || []).find(x => x.fecha === hoy) || {}, fo = s.foco;
+    const r = (S.d.diario || []).find(x => x.fecha === hoy) || {}, fo = focoVigente(s, hoy) ? s.foco : null;
     if (fo?.tipo === 'registro' && r.foco_ok == null && !FocoReg.deDia(hoy).length) lineas.push(Object.assign(['🎯', esc(fo.texto || 'Tu registro'), 'Apunta cada momento, o marca que hoy no has tenido ninguno', 'data-act="focoRegNuevo"', 'Apuntar ›', false], { _p: 2 }));
     else if (fo?.tipo && !['pasos', 'entrenos', 'sueno', 'registro'].includes(fo.tipo) && (fo.tipo === 'alimentacion' ? r.ingestas == null : r.foco_ok == null))
       lineas.push(Object.assign(['🎯', 'Marca tu foco de hoy', esc(fo.tipo === 'libre' ? (fo.texto || 'Tu foco') : (fo.texto || Foco.titulo(fo))), '', '', false, fo.tipo === 'alimentacion' ? yn('cumplePlan', '') : yn('mdFoco', `data-f="${hoy}"`)], { _p: 2 }));
@@ -3068,7 +3068,7 @@ function vRevisionProgreso() {
 function focoSemana(fo, lunes) {
   if (!fo?.tipo) return null; let e = null; try { e = focoEstado(fo, S.d, S.d.uid, sumaDias(lunes, 6)); } catch (er) { }
   if (!e) return { mide: false };
-  const dias = e.ult7.filter(x => x.ok !== undefined), hechos = dias.filter(x => x.ok).length, total = fo.tipo === 'entrenos' ? Math.max(1, Math.round(+fo.meta || 1)) : dias.length;
+  const dias = e.ult7.filter(x => fo.tipo === 'entrenos' ? x.ok !== undefined : x.ok != null), hechos = dias.filter(x => x.ok).length, total = fo.tipo === 'entrenos' ? Math.max(1, Math.round(+fo.meta || 1)) : dias.length;
   return total ? { mide: true, hechos, total, pct: Math.min(100, Math.round(hechos / total * 100)) } : { mide: false };
 }
 function preguntaFoco(F) {
@@ -3862,6 +3862,16 @@ const TIPOS_FOCO = [['pasos', 'Pasos diarios (media)', 'pasos al día'], ['sueno
 /* Meta que pide cada tipo de foco (el «número»): etiqueta y ejemplo; los que no la necesitan no la muestran */
 const META_FOCO = { pasos: ['Pasos al día', '10000'], sueno: ['Horas por noche', '7'], entrenos: ['Entrenos por semana', '3'], alimentacion: ['% de ingestas cumplidas', '80'] };
 /* Estado del foco: días cumplidos en su periodo (o en los últimos 7 días si no tiene duración). src = datos (S.c del coach o S.d del alumno) */
+const CADUCA_FOCO = 28;
+/* ¿Se le pide hoy el foco al alumno? No si ha vencido, si su proceso ya terminó o si está en pausa */
+function focoVigente(s, hoy = hoyISO()) {
+  const f = s?.foco; if (!f?.tipo) return false;
+  try { if (Acomp.estado(s).k === 'pausado') return false; const ft = finTotal(s); if (ft && ft < hoy) return false; } catch (e) { }
+  const N = +f.dias || 0; if (N) return hoy <= sumaDias(f.desde || hoy, N - 1);
+  return Math.round((fecha(hoy) - fecha(f.desde || hoy)) / 864e5) < CADUCA_FOCO;
+}
+/* Un foco de texto libre tiene que decir qué hacer: «Cenas» no basta */
+const focoVago = f => (f?.tipo === 'libre' || (f?.tipo === 'foto_comida' && f.texto)) && String(f.texto || '').trim().split(/\s+/).filter(Boolean).length < 3;
 function focoEstado(f, src, aid, hoyRef) {
   if (!f?.tipo) return null;
   const hoy = hoyRef || hoyISO(), meta = Number(f.meta) || 0, N = +f.dias || 0, ini = N ? (f.desde || hoy) : sumaDias(hoy, -6), fin = N ? sumaDias(ini, N - 1) : hoy, total = N || 7;
@@ -3875,9 +3885,14 @@ function focoEstado(f, src, aid, hoyRef) {
     if (f.tipo === 'sueno') { const w = (src?.wellness || []).find(x => (!x.alumno_id || x.alumno_id === aid) && x.tipo === 'diario' && x.fecha === d && x.datos?.dormir && x.datos?.levantar), h = w ? horasSueno(w.datos.dormir, w.datos.levantar) : null; return h == null ? null : h >= meta * .95; }
     return null; };
   const hasta = fin < hoy ? fin : hoy, dias = []; for (let d = ini; d <= hasta; d = sumaDias(d, 1)) dias.push({ f: d, ok: diaOk(d) });
+  /* Fase 1 nutrición (28 dic): un día sin respuesta es información que falta, no un fallo. Solo se califica con datos suficientes.
+     Un foco «sin fin» caduca a los CADUCA_FOCO días: deja de pedirse al alumno y el coach lo ve como «vencido, revísalo» */
+  const conDato = f.tipo === 'entrenos' ? dias.length : dias.filter(x => x.ok != null).length, suf = f.tipo === 'entrenos' || conDato >= Math.min(3, dias.length);
+  const edad = Math.round((fecha(hoy) - fecha(f.desde || hoy)) / 864e5), caduco = !N && edad >= CADUCA_FOCO, cob = { conDato, suf, caduco, edad, vencido: (N && hoy > fin) || caduco };
   const hechos = dias.filter(x => x.ok).length, ult7 = [6, 5, 4, 3, 2, 1, 0].map(k => { const d = sumaDias(hoy, -k); return { f: d, ok: d < ini || d > fin ? undefined : diaOk(d) }; });
-  if (f.tipo === 'entrenos') { const obj = Math.max(1, Math.round((meta || 1) * total / 7)); return { pct: Math.min(1, hechos / obj), ritmo: Math.min(1, hechos / Math.max(1, Math.round((meta || 1) * Math.max(1, dias.length) / 7))), hechos, total: obj, ult7, fin, N, acabado: N && hoy > fin, txt: `${hechos} de ${obj} entrenos`, hoyOk: diaOk(hoy) }; }
-  return { pct: Math.min(1, hechos / total), ritmo: hechos / Math.max(1, dias.length), hechos, total, ult7, fin, N, acabado: N && hoy > fin, txt: `${hechos} de ${total} días`, hoyOk: diaOk(hoy) };
+  if (f.tipo === 'entrenos') { const obj = Math.max(1, Math.round((meta || 1) * total / 7)); return { pct: Math.min(1, hechos / obj), ritmo: Math.min(1, hechos / Math.max(1, Math.round((meta || 1) * Math.max(1, dias.length) / 7))), hechos, total: obj, ult7, fin, N, acabado: N && hoy > fin, txt: `${hechos} de ${obj} entrenos`, hoyOk: diaOk(hoy), ...cob }; }
+  const txt = suf ? `${hechos} de ${conDato} días con respuesta` : conDato ? `pocos datos: ${conDato} ${conDato === 1 ? 'día' : 'días'} con respuesta` : 'sin información todavía';
+  return { pct: suf ? Math.min(1, hechos / Math.max(1, conDato)) : 0, ritmo: suf ? hechos / Math.max(1, conDato) : null, hechos, total, ult7, fin, N, acabado: N && hoy > fin, txt, hoyOk: diaOk(hoy), ...cob };
 }
 /* Poner o cambiar el foco sin hacer revisión (desde Check-ins de su ficha) */
 function formFoco(aid) {
@@ -3896,6 +3911,7 @@ function formFoco(aid) {
   pinta(); $('#fo-t').addEventListener('change', pinta);
   $('#f-foco').addEventListener('submit', async e => { e.preventDefault(); const t = $('#fo-t').value, conMeta = !!META_FOCO[t], mv = numero($('#fo-m').value), tx = $('#fo-x').value.trim();
     if (conMeta && !(mv > 0)) return $('#fo-err').textContent = `Pon la meta: ${META_FOCO[t][0].toLowerCase()} (por ejemplo ${META_FOCO[t][1]}).`;
+    if (t === 'libre' && tx && focoVago({ tipo: t, texto: tx })) return $('#fo-err').textContent = `«${tx}» no dice qué hacer. Escríbelo como una acción concreta (ej. «Cena: verdura + proteína, sin pan»).`;
     if ((t === 'libre' || t === 'registro') && !tx) return $('#fo-err').textContent = t === 'registro' ? 'Pon el nombre del registro en «Lo que verá el alumno» (ej. Momento de gula).' : 'Escribe el foco en «Lo que verá el alumno».';
     const nuevo = t ? { tipo: t, meta: conMeta ? mv : null, texto: tx, dias: +$('#fo-d').value || null, desde: $('#fo-i').value || hoyISO(), ...(t === 'registro' ? FocoReg.leer('fo') : {}) } : null;
     try { await Foco.guardar(aid, nuevo); } catch (er) { return fallo(er, 'No se ha podido guardar el foco.'); }
@@ -3912,16 +3928,19 @@ async function marcarFoco(ok, fechaF) {
 /* Tarjeta del foco, lo primero en Hoy del alumno */
 /* co = { f, src, aid }: la misma tarjeta en la ficha del coach (Check-ins), sin botones */
 function vFocoHoy(s, co) {
-  const f = co ? co.f : s?.foco; if (!f?.tipo) return co ? `<section class="section"><button type="button" class="card row" data-act="focoForm" data-id="${co.aid}" style="width:100%;text-align:left;gap:10px;align-items:center;border:1.5px dashed #C9A227"><span style="font-size:22px">🎯</span><span class="grow"><b>Sin foco</b><span class="small muted" style="display:block">Ponle un foco para que lo vea arriba en su Hoy</span></span><span class="btn sm gold">＋ Poner foco</span></button></section>` : ''; const e = focoEstado(f, co ? co.src : S.d, co ? co.aid : S.d.uid); if (!e || (e.acabado && hoyISO() > sumaDias(e.fin, 3))) return '';
+  const f = co ? co.f : s?.foco; if (!f?.tipo) return co ? `<section class="section"><button type="button" class="card row" data-act="focoForm" data-id="${co.aid}" style="width:100%;text-align:left;gap:10px;align-items:center;border:1.5px dashed #C9A227"><span style="font-size:22px">🎯</span><span class="grow"><b>Sin foco</b><span class="small muted" style="display:block">Ponle un foco para que lo vea arriba en su Hoy</span></span><span class="btn sm gold">＋ Poner foco</span></button></section>` : ''; const e = focoEstado(f, co ? co.src : S.d, co ? co.aid : S.d.uid); if (!e) return '';
+  if (!co && (!focoVigente(s) && !e.acabado || (e.acabado && hoyISO() > sumaDias(e.fin, 3)))) return '';   /* vencido o proceso terminado: no es tarea de hoy */
+  const avisoCo = !co ? '' : [e.caduco ? `⏰ Foco vencido: lleva ${e.edad} días sin fecha de fin. El alumno ya no lo ve como tarea; renuévalo o cámbialo.` : e.acabado ? `⏰ Terminó el ${fCorta(e.fin)}. Decide el siguiente foco.` : '',
+    focoVago(f) ? `✎ «${f.texto || 'Foco'}» no dice qué hacer. Descríbelo: qué, cuándo y cómo sabe que lo ha cumplido.` : ''].filter(Boolean).map(t => `<div class="small" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(227,196,106,.16);color:#F3E3B0">${esc(t)}</div>`).join('');
   const p = Math.round(e.pct * 100), r = 38, c = 2 * Math.PI * r, tit = f.tipo === 'libre' || f.tipo === 'registro' ? (f.texto || 'Tu foco') : Foco.titulo(f);
-  const tira = e.ult7.map(x => `<span title="${esc(fCorta(x.f))}" style="width:14px;height:14px;border-radius:4px;background:${x.ok === undefined ? 'transparent' : x.ok ? '#E3C46A' : 'rgba(255,255,255,.18)'};border:${x.ok === undefined ? '1px dashed rgba(255,255,255,.2)' : '0'}"></span>`).join('');
+  const tira = e.ult7.map(x => `<span title="${esc(fCorta(x.f))}" style="width:14px;height:14px;border-radius:4px;background:${x.ok == null ? 'transparent' : x.ok ? '#E3C46A' : 'rgba(255,255,255,.18)'};border:${x.ok === undefined ? '1px dashed rgba(255,255,255,.12)' : x.ok === null ? '1px dashed rgba(255,255,255,.35)' : '0'}"></span>`).join('');
   const quedan = e.N ? Math.max(0, Math.round((fecha(e.fin) - fecha(hoyISO())) / 864e5)) : null;
-  const sub = e.acabado ? `Foco terminado: ${e.txt} 👏` : `Llevas ${e.txt}${quedan != null ? ` · ${quedan === 0 ? 'último día' : `quedan ${quedan} día${quedan === 1 ? '' : 's'}`}` : ' · últimos 7 días'}`;
+  const sub = !e.suf && !e.acabado ? `${e.conDato ? e.txt[0].toUpperCase() + e.txt.slice(1) : 'Sin información esta semana'}${e.N ? ` · hasta el ${fCorta(e.fin)}` : ''}` : e.acabado ? `Foco terminado: ${e.txt} 👏` : `Llevas ${e.txt}${quedan != null ? ` · ${quedan === 0 ? 'último día' : `quedan ${quedan} día${quedan === 1 ? '' : 's'}`}` : ' · últimos 7 días'}`;
   const btn = e.acabado || co ? '' : f.tipo === 'registro' ? FocoReg.vAlumno(f, e) : f.tipo === 'libre' ? `<button class="btn full foco-btn" data-act="focoHecho" data-v="${e.hoyOk ? 0 : 1}">${e.hoyOk ? 'Hecho hoy ✓' : 'Hecho hoy'}</button>`
     : f.tipo === 'foto_comida' ? (e.hoyOk ? `<div class="small" style="color:#E3C46A;text-align:center">Comida de hoy apuntada ✓</div>` : `<button class="btn full foco-btn" data-act="nuFoto7">📸 Apuntar mi comida de hoy (foto o texto)</button>`) : `<div class="small" style="color:#C9D2E6;text-align:center">Se mide solo con lo que registras</div>`;
   return `<section class="section"><div class="foco-hero"><div class="row" style="align-items:center"><span class="foco-ey grow">🎯 ${co ? 'Su foco · así lo ve' : 'Tu foco'}</span>${co ? `<button type="button" class="btn sm foco-btn" data-act="focoForm" data-id="${co.aid}">✎ Cambiar</button>` : ''}</div><div class="row" style="gap:14px;align-items:center;margin-top:6px">
-    <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="${r}" fill="none" stroke="#E3C46A" stroke-opacity=".2" stroke-width="11"/><circle cx="48" cy="48" r="${r}" fill="none" stroke="#E3C46A" stroke-width="11" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - e.pct)).toFixed(1)}" transform="rotate(-90 48 48)"/><text x="48" y="54" text-anchor="middle" fill="#fff" font-size="19" font-weight="700">${p}%</text></svg>
-    <div class="grow stack" style="gap:4px;min-width:0"><b style="font-size:17px;line-height:1.25">${esc(tit)}</b><span class="small" style="color:#C9D2E6">${esc(sub)}</span><div class="row" style="gap:4px;margin-top:4px">${tira}</div></div></div>${btn}</div></section>${co && f.tipo === 'registro' ? FocoReg.vCoach(co.aid, f) : ''}`;
+    <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="${r}" fill="none" stroke="#E3C46A" stroke-opacity=".2" stroke-width="11"/><circle cx="48" cy="48" r="${r}" fill="none" stroke="#E3C46A" stroke-width="11" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - (e.suf ? e.pct : 0))).toFixed(1)}" transform="rotate(-90 48 48)"/><text x="48" y="54" text-anchor="middle" fill="#fff" font-size="19" font-weight="700">${e.suf ? p + '%' : '—'}</text></svg>
+    <div class="grow stack" style="gap:4px;min-width:0"><b style="font-size:17px;line-height:1.25">${esc(tit)}</b><span class="small" style="color:#C9D2E6">${esc(sub)}</span><div class="row" style="gap:4px;margin-top:4px">${tira}</div></div></div>${btn}${avisoCo}</div></section>${co && f.tipo === 'registro' ? FocoReg.vCoach(co.aid, f) : ''}`;
 }
 const Foco = {
   de(aid) { const sv = (S.c?.servicios || []).find(x => x.alumno_id === aid); if (sv && sv.foco !== undefined && sv.foco !== null) return sv.foco?.tipo ? sv.foco : null; try { const v = S.c?.fiscal?.['foco_' + aid]; return v ? JSON.parse(v) : null; } catch (e) { return null; } },
@@ -3933,7 +3952,7 @@ const Foco = {
   /* Cómo va en los últimos 7 días: { pct, txt } (pct = % de la meta) o null si no se puede medir todavía */
   medir(aid, f) {
     const hoy = hoyISO(), d7 = sumaDias(hoy, -6), meta = Number(f.meta);
-    if (f.tipo === 'libre' || f.tipo === 'foto_comida' || f.tipo === 'registro' || +f.dias) { const e = focoEstado(f, S.c, aid); return e ? { pct: e.ritmo, txt: `${e.txt}${e.N ? ' de su foco' : ' en los últimos 7 días'}` } : null; }
+    if (f.tipo === 'libre' || f.tipo === 'foto_comida' || f.tipo === 'registro' || +f.dias) { const e = focoEstado(f, S.c, aid); return e ? { pct: e.ritmo, txt: `${e.txt}${e.caduco ? ' · foco vencido' : e.N ? ' de su foco' : ' en los últimos 7 días'}` } : null; }
     if (!(meta > 0)) return null;
     if (f.tipo === 'pasos') { const v = (S.c.diario || []).filter(r => r.alumno_id === aid && r.fecha >= d7 && r.pasos != null).map(r => r.pasos); return v.length ? { pct: v.reduce((a, b) => a + b, 0) / v.length / meta, txt: `lleva ${fmtNum(Math.round(v.reduce((a, b) => a + b, 0) / v.length), 0)} de media los últimos 7 días` } : { pct: 0, txt: 'sin registrar pasos en 7 días' }; }
     if (f.tipo === 'sueno') { const v = (S.c.wellness || []).filter(x => x.alumno_id === aid && x.tipo === 'diario' && x.fecha >= d7 && x.datos?.dormir && x.datos?.levantar).map(x => horasSueno(x.datos.dormir, x.datos.levantar)).filter(h => h != null); return v.length ? { pct: v.reduce((a, b) => a + b, 0) / v.length / meta, txt: `duerme ${fmtNum(v.reduce((a, b) => a + b, 0) / v.length)} h de media (${v.length} noches registradas)` } : { pct: 0, txt: 'sin registrar sueño en 7 días' }; }
@@ -7312,7 +7331,8 @@ function vFichaBase() {
         conPasos(srv) && kpi('Pasos · 7 días', pasos7 != null ? fmtNum(pasos7, 0) : '—', `Objetivo ${fmtNum(obj, 0)}`, pasos7 != null ? pasos7 / obj * 100 : null, 'habitos'),
         kpi('Peso', m1?.peso != null ? `${fmtNum(m1.peso)}<small> kg</small>` : '—', m1 ? `${dl('peso', ' kg') ? dl('peso', ' kg') + ' desde el inicio' : 'Medido el ' + esc(fCorta(m1.fecha))}` : 'Sin mediciones', null, 'progreso')].filter(Boolean).join('');
       const k0 = chks[0], dev = (f.devoluciones || []).find(x => x.prioridad || x.ajuste || x.avance || x.dificultad);
-      const cCumpl = `<div class="card fx-c fx-cumpl"><div class="fx-ct">Cómo va <span class="muted">· ${esc(per || 'sin semanas completas')}</span></div><div class="fx-cumpl-in"><div class="fx-partes" style="width:100%">${partes.map(([l, v, sub]) => `<div class="fx-parte fx-tap" data-act="fIr" data-d="${{ 'Entrenamiento': 'sub|entreno', 'Alimentación declarada': 'sub|alimentacion', 'Pasos': 'sub|habitos' }[l] || 'tab|checkins|ac-chk'}" role="button" tabindex="0"><div class="row"><span class="grow">${l}</span><b>${v} %</b></div><span class="fx-bar"><i style="width:${v}%;background:${v >= 85 ? 'var(--ok)' : v >= 60 ? 'var(--gold)' : 'var(--line-strong,#9aa3b2)'}"></i></span><small>${esc(sub)}</small></div>`).join('') || `<p class="small muted">${nS ? 'Sin datos suficientes en este periodo.' : 'Aún no hay semanas completas (las semanas antes del alta o en pausa no cuentan).'}</p>`}</div></div>${partes.length ? `<details class="small"><summary>Qué significa cada dato</summary>${partes.map(x => `<p style="margin:6px 0 0"><b>${esc(x[0])}:</b> ${esc(x[3])}</p>`).join('')}<p style="margin:6px 0 0" class="muted">Cada dimensión se mira por separado: no hay nota global del proceso.</p></details>` : ''}</div>`;
+      partes.forEach(x => { if (x[0] === 'Alimentación declarada') { const m = /(\d+) de (\d+) semanas/.exec(x[2]); x[4] = m && +m[1] * 2 < +m[2]; } });
+      const cCumpl = `<div class="card fx-c fx-cumpl"><div class="fx-ct">Cómo va <span class="muted">· ${esc(per || 'sin semanas completas')}</span></div><div class="fx-cumpl-in"><div class="fx-partes" style="width:100%">${partes.map(([l, v, sub, , poco]) => `<div class="fx-parte fx-tap" data-act="fIr" data-d="${{ 'Entrenamiento': 'sub|entreno', 'Alimentación declarada': 'sub|alimentacion', 'Pasos': 'sub|habitos' }[l] || 'tab|checkins|ac-chk'}" role="button" tabindex="0"><div class="row"><span class="grow">${l}${poco ? ' <span class="pill warn">pocos datos</span>' : ''}</span><b${poco ? ' class="muted"' : ''}>${v} %</b></div><span class="fx-bar"><i style="width:${v}%;background:${poco ? 'var(--line-strong,#9aa3b2)' : v >= 85 ? 'var(--ok)' : v >= 60 ? 'var(--gold)' : 'var(--line-strong,#9aa3b2)'}"></i></span><small>${esc(sub)}</small></div>`).join('') || `<p class="small muted">${nS ? 'Sin datos suficientes en este periodo.' : 'Aún no hay semanas completas (las semanas antes del alta o en pausa no cuentan).'}</p>`}</div></div>${partes.length ? `<details class="small"><summary>Qué significa cada dato</summary>${partes.map(x => `<p style="margin:6px 0 0"><b>${esc(x[0])}:</b> ${esc(x[3])}</p>`).join('')}<p style="margin:6px 0 0" class="muted">Cada dimensión se mira por separado: no hay nota global del proceso.</p></details>` : ''}</div>`;
       const cmA = Compromisos.deAlumno(a.id), cmN = cmA.filter(x => !(x.futuro && x.estado === 'pendiente')).length, avP = pend.filter(x => !x.comp);
       const cPend = `<div class="card fx-c"><div class="fx-ct">Pendiente de ti ${cmN ? `<span class="fx-num">${cmN}</span>` : ''}</div>${Compromisos.vFicha(a.id, true)}
         <div class="row small" style="gap:10px;margin-top:8px;flex-wrap:wrap">${avP.length ? `<button class="linkbtn small" data-act="fTab" data-t="resumen">🔔 ${avP.length} aviso${avP.length === 1 ? '' : 's'} ›</button>` : `<span class="muted">${Alertas.silenciado(a.id) ? '🔕 Avisos silenciados' : 'Sin avisos'}</span>`}<button class="linkbtn small" data-act="alConfig" data-id="${a.id}">Ajustes de avisos</button></div></div>`;
@@ -8968,9 +8988,9 @@ function vAnillos(a, R, d, detalle, yo) {
   { const fo = a._sinFoco ? null : yo ? S.d.servicio?.foco : Foco.de(a.id), hoyIn = dias.includes(hoyF), src = yo ? S.d : (R.src || S.c);
     if (fo?.tipo === 'pasos' || fo?.tipo === 'entrenos') FUS = { k: fo.tipo, meta: +fo.meta || 0, txt: fo.texto || Foco.titulo(fo) };
     else if (fo?.tipo) { let e = null; try { e = focoEstado(fo, src, a.id, hoyIn ? undefined : dias[6]); } catch (er) { }
-      if (e) { const okD = f => e.ult7.find(z => z.f === f)?.ok, hechos = dias.filter(f => f <= hoyF && okD(f)).length, enRango = dias.filter(f => f <= hoyF && okD(f) !== undefined).length;
+      if (e) { const okD = f => e.ult7.find(z => z.f === f)?.ok, hechos = dias.filter(f => f <= hoyF && okD(f)).length, enRango = dias.filter(f => f <= hoyF && okD(f) != null).length;
         const tot = fo.tipo === 'entrenos' ? Math.max(1, Math.round(+fo.meta || 1)) : enRango, pct = tot ? Math.min(100, Math.round(hechos / tot * 100)) : 0;
-        L.push({ tit: 'Foco', pct, col: RG_COL.foc });
+        if (tot) L.push({ tit: 'Foco', pct, col: RG_COL.foc });
         filas.push(fila('foc', '🎯 Foco', pct + ' %', `${esc(fo.tipo === 'libre' ? (fo.texto || 'Foco') : (fo.texto || Foco.titulo(fo)))} · ${hechos} de ${tot} días`,
           montanitas(dias.map(f => { if (f > hoyF) return FUT; const x = okD(f); return x === undefined ? { v: null, t: 'Fuera del foco' } : x == null ? { v: null, t: 'Sin marcar' } : { v: x ? 100 : 0, t: x ? 'Cumplido' : 'Sin cumplir' }; }), RG_COL.foc), '')); } }
     /* Segundo foco: el hábito que está instalando */
@@ -9047,8 +9067,8 @@ function vSemanaAnillos(s) {
 function vFocoBarra(a) {
   const fo = Foco.de(a.id); if (!fo?.tipo) return `<div class="aprox small stack" style="gap:3px"><span>🎯 <b>Foco de esta persona</b></span>${Foco.linea(a.id)}</div>`;
   let e = null; try { e = focoEstado(fo, S.c, a.id); } catch (er) { }
-  const m = Foco.medir(a.id, fo), pct = Math.round(Math.min(1, (m?.pct ?? e?.pct ?? 0)) * 100), txt = m?.txt || e?.txt || 'sin datos todavía';
-  return `<div class="foco-barra"><div class="row" style="gap:8px;align-items:baseline"><span class="grow">🎯 <b>${esc(Foco.titulo(fo))}</b></span><b class="num" style="color:#8A6B00;font-size:18px">${pct} %</b></div>
+  const m = Foco.medir(a.id, fo), sinD = m ? m.pct == null : !e?.suf, pct = sinD ? 0 : Math.round(Math.min(1, (m?.pct ?? e?.pct ?? 0)) * 100), txt = m?.txt || e?.txt || 'sin datos todavía';
+  return `<div class="foco-barra"><div class="row" style="gap:8px;align-items:baseline"><span class="grow">🎯 <b>${esc(Foco.titulo(fo))}</b></span><b class="num" style="color:#8A6B00;font-size:18px">${sinD ? '—' : pct + ' %'}</b></div>
     <div class="track gordo"><i style="width:${pct}%;background:#C9A227"></i></div><span class="small muted">${esc(txt)}${e?.N ? ` · hasta el ${esc(fCorta(e.fin))}` : ''}</span></div>`;
 }
 /* Bajo los anillos: los días de la semana con 💬 donde dejó nota (tócala) y «Lo que destaca» */
@@ -9062,7 +9082,7 @@ function vDestacaSemana(a, R, d) {
     const falt = pl.filter(k => dias[k] < hoy && !w.ses.some(z => z.fecha === dias[k])); if (falt.length) dest.push(['bad', `Faltó el entreno del ${falt.map(k => DL[k]).join(' y del ')}`]); }
   const fo = Foco.de(a.id);
   if (fo?.tipo) { let e = null; try { e = focoEstado(fo, R.src || S.c, a.id, dias.includes(hoy) ? undefined : dias[6]); } catch (er) { }
-    if (e) { const ok = x => e.ult7.find(z => z.f === x)?.ok, n = dias.filter(x => x <= hoy && ok(x)).length, t = fo.tipo === 'entrenos' ? Math.max(1, Math.round(+fo.meta || 1)) : dias.filter(x => x <= hoy && ok(x) !== undefined).length;
+    if (e) { const ok = x => e.ult7.find(z => z.f === x)?.ok, n = dias.filter(x => x <= hoy && ok(x)).length, t = fo.tipo === 'entrenos' ? Math.max(1, Math.round(+fo.meta || 1)) : dias.filter(x => x <= hoy && ok(x) != null).length;
       if (t >= 3) dest.push(n / t >= .8 ? ['ok', `Foco: ${n} de ${t} días, va bien`] : n / t < .5 ? ['warn', `Foco: solo ${n} de ${t} días`] : ['warn', `Foco: ${n} de ${t} días, a medio camino`]); } }
   if (conPasos(srv) && w.pasosMedia != null && d.obj) dest.push(w.pasosMedia >= d.obj ? ['ok', `Pasos: media ${fmtNum(w.pasosMedia, 0)}, por encima del objetivo`] : w.pasosMedia < d.obj * .8 ? ['warn', `Pasos: media ${fmtNum(w.pasosMedia, 0)}, por debajo del objetivo`] : null);
   const notas = dias.some(x => reg(x)?.observacion);
@@ -11946,7 +11966,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v703';
+const APP_VER = 'v704';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
