@@ -1549,6 +1549,46 @@ body.panel .timer{bottom:calc(8px + env(safe-area-inset-bottom,0px))}
 .mz-txt{display:flex;flex-direction:column;justify-content:center;padding:18px 5px 4px;background:#FFF8E1;font-size:10.5px;line-height:1.25;text-align:left;color:#3a4352;cursor:default}.mz-txt span:last-child{overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 .mz-e{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:1;border:1.5px dashed #CBD2DD;border-radius:10px;background:#fff;color:#9aa3b2;font-size:18px;font-weight:700;cursor:pointer;padding:0}.mz-e.off{cursor:default;background:transparent}
 .mz-cc{display:flex;flex-direction:column;gap:3px;font-size:11.5px}.mz-cc.con{background:rgba(201,162,39,.1);border-radius:10px;padding:3px}.mz-tx{color:var(--muted);font-size:11px;line-height:1.3}
+/* «Hoy» del alumno (v710): espacios de 8 en 8, tamaños 40·20·16·14·12, títulos sin caja, foto del entreno y vidrio solo encima de ella */
+.v-hoy{font-size:16px}
+body:not(.modo-coach) main.v-hoy .section{margin-top:24px;gap:8px}
+body:not(.modo-coach) main.v-hoy .section>h2,body:not(.modo-coach) main.v-hoy .section-head{background:none;border:0;border-radius:0;padding:0 4px;margin:0;color:var(--fg)}
+body:not(.modo-coach) main.v-hoy .section>h2,body:not(.modo-coach) main.v-hoy .section-head>h2,.v-hoy .md-t,.v-hoy .pend-cab h2{font-family:var(--body);font-size:20px;line-height:24px;font-weight:700;letter-spacing:0;text-transform:none;color:inherit}
+body:not(.modo-coach) main.v-hoy .section>h2::before,body:not(.modo-coach) main.v-hoy .section-head>h2::before{display:none}
+body:not(.modo-coach) main.v-hoy .section-head>:not(h2){color:var(--muted)!important}
+.v-hoy .card{border-radius:24px}.v-hoy .small,.v-hoy .md-it b,.v-hoy .md-fo b,.v-hoy .md-yn button,.v-hoy .md-sel,.v-hoy .btn.sm{font-size:14px}.v-hoy .md-it small{font-size:14px}
+.v-hoy .eyebrow,.v-hoy .md-ey,.v-hoy .foco-ey,.v-hoy .hh-mini-e{font-size:12px;letter-spacing:0;text-transform:none}
+.v-hoy .eyebrow::first-letter,.v-hoy .md-ey::first-letter{text-transform:uppercase}
+.v-hoy .btn{min-height:40px;border-radius:12px}.v-hoy .btn.full{min-height:48px;border-radius:16px;font-size:16px}
+.v-hoy .hero{padding:24px}.v-hoy .hero .frase-hoy{font-size:16px}.v-hoy .hero h1{font-size:40px;line-height:40px}
+.v-hoy .hero{background:radial-gradient(90% 120% at 100% 0%,rgba(0,102,255,.55) 0%,rgba(0,102,255,0) 100%),radial-gradient(80% 100% at 0% 100%,rgba(212,175,55,.3) 0%,rgba(212,175,55,0) 100%),#0A1222}
+.v-hoy .hy-ok{background:rgba(255,255,255,.14);border-radius:16px;padding:12px 16px;font-weight:700}
+.v-hoy .card h2{font-family:var(--body);font-size:20px;line-height:24px;font-weight:700;letter-spacing:0;text-transform:none}.v-hoy .card h3{font-family:var(--body);font-size:16px;line-height:24px;font-weight:700;letter-spacing:0;text-transform:none}
+.v-hoy>.section+.hero{margin-top:24px}
+/* Pendientes sin urgencia: lista tranquila; el rojo queda solo para lo que va tarde de verdad */
+.v-hoy .card.pend-suave{background:var(--surface);border:1px solid var(--line);padding:16px;gap:8px}.v-hoy .pend-suave .pend-cab{background:none;color:var(--fg);padding:0}.v-hoy .pend-suave .pend-cab h2{color:var(--fg)}.v-hoy .pend-suave .pend-ic,.v-hoy .pend-suave .pend-sub{display:none}
+.v-hoy .pend-suave .pend-linea{margin:0;border:0;border-top:1px solid var(--line);border-radius:0;padding:16px 0 8px;background:none;gap:12px}
+/* Foco en claro */
+.v-hoy .foco-hero{--fo-si:#C9A227;--fo-no:#AEB7C6;--fo-l1:#D5DBE6;--fo-l2:#8E98AA;--fo-oro:#7A5C08;--fo-mut:var(--muted);--fo-t:20px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:24px;box-shadow:0 1px 2px rgba(12,20,40,.04)}
+.v-hoy .foco-ey{color:#7A5C08}.v-hoy .foco-btn{background:var(--ink)!important;color:#fff!important}
+.v-hoy .foco-hero .fr-it{background:var(--surface-2);color:var(--fg)}.v-hoy .foco-hero .fr-it small{color:var(--muted)!important}.v-hoy .foco-hero .fr-nada{color:var(--fg);border-color:var(--line);min-height:48px}
+/* Entreno a toda foto */
+.hy-hero{position:relative;isolation:isolate;overflow:hidden;box-sizing:border-box;min-height:480px;padding:24px 16px 16px;border-radius:24px;color:#fff;display:flex;flex-direction:column;gap:16px;background:radial-gradient(90% 70% at 100% 0%,rgba(0,102,255,.75) 0%,rgba(0,102,255,0) 100%),radial-gradient(90% 60% at 0% 100%,rgba(212,175,55,.4) 0%,rgba(212,175,55,0) 100%),#0A1222}
+.hy-hero[style]::before{content:"";position:absolute;inset:0;z-index:-2;background:#0A1222 var(--hy-img) center 25%/cover no-repeat}
+.hy-hero[style]::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(8,14,28,.72) 0%,rgba(8,14,28,.3) 26%,rgba(8,14,28,.12) 40%,rgba(8,14,28,.72) 62%,rgba(8,14,28,.9) 80%,#0A1222 100%)}
+.hy-hero:not([style*="--hy-img"])::before,.hy-hero:not([style*="--hy-img"])::after{display:none}
+.hy-hola{display:flex;flex-direction:column;gap:4px;padding:0 8px}.hy-hola b{font-size:20px;line-height:24px}.hy-hola span{font-size:14px;line-height:20px;color:#E3E9F5}
+.hy-tit{margin-top:auto;display:flex;flex-direction:column;gap:4px;padding:0 8px}.hy-ey{font-size:12px;line-height:16px;font-weight:700;color:#FFDD8A}.hy-ey::first-letter{text-transform:uppercase}.hy-hero h1{font-size:40px;line-height:40px;overflow-wrap:anywhere}.hy-sub{font-size:16px;line-height:24px;color:#E3E9F5}
+.hy-vid{display:flex;flex-direction:column;gap:16px;padding:16px;border-radius:24px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.28);-webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4)}
+.hy-dat{display:grid;gap:8px;text-align:center}.hy-dat b{display:block;font-size:20px;line-height:24px}.hy-dat span{font-size:12px;line-height:16px;color:#E3E9F5}
+.hy-btn{min-height:56px;padding:0 16px;border:0;border-radius:16px;background:var(--blue);color:#fff;font-size:16px;font-weight:700}.hy-btn.sec{background:rgba(255,255,255,.2)}
+.hy-mas{margin-top:16px}
+@media (min-width:900px){body.modo-alumno main.v-hoy>.hy-hero,body.modo-alumno main.v-hoy>.hero{margin-bottom:24px}.hy-vid{max-width:480px}}
+body.hoy-foto header.top{position:relative;background:none;color:#fff}body.hoy-foto header.top .badge .t,body.hoy-foto header.top .badge .t strong{color:#fff}
+body.hoy-foto .hy-hero{margin:calc(-1*var(--hy-cab,64px)) -16px 0;padding-top:calc(var(--hy-cab,64px) + 8px);min-height:calc(480px + var(--hy-cab,64px));border-radius:0 0 24px 24px}
+body.hoy-foto{background:radial-gradient(120% 420px at 10% 520px,rgba(236,160,50,.2) 0%,rgba(236,160,50,0) 100%) no-repeat,radial-gradient(120% 420px at 100% 520px,rgba(0,102,255,.12) 0%,rgba(0,102,255,0) 100%) no-repeat,var(--bg)}
+body:has(main.v-hoy):not(.modo-coach) nav.tabs{background:rgba(255,255,255,.9);-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6)}
+@media (prefers-reduced-transparency:reduce){.hy-vid{background:#1A2438}body nav.tabs{background:#fff!important}}
 </style>
 </head>
 <body>

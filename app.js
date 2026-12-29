@@ -502,7 +502,7 @@ ANCHO.addEventListener?.('change', () => { if (S.perfil && S.user && S.d !== und
 /* Escritorio del alumno: Hoy, Progreso y Nutrición a dos columnas; el entreno y el chat, a una columna cómoda */
 function claseMainAlumno(actual) {
   if (S.ia || Temperamento.activo?.()) return 'una';
-  return ['hoy', 'progreso', 'nutri', 'habitos', 'coach'].includes(actual) && !S.dia ? 'dos' : 'una';
+  return (['hoy', 'progreso', 'nutri', 'habitos', 'coach'].includes(actual) && !S.dia ? 'dos' : 'una') + (actual === 'hoy' ? ' v-hoy' : '');
 }
 function claseMain() {
   if (S.iaCoach || S.factura || S.obj || S.editor || S.verPlan || S.verSes || S.valEd) return '';
@@ -605,7 +605,7 @@ function render0() {
       <button class="avatar" data-act="${coach ? 'cuenta' : 'menuAl'}" aria-label="${coach ? 'Mi cuenta' : 'Tu menú'}">${esCoach ? '<img src="icons/coach.jpg" alt="">' : S.perfil.foto_url ? `<img src="${esc(S.perfil.foto_url)}" alt="">` : esc((S.perfil.nombre || '?').slice(0, 2).toUpperCase())}</button></div>
     </header>${S.prueba ? vBannerPrueba() : S.vista ? vBannerVista() : vBarraYo()}${coach && ANCHO.matches ? seguroSilencio(() => vLateral(actual)) : !coach && ANCHO.matches ? seguroSilencio(() => vLateralAlumno(tabs, actual)) : ''}<main id="main" class="${coach ? claseMain() : claseMainAlumno(actual)}">${(S.iaCoach && coach) ? seguro(IA.vCoach) : (S.factura && coach) ? vFacturaDoc() : (S.obj && coach) ? vDuo() + vEntreno() : (S.reporte && coach) ? vReporte() : (S.editor && !S.editor.enSes && coach) ? vEditor() : (S.ficha && S.verPlan && coach) ? vPlanDia() : (S.ficha && S.verSes && coach) ? vSesionCerrada() : (S.ficha && S.valEd && coach) ? vValoracionCoach() : (S.ficha && coach) ? vBarraBloque() + seguro(vFicha) : (!coach && actual !== 'coach' && chkBloqueaApp()) ? vBloqueoChk(chkBloqueaApp()) : (!coach && S.ia) ? seguro(IA.vChat) : (!coach && Temperamento.activo()) ? seguro(Temperamento.vista) : seguro(vistas[actual])}</main>${coach ? seguroSilencio(() => Clip.barra()) : ''}${seguroSilencio(vBarraEntreno)}${seguroSilencio(() => IA.vFab(coach))}`;
   document.body.classList.toggle('modo-coach', coach);
-  document.body.classList.toggle('modo-alumno', !coach && ANCHO.matches);
+  document.body.classList.toggle('modo-alumno', !coach && ANCHO.matches); ajustaHeroHoy();
   if (coach) aplicarFiltroAl();
   $('#tabs').hidden = false;
   $('#tabs-in').innerHTML = tabs.map(([k, l]) => `<button ${!coach && k === 'coach' ? 'class="tab-c" ' : ''}data-act="${coach ? 'ctab' : 'tab'}" data-t="${k}" ${actual === k && !((S.ficha || S.editor || S.obj) && coach) ? 'aria-current="page"' : ''}>${svg(k)}<span>${l}</span>${!coach && k === 'coach' && nChat() ? `<i class="badge-n">${nChat()}</i>` : ''}${!coach && k === 'hoy' && nHoy() ? `<i class="badge-n">${nHoy()}</i>` : ''}</button>`).join(''); if (!coach) badgeApp();
@@ -890,7 +890,7 @@ function vRegistroDia(s) {
   let h = '';
   /* Entreno: automático */
   if ((s.modulo_entreno ?? true) && !s.modulo_futbol) {
-    const l = S.d.sesiones.filter(x => x.fecha === sel), pl = planDe(lunesDe(sel)), toca = pl?.dias?.includes(k);
+    const l = S.d.sesiones.filter(x => x.fecha === sel), pl = planDe(lunesDe(sel)), toca = pl?.dias?.includes(k) || (esHoy && !!heroHoy(s));   /* mismo criterio que el entreno de arriba */
     const todos = [S.d.programaBase, S.d.programa, ...(S.d.contextos || []), ...(S.d.alternativos || [])].filter(Boolean).flatMap(p => p.dias || []), nom = x => nomDia(todos.find(d => d.id === x.dia_id)) || 'Entreno';
     h += l.length ? it('🏋️', '#FCE3EA', 'Entreno', `${toca ? 'Tocaba · ' : ''}hecho · ${esc([...new Set(l.map(nom))].join(' · '))}`, '<span class="md-ok">✓</span>')
       : toca ? it('🏋️', '#FCE3EA', 'Entreno', esHoy ? 'Hoy toca y aún no lo has hecho' : 'Tocaba y no se registró', esHoy ? '<button type="button" class="btn sm" data-act="tab" data-t="entreno">Entrenar</button>' : `<button type="button" class="btn sm ghost" data-act="entPasado" data-f="${sel}">Lo hice</button>`)
@@ -1378,6 +1378,39 @@ function esWeekCard() {
   if (faltan.length) sb.storage.from('gps').createSignedUrls(faltan, 6 * 3600).then(r => { (r.data || []).forEach(x => { if (x.signedUrl) SEMIMG[x.path] = x.signedUrl; }); render(); });
   return `<section class="section"><h2>Esta semana</h2><div class="card stack" style="gap:8px"><div class="small muted">Tu semana con tu equipo · del ${esc(fCorta(sumaDias(sw.fecha, 1)))} al ${esc(fCorta(sumaDias(sw.fecha, 7)))}</div>${sw.datos.texto ? `<div class="pre small">${esc(sw.datos.texto)}</div>` : ''}${rs.map(r => /\.pdf$/i.test(r) ? `<button class="pill blue" data-act="verGps" data-r="${esc(r)}">📎 Ver planificación (PDF)</button>` : SEMIMG[r] ? `<img src="${esc(SEMIMG[r])}" alt="Semana con tu equipo" style="width:100%;border-radius:12px" data-act="verGps" data-r="${esc(r)}">` : '<div class="small muted">Cargando…</div>').join('')}</div></section>`;
 }
+/* «Hoy» del alumno, rediseño (Jesús, 29 dic): lo primero, su entreno de hoy a toda foto; debajo, lo pendiente y su foco.
+   Para volver a «Hoy» sin entreno (decisión del 27 nov) basta con poner ENTRENO_EN_HOY en false: el foco pasa a ser lo primero.
+   Futbolistas: siguen con sus check-ins primero y sin entreno aquí. */
+const ENTRENO_EN_HOY = true;
+function heroHoy(s) {
+  if (!ENTRENO_EN_HOY || s.modulo_futbol || !(s.modulo_entreno ?? true) || !S.d.programa || Acomp.estado(s).k === 'pausado') return null;
+  let L = []; try { L = entrenosDeHoy(); } catch (e) { console.warn(e); } if (!L.length) return null;
+  return { L, sig: L.find(x => !x.hecho) || null };
+}
+function vSaludoHoy(s) {
+  const nom = esc((S.perfil.nombre || '').split(' ')[0]), frase = esc(S.perfil.frase_motivacion || FRASE_DEF), fch = esc(fLarga(hoyISO())), H = heroHoy(s);
+  if (!H?.sig) return `<section class="card hero stack">
+    <span class="eyebrow">${fch}</span>
+    <div class="row" style="gap:16px;align-items:center"><div class="grow stack" style="gap:8px"><h1 style="margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">Hola, ${nom}${s.modulo_futbol && s.club_escudo ? escudo(s.club_escudo, s.club_nombre, 36).replace('class="esc"', `class="esc" title="${esc(s.club_nombre || '')}"`) : ''}</h1>
+      <p class="frase-hoy">${frase}</p></div>${avatarDe(S.perfil, 72)}</div>${H ? `<div class="hy-ok">✓ ${H.L.length > 1 ? 'Tus entrenos de hoy, hechos' : 'Tu entreno de hoy, hecho'}</div>` : ''}
+  </section>`;
+  const { d } = H.sig, k = H.L.indexOf(H.sig), P = proceso(s), E = estimaDia(d), il = imgDia(d);
+  const ej = (d.bloques_sesion || []).filter(b => b.tipo === 'fuerza').reduce((n, b) => n + (b.ejercicios_sesion || []).length, 0), nb = (d.bloques_sesion || []).length;
+  const datos = [E.min && [`${E.min} min`, 'Duración'], ej ? [ej, ej === 1 ? 'Ejercicio' : 'Ejercicios'] : nb ? [nb, nb === 1 ? 'Bloque' : 'Bloques'] : null, E.intens && [E.intens, 'Complejidad']].filter(Boolean);
+  const rt = sesionARetomar(), sigue = rt && rt.dia_id === d.id ? rt : null;
+  const sub = [P && !P.antes && !P.fuera ? `Ciclo ${P.ciclo}, semana ${P.semCiclo} de ${P.cc.sem}` : '', d.foco && d.titulo && d.foco !== d.titulo ? d.foco : ''].filter(Boolean).join(' · ');
+  return `<section class="hy-hero"${il ? ` style="--hy-img:url('${esc(il)}')"` : ''}>
+    <div class="hy-hola"><b>Hola, ${nom}</b><span>${frase}</span></div>
+    <div class="hy-tit"><span class="hy-ey">${H.L.length > 1 ? `Sesión ${k + 1} de ${H.L.length} · ` : ''}${fch}</span><h1>${esc(d.titulo || d.foco || nomDia(d))}</h1>${sub ? `<span class="hy-sub">${esc(sub)}</span>` : ''}</div>
+    <div class="hy-vid">${datos.length ? `<div class="hy-dat" style="grid-template-columns:repeat(${datos.length},minmax(0,1fr))">${datos.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>` : ''}
+      ${sigue ? `<div class="row" style="gap:8px"><button class="hy-btn grow" data-act="retomar" data-id="${sigue.id}">Continuar entreno</button><button class="hy-btn sec" data-act="salirParcial" data-id="${sigue.id}">Salir</button></div>` : `<button class="hy-btn" data-act="abrirDia" data-id="${d.id}">Empezar entreno</button>`}</div>
+  </section>${H.L.length > 1 ? `<section class="stack hy-mas" style="gap:8px">${H.L.map((x, i) => i === k ? '' : `<div class="hh-mini${x.hecho ? ' hecho' : ''}"${x.hecho ? '' : ` data-act="abrirDia" data-id="${x.d.id}" role="button" tabindex="0"`}><div class="grow" style="min-width:0"><span class="hh-mini-e">Sesión ${i + 1}${x.hecho ? ' · hecha' : ''}</span><b>${esc(x.d.titulo || x.d.foco || x.d.nombre)}</b></div>${x.hecho ? '<span class="hh-mini-ok">✓</span>' : '<span class="btn sm ghost">Empezar</span>'}</div>`).join('')}</section>` : ''}`;
+}
+/* La foto sube hasta debajo de la cabecera solo en el móvil y sin barras de aviso en medio (Ver como, prueba, «Yo») */
+function ajustaHeroHoy() {
+  const h = document.querySelector('#main>.hy-hero'), c = document.querySelector('header.top'), on = !!h && !!c && !ANCHO.matches && c.nextElementSibling?.id === 'main';
+  document.body.classList.toggle('hoy-foto', on); if (on) h.style.setProperty('--hy-cab', c.offsetHeight + 'px');
+}
 function vHoy() {
   { const ci = cierreAlumno(); if (ci) return vCierreBono(ci); }
   const s = S.d.servicio || {}, p = S.d.programa, hoy = hoyISO();
@@ -1401,11 +1434,8 @@ function vHoy() {
   const dur = s.duracion_semanas, semN = s.inicio ? Math.floor((fecha(hoy) - fecha(s.inicio)) / 6048e5) + 1 : null;
   if (typeof Seg !== 'undefined' && Seg.enPilotoAl()) return vHoyPiloto(s, toca);
   const s1H = typeof Nutricion !== 'undefined' ? Nutricion.vSemana1Hoy?.() || '' : '';   /* sus 14 primeros días de nutrición: después de su saludo y lo de siempre (Jesús, 17 dic) */
-  return `${vPendientesHoy(s)}<section class="card hero stack">
-    <span class="eyebrow">${esc(fLarga(hoy))}</span>
-    <div class="row" style="gap:14px;align-items:center"><div class="grow stack" style="gap:8px"><h1 style="margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">Hola, ${esc((S.perfil.nombre || '').split(' ')[0])}${S.d?.servicio?.modulo_futbol && S.d.servicio.club_escudo ? escudo(S.d.servicio.club_escudo, S.d.servicio.club_nombre, 36).replace('class="esc"', `class="esc" title="${esc(S.d.servicio.club_nombre || '')}"`) : ''}</h1>
-      <p class="frase-hoy">${esc(S.perfil.frase_motivacion || FRASE_DEF)}</p></div>${avatarDe(S.perfil, 72)}</div>
-  </section>
+  const pend = vPendientesHoy(s), HH = heroHoy(s), rtH = sesionARetomar();   /* pendientes primero: calcula el hueco de los avisos */
+  return `${HH?.sig ? vSaludoHoy(s) + pend : pend + vSaludoHoy(s)}
   ${vFocoHoy(s)}
   ${s.modulo_futbol ? '' : vEsferasSemana(s)}
   ${s1H}
@@ -1414,7 +1444,7 @@ function vHoy() {
   ${vAvisosHoy()}
   ${Consultas.vAvisoHoy()}
   ${esWeekCard()}
-  ${(() => { const m = /<div class="line aprox"[^]*?Continuar donde lo dejaste[^]*?<\/button><\/div><\/div>/.exec(toca); return m ? `<section class="section"><div class="card">${m[0]}</div></section>` : ''; })()}
+  ${(() => { const m = /<div class="line aprox"[^]*?Continuar donde lo dejaste[^]*?<\/button><\/div><\/div>/.exec(toca); return m && !(HH?.sig && rtH?.dia_id === HH.sig.d.id) ? `<section class="section"><div class="card">${m[0]}</div></section>` : ''; })()}
   ${s.modulo_futbol ? vFutbolHoy() : vRegistroDia(s)}
   ${s.oposicion ? Oposicion.tarjeta(false) : ''}
   ${Acomp.ultimaIndicacion()}
@@ -1430,15 +1460,12 @@ function vHoy() {
    y solo lo que forma parte de su acuerdo. Fotos, diario, medidas y cuestionarios siguen en su sección. */
 function vHoyPiloto(s, toca) {
   const hoy = hoyISO(), ac = Seg.acuerdo(s, S.d.revisiones, null), enAc = k => Seg.avisoOpcional(k, ac);
-  return `${vPendientesHoy(s)}<section class="card hero stack" style="padding-bottom:14px">
-    <span class="eyebrow">${esc(fLarga(hoy))}</span>
-    <div class="row" style="gap:14px;align-items:center"><div class="grow stack" style="gap:8px"><h1 style="margin:0">Hola, ${esc((S.perfil.nombre || '').split(' ')[0])}</h1>
-      <p class="frase-hoy">${esc(S.perfil.frase_motivacion || FRASE_DEF)}</p></div>${avatarDe(S.perfil, 56)}</div>   <!-- su frase de bienvenida, también en el piloto (se había quedado fuera en v652) -->
-  </section>
+  const pend = vPendientesHoy(s), HH = heroHoy(s);
+  return `${HH?.sig ? vSaludoHoy(s) + pend : pend + vSaludoHoy(s)}
   ${Seg.tarjetaHoy()}
   ${s.foco?.tipo ? vFocoHoy(s) : ''}
   ${vAvisoContexto()}
-  ${toca ? `<section class="section"><div class="card">${toca}</div></section>` : ''}
+  ${toca && !(HH?.sig && (sesionARetomar()?.dia_id === HH.sig.d.id || !/Continuar donde lo dejaste/.test(toca))) ? `<section class="section"><div class="card">${toca}</div></section>` : ''}
   ${typeof Nutricion !== 'undefined' ? Nutricion.vSemana1Hoy?.() || '' : ''}
   ${s.modulo_futbol ? vFutbolHoy() : (enAc('registro') ? vRegistroDia(s) : '')}
   ${s.oposicion ? Oposicion.tarjeta(false) : ''}
@@ -3967,14 +3994,14 @@ function vFocoHoy(s, co) {
   const avisoCo = !co ? '' : [e.caduco ? `⏰ Foco vencido: lleva ${e.edad} días sin fecha de fin. El alumno ya no lo ve como tarea; renuévalo o cámbialo.` : e.acabado ? `⏰ Terminó el ${fCorta(e.fin)}. Decide el siguiente foco.` : '',
     focoVago(f) ? `✎ «${f.texto || 'Foco'}» no dice qué hacer. Descríbelo: qué, cuándo y cómo sabe que lo ha cumplido.` : ''].filter(Boolean).map(t => `<div class="small" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(227,196,106,.16);color:#F3E3B0">${esc(t)}</div>`).join('');
   const p = Math.round(e.pct * 100), r = 38, c = 2 * Math.PI * r, tit = f.tipo === 'libre' || f.tipo === 'registro' ? (f.texto || 'Tu foco') : Foco.titulo(f);
-  const tira = e.ult7.map(x => `<span title="${esc(fCorta(x.f))}" style="width:14px;height:14px;border-radius:4px;background:${x.ok == null ? 'transparent' : x.ok ? '#E3C46A' : 'rgba(255,255,255,.18)'};border:${x.ok === undefined ? '1px dashed rgba(255,255,255,.12)' : x.ok === null ? '1px dashed rgba(255,255,255,.35)' : '0'}"></span>`).join('');
+  const tira = e.ult7.map(x => `<span title="${esc(fCorta(x.f))}" style="width:14px;height:14px;border-radius:4px;background:${x.ok == null ? 'transparent' : x.ok ? 'var(--fo-si,#E3C46A)' : 'var(--fo-no,rgba(255,255,255,.18))'};border:${x.ok === undefined ? '1px dashed var(--fo-l1,rgba(255,255,255,.12))' : x.ok === null ? '1px dashed var(--fo-l2,rgba(255,255,255,.35))' : '0'}"></span>`).join('');
   const quedan = e.N ? Math.max(0, Math.round((fecha(e.fin) - fecha(hoyISO())) / 864e5)) : null;
   const sub = !e.suf && !e.acabado ? `${e.conDato ? e.txt[0].toUpperCase() + e.txt.slice(1) : 'Sin información esta semana'}${e.N ? ` · hasta el ${fCorta(e.fin)}` : ''}` : e.acabado ? `Foco terminado: ${e.txt} 👏` : `Llevas ${e.txt}${quedan != null ? ` · ${quedan === 0 ? 'último día' : `quedan ${quedan} día${quedan === 1 ? '' : 's'}`}` : ' · últimos 7 días'}`;
   const btn = e.acabado || co ? '' : f.tipo === 'registro' ? FocoReg.vAlumno(f, e) : f.tipo === 'libre' ? `<button class="btn full foco-btn" data-act="focoHecho" data-v="${e.hoyOk ? 0 : 1}">${e.hoyOk ? 'Hecho hoy ✓' : 'Hecho hoy'}</button>`
-    : f.tipo === 'foto_comida' ? (e.hoyOk ? `<div class="small" style="color:#E3C46A;text-align:center">Comida de hoy apuntada ✓</div>` : `<button class="btn full foco-btn" data-act="nuFoto7">📸 Apuntar mi comida de hoy (foto o texto)</button>`) : `<div class="small" style="color:#C9D2E6;text-align:center">Se mide solo con lo que registras</div>`;
+    : f.tipo === 'foto_comida' ? (e.hoyOk ? `<div class="small" style="color:var(--fo-oro,#E3C46A);text-align:center">Comida de hoy apuntada ✓</div>` : `<button class="btn full foco-btn" data-act="nuFoto7">📸 Apuntar mi comida de hoy (foto o texto)</button>`) : `<div class="small" style="color:var(--fo-mut,#C9D2E6);text-align:center">Se mide solo con lo que registras</div>`;
   return `<section class="section"><div class="foco-hero"><div class="row" style="align-items:center"><span class="foco-ey grow">🎯 ${co ? 'Su foco · así lo ve' : 'Tu foco'}</span>${co ? `<button type="button" class="btn sm foco-btn" data-act="focoForm" data-id="${co.aid}">✎ Cambiar</button>` : ''}</div><div class="row" style="gap:14px;align-items:center;margin-top:6px">
-    <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="${r}" fill="none" stroke="#E3C46A" stroke-opacity=".2" stroke-width="11"/><circle cx="48" cy="48" r="${r}" fill="none" stroke="#E3C46A" stroke-width="11" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - (e.suf ? e.pct : 0))).toFixed(1)}" transform="rotate(-90 48 48)"/><text x="48" y="54" text-anchor="middle" fill="#fff" font-size="19" font-weight="700">${e.suf ? p + '%' : '—'}</text></svg>
-    <div class="grow stack" style="gap:4px;min-width:0"><b style="font-size:17px;line-height:1.25">${esc(tit)}</b><span class="small" style="color:#C9D2E6">${esc(sub)}</span><div class="row" style="gap:4px;margin-top:4px">${tira}</div></div></div>${btn}${avisoCo}</div></section>${co && f.tipo === 'registro' ? FocoReg.vCoach(co.aid, f) : ''}`;
+    <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--fo-si,#E3C46A)" stroke-opacity=".2" stroke-width="11"/><circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--fo-si,#E3C46A)" stroke-width="11" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - (e.suf ? e.pct : 0))).toFixed(1)}" transform="rotate(-90 48 48)"/><text x="48" y="54" text-anchor="middle" fill="currentColor" font-size="19" font-weight="700">${e.suf ? p + '%' : '—'}</text></svg>
+    <div class="grow stack" style="gap:4px;min-width:0"><b style="font-size:var(--fo-t,17px);line-height:1.25">${esc(tit)}</b><span class="small" style="color:var(--fo-mut,#C9D2E6)">${esc(sub)}</span><div class="row" style="gap:4px;margin-top:4px">${tira}</div></div></div>${btn}${avisoCo}</div></section>${co && f.tipo === 'registro' ? FocoReg.vCoach(co.aid, f) : ''}`;
 }
 const Foco = {
   de(aid) { const sv = (S.c?.servicios || []).find(x => x.alumno_id === aid); if (sv && sv.foco !== undefined && sv.foco !== null) return sv.foco?.tipo ? sv.foco : null; try { const v = S.c?.fiscal?.['foco_' + aid]; return v ? JSON.parse(v) : null; } catch (e) { return null; } },
@@ -12029,7 +12056,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v709';
+const APP_VER = 'v710';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
