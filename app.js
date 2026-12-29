@@ -2124,11 +2124,15 @@ window.addEventListener('pageshow', () => cerrarEntrenoSolo());
 /* ===== Volver a donde estabas (29 dic) =====
    El iPhone cierra las apps que deja en segundo plano cuando le falta memoria: no se puede evitar, pero al abrirla otra vez se vuelve
    al mismo sitio (entreno, ejercicio y descanso que corre; o pestaña, ficha y editor) con lo escrito y sin guardar.
-   Solo se guarda en ese móvil. El entreno vale mientras siga en curso; lo demás, 1 hora. No salta el bloqueo de economía. */
+   Solo se guarda en ese móvil. El entreno vale mientras siga en curso; lo demás, 1 hora (3 en el panel del coach). No salta el bloqueo de economía. */
 const Sitio = {
-  K: 'lof-sitio', H: 'lof-sitio-hoja', LIM: 3600000, listo: false, hoja: null,
+  K: 'lof-sitio', H: 'lof-sitio-hoja', listo: false, hoja: null,
+  lim: () => (S.perfil?.rol === 'coach' ? 3 : 1) * 3600000,
+  /* Filtros, semanas y subpestañas sueltas de las pantallas: se guardan si son datos simples */
+  SUELTOS: ['ecoVista', 'ecoAno', 'grafComp', 'semAl', 'semFutA', 'fsem', 'cargaN', 'r7ini', 'rfIni', 'tdIni', 'agIni', 'bibVista', 'ejGrupo', 'ejInt', 'ejFalta', 'ejDup', 'ejDe', 'ejSel', 'ejIntQ', 'filtroEj', 'semCModo', 'evoAnt', 'valSel', 'testsAb', 'repQ', 'repMod', 'alLim'],
+  simple: v => v != null && (typeof v !== 'object' || Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype),
   olvidar() { this.listo = false; this.hoja = null; try { localStorage.removeItem(this.K); localStorage.removeItem(this.H); } catch (e) { } },
-  puede() { return this.listo && S.user && S.d && !S.vista && !S.prueba && !Doble.PANEL && !Doble.activo() && !EcoR.bloqueo(); },
+  puede() { return this.listo && S.user && S.d && !S.vista?.escribe && !S.prueba && !Doble.PANEL && !Doble.activo() && !EcoR.bloqueo(); },
   /* Campos tocados y sin guardar, con el valor que tenían: solo se reponen si el campo sigue igual que entonces */
   campos(root, fuera) {
     return [...root.querySelectorAll('input,textarea,select')].map((el, i) => { if (/^(file|password|hidden|search|submit|button)$/.test(el.type) || (fuera && el.closest(fuera))) return null;
@@ -2142,16 +2146,23 @@ const Sitio = {
   guardar(irse) {
     if (!this.puede()) return;
     try {
-      const m = $('#main'), z = S.sesion, s = { t: Date.now(), uid: S.user.id, modo: S.modo, y: Math.round(window.scrollY) };
-      if (S.dia && z && !z.editar && !z.finMin || S.obj && !S.dia) { s.ent = { aid: uidSes(), dia: S.dia?.id || null, fecha: z?.fecha || S.obj?.fecha || hoyISO(), ini: z?.inicio || null, borr: z?.borr || {}, abiertas: z?.abiertas || {}, serAb: S.serAb || null, paso: S.paso, portada: !!S.dia && S.previa === S.dia.id, presencial: !!S.obj?.presencial, presProg: S.obj?.presProg || null };
+      /* En «Ver como», lo que se guarda es tu sitio en el panel y la pestaña del alumno que mirabas */
+      const V = S.vista, X = V ? { ...S, ...V.guard } : S, m = $('#main'), z = V ? null : S.sesion, s = { t: Date.now(), uid: X.user.id, modo: X.modo, y: Math.round(window.scrollY) };
+      if (V) { if (!V.cal) s.vista = { id: V.id, tab: S.tab, nDoc: S.nDoc || null }; }
+      s.suel = Object.fromEntries(this.SUELTOS.filter(k => this.simple(S[k])).map(k => [k, S[k]])); if (m) s.det = [...m.querySelectorAll('details')].map(x => +x.open).join('');
+      if (!V && (S.dia && z && !z.editar && !z.finMin || S.obj && !S.dia)) { s.ent = { aid: uidSes(), dia: S.dia?.id || null, fecha: z?.fecha || S.obj?.fecha || hoyISO(), ini: z?.inicio || null, borr: z?.borr || {}, abiertas: z?.abiertas || {}, serAb: S.serAb || null, paso: S.paso, portada: !!S.dia && S.previa === S.dia.id, presencial: !!S.obj?.presencial, presProg: S.obj?.presProg || null };
         const ex = [...document.querySelectorAll('#ses-pasos .ex[id^="ex-"]')].find(x => x.getBoundingClientRect().bottom > 170); if (ex) s.ent.ex = [ex.id, Math.round(ex.getBoundingClientRect().top)]; }
       if (!T.fin && !$('#timer').hidden && T.iv) s.desc = { end: T.end, total: T.total, lbl: T.lbl, sig: $('#t-sig').textContent };
-      if (S.modo === 'alumno') s.al = { tab: S.tab, entVer: !!S.entVer, nDoc: S.nDoc || null, nPl: S.nPl || null, regDia: S.regDia || null, chk: !!S.chkAbierto, chkSem: S.chkSemana || null, chips: S.chkAbierto ? [...(S.chips || [])] : null };
-      else if (!S.obj) s.co = { ctab: S.ctab, metSub: S.metSub || null, alF: S.alF || null, ficha: S.ficha?.id || null, fTab: S.ficha ? S.fTab?.[S.ficha.id] || null : null, sub: S.ficha ? S.fichaSub || null : null, ed: S.editor && !S.editor.enSes ? { a: S.editor.alumnoId || null, p: S.editor.progId || null } : null };
-      else if (z?.editar) s.co = { ctab: S.ctab, ficha: S.obj.id };
+      if (X.modo === 'alumno') s.al = { tab: S.tab, entVer: !!S.entVer, nDoc: S.nDoc || null, nPl: S.nPl || null, regDia: S.regDia || null, chk: !!S.chkAbierto, chkSem: S.chkSemana || null, chips: S.chkAbierto ? [...(S.chips || [])] : null };
+      else if (z?.editar && S.obj) s.co = { ctab: S.ctab, ficha: S.obj.id };
+      else if (!S.obj) { const f = X.ficha; s.co = { ctab: X.ctab, metSub: S.metSub || null, alF: S.alF || null, ia: !!S.iaCoach, ficha: f?.id || null, fTab: f ? S.fTab?.[f.id] || null : null, sub: f ? X.fichaSub || null : null, semFut: f?.semFut || null,
+        ses: f && X.verSes?.ses?.id || null, plan: f && X.verPlan ? [X.verPlan.pr.id, X.verPlan.dia.id] : null, val: f && S.valEd || null, rep: S.reporte ? { a: S.reporte.alumno || null, l: S.reporte.lunes } : null, fac: S.factura?.id || null,
+        ed: X.editor && !X.editor.enSes ? { a: X.editor.alumnoId || null, p: X.editor.progId || null } : null };
+        const h = V || $('#sheet').hidden ? null : $('#sheet-in'), r = h?.querySelector('#cq-resp');   /* chat y calendario se ven en una ventana, pero son pantallas */
+        if (r) s.co.hoja = { k: 'chat', aid: S.cqAl, txt: r.value }; else if (h?.querySelector('.wa-lista')) s.co.hoja = { k: 'chats' }; else if (h?.querySelector('[data-act="agendaVista"]')) s.co.hoja = { k: 'agenda' }; }
       if (irse) { s.bor = borradorDia(); if (m) s.cam = this.campos(m, '#registro,[data-tanda]').filter(c => c.id); }
       localStorage.setItem(this.K, JSON.stringify(s));
-      if (irse) { const h = $('#sheet').hidden || !S.sheetSucio ? null : $('#sheet-in'), l = h && this.campos(h);
+      if (irse && !s.co?.hoja && !V) { const h = $('#sheet').hidden || !S.sheetSucio ? null : $('#sheet-in'), l = h && this.campos(h);
         if (l?.length) localStorage.setItem(this.H, JSON.stringify({ t: Date.now(), uid: S.user.id, tit: h.querySelector('h2')?.textContent || '', f: h.querySelector('form')?.id || '', aid: S.ficha?.id || S.obj?.id || '', l })); }
     } catch (e) { console.warn('sitio', e); }
   },
@@ -2159,9 +2170,9 @@ const Sitio = {
     if (Doble.PANEL) return null;
     try {
       const ah = Date.now(), h = JSON.parse(localStorage.getItem(this.H) || 'null'), s = JSON.parse(localStorage.getItem(this.K) || 'null'); localStorage.removeItem(this.H);
-      this.hoja = h && h.uid === S.user.id && ah - h.t < this.LIM ? h : null;
+      this.hoja = h && h.uid === S.user.id && ah - h.t < this.lim() ? h : null;
       if (!s || s.uid !== S.user.id || (s.modo === 'coach') && S.perfil.rol !== 'coach' || /[?&](k|r|w)=/.test(location.search)) return null;   /* si se abre desde un aviso, manda el aviso */
-      const nuevo = ah - s.t < this.LIM; if (s.ent && !(s.ent.ini ? ah - s.ent.ini < LIM_ENTRENO_MIN * 60000 : nuevo)) delete s.ent;
+      const nuevo = ah - s.t < this.lim(); if (s.ent && !(s.ent.ini ? ah - s.ent.ini < LIM_ENTRENO_MIN * 60000 : nuevo)) delete s.ent;
       return s.ent || nuevo ? s : null;
     } catch (e) { return null; }
   },
@@ -2169,20 +2180,37 @@ const Sitio = {
     /* Con la economía pendiente manda su bloqueo; solo pasa el entreno del alumno con el que tienes cita ahora, como siempre */
     if (EcoR.bloqueo() && !(s.ent && EcoR.citaAhora().some(p => p.alumno_id === s.ent.aid))) return false; let ok = false;
     try {
-      const e = s.ent, fresco = Date.now() - s.t < this.LIM;
+      const e = s.ent, fresco = Date.now() - s.t < this.lim();
+      if (fresco) Object.assign(S, s.suel || {});
       if (s.modo === 'alumno' && S.modo === 'coach') { S.modo = 'alumno'; await cargarAlumno(S.user.id); }
       if (e) await this.volverEnt(e);
       if (S.modo === 'alumno' && s.al) { const a = s.al; if (!e || S.dia) { S.tab = a.tab; S.entVer = a.entVer; }
         if (fresco) { Object.assign(S, { nDoc: a.nDoc, regDia: a.regDia }); if (a.nPl) S.nPl = a.nPl; if (a.chk) { S.chkAbierto = true; S.chkSemana = a.chkSem; S.chips = new Set(a.chips || []); S.chipsCargados = true; } } render(); }
       else if (S.modo === 'coach' && !S.obj && s.co && fresco) { const c = s.co; S.ctab = c.ctab || S.ctab; if (c.metSub) S.metSub = c.metSub; if (c.alF) S.alF = c.alF;
         if (c.ficha && S.c.perfiles.some(p => p.id === c.ficha)) await irA(c.ficha, { tab: c.fTab || null, sub: c.sub || null });
-        if (c.ed) await abrirEditor(c.ed.a, c.ed.p); else render(); }
+        if (S.ficha && c.semFut) S.ficha.semFut = c.semFut;
+        if (c.val && S.ficha) S.valEd = c.val;
+        if (c.plan && S.ficha) { if (!S.ficha.programas) await cargarProgramasFicha(S.ficha); verPlan(...c.plan); }
+        if (c.ses && S.ficha) await verSesion(c.ses);
+        if (c.ed) await abrirEditor(c.ed.a, c.ed.p);
+        if (c.rep) await abrirReporte(c.rep.a, c.rep.l);
+        if (c.fac) verFactura(c.fac);
+        if (c.ia) S.iaCoach = true;
+        if (s.vista && S.c.perfiles.some(p => p.id === s.vista.id)) { await entrarVista(s.vista.id); if (S.vista) Object.assign(S, { tab: s.vista.tab, nDoc: s.vista.nDoc }); }
+        render();
+        if (c.hoja?.k === 'agenda') verAgenda(); else if (c.hoja?.k === 'chats') Consultas.abrirLista();
+        else if (c.hoja?.k === 'chat') { await Consultas.accion({ dataset: { q: 'hilo', v: c.hoja.aid }, closest: () => null }); const r = $('#cq-resp'); if (r && c.hoja.txt) { r.value = c.hoja.txt; S.sheetSucio = true; } } }
       else render();
       ok = true;
       if (fresco) reponerBorrador(s.bor); if (fresco || S.dia) { this.cam = s.cam || null; this.reponerCampos(); setTimeout(() => { this.cam = null; }, 8000); }
       const d = s.desc; if (d && S.dia && d.end - Date.now() > 2000) { startTimer(Math.ceil((d.end - Date.now()) / 1000), d.lbl, d.sig); T.total = d.total; $('#t-de').textContent = 'de ' + fmtT(d.total); }
-      const baja = () => { const el = e?.ex && document.getElementById(e.ex[0]); if (el) window.scrollBy(0, el.getBoundingClientRect().top - e.ex[1]); else if (fresco) window.scrollTo(0, s.y || 0); };
-      if (S.sesion) S.sesion._volver = false; requestAnimationFrame(baja); setTimeout(baja, 350);
+      if (S.sesion) S.sesion._volver = false;
+      /* Apartados que tenías abiertos y altura exacta: se reintenta mientras la pantalla termina de cargar, y se deja en cuanto la tocas */
+      const mio = () => { fin = true; }; let fin = false, det = fresco && s.det;
+      ['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(ev => window.addEventListener(ev, mio, { once: true, passive: true }));
+      const baja = () => { if (fin) return; const D = [...($('#main')?.querySelectorAll('details') || [])]; if (det && D.length === det.length) { D.forEach((x, i) => { x.open = det[i] === '1'; }); det = null; }
+        const el = e?.ex && document.getElementById(e.ex[0]); if (el) window.scrollBy(0, el.getBoundingClientRect().top - e.ex[1]); else if (fresco && Math.abs(window.scrollY - (s.y || 0)) > 2) window.scrollTo(0, s.y || 0); };
+      requestAnimationFrame(baja); [350, 900, 1800, 3200].forEach(ms => setTimeout(baja, ms));
       if (this.hoja) toast(`Lo que estabas escribiendo no se ha perdido: vuelve a abrir «${this.hoja.tit || 'el formulario'}»`);
     } catch (err) { console.warn('volver al sitio', err);
       if (!ok) { if (S.obj && S.propio) Object.assign(S, { d: S.propio.d, obj: null, propio: null }); Object.assign(S, { dia: null, sesion: null, editor: null, ficha: null, fichaSub: null, modo: S.perfil.rol === 'coach' ? 'coach' : 'alumno' }); detectarEntrenoEnCurso(); } }
@@ -8619,17 +8647,31 @@ function chipsZonasEj(sel, attr, cuenta) {
   const b = (v, t, on, sub) => `<button type="button" class="pill${sub ? ' zsub' : ''}${on ? ' gold' : ''}" ${attr}="${v}" aria-pressed="${on}" style="white-space:nowrap">${esc(t)}${c(v)}</button>`;
   return `<div class="zchips">${b('', 'Todos', !sel)}${ZONAS_EJ.map(q => b(q.k, q.t, zk === q.k)).join('')}</div>${z?.g ? `<div class="zchips">${b(z.k, 'Todo ' + z.t.toLowerCase(), sel === z.k, 1)}${z.g.map(g => b(z.k + '/' + g[0], g[1], sel === z.k + '/' + g[0], 1)).join('')}</div>` : ''}`;
 }
+/* «🔗 Integrar» desde una fila: sin escribir, los más parecidos por nombre; al escribir, toda la biblioteca (sin los filtros de la lista), primero los que tienen foto y vídeo */
+const claveEjer = x => norm(x.nombre || '').replace(/\([^)]*\)/g, ' ').replace(/\b(en maquina|en polea|maquina|polea)\b/g, ' ').replace(/\s+/g, ' ').trim();
+function resIntegrar() {
+  const l = S.c.ejercicios.filter(x => !x.privado), de = l.find(x => x.id === S.ejDe), q = norm(S.ejIntQ || '').split(/\s+/).filter(Boolean); if (!de) return '';
+  const info = x => (x.video_url ? 1 : 0) + (x.imagen_url ? 1 : 0); let r;
+  if (q.length) r = l.filter(x => x.id !== de.id && q.every(w => norm(`${x.nombre} ${x.musculo || ''}`).includes(w))).map(x => [x, q.every(w => norm(x.nombre || '').includes(w)) ? 1 : 0]).sort((a, b) => b[1] - a[1] || info(b[0]) - info(a[0]) || (a[0].nombre || '').localeCompare(b[0].nombre || '')).map(([x]) => x);
+  else { const tok = x => new Set(claveEjer(x).split(' ').filter(w => w.length > 2 && !['con', 'para', 'del', 'los', 'las'].includes(w))), a = tok(de);
+    r = l.filter(x => x.id !== de.id).map(x => { const b = tok(x); let c = 0; b.forEach(w => { if (a.has(w)) c++; }); return [x, c / Math.max(1, Math.min(a.size, b.size)) + (claveEjer(x) === claveEjer(de) ? 1 : 0)]; }).filter(([, v]) => v >= 0.5).sort((p, z) => z[1] - p[1]).slice(0, 6).map(([x]) => x); }
+  const ver = r.slice(0, 15), pill = (ok, t) => `<span class="pill ${ok ? 'ok' : 'warn'}">${ok ? t : 'Sin ' + t.toLowerCase()}</span>`;
+  return `<div class="small muted" style="margin-bottom:4px">${q.length ? r.length ? `${r.length} en toda tu biblioteca` : 'Ninguno con ese nombre en tu biblioteca. Prueba con una sola palabra.' : r.length ? 'Los más parecidos por el nombre' : 'No hay ninguno parecido por el nombre: escríbelo arriba.'}</div>${ver.map(x => `<button type="button" class="line" data-act="ejSel" data-id="${x.id}" style="cursor:pointer;width:100%;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;padding:8px 0;font:inherit;color:inherit">${x.imagen_url ? `<img src="${esc(x.imagen_url)}" alt="" loading="lazy" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex:none">` : `<div class="ico">${svg('ejercicios')}</div>`}<div class="grow"><b>${esc(x.nombre)}</b><div class="small muted">${esc(x.musculo || 'Sin músculo')}</div><div class="chips" style="gap:4px;margin-top:4px">${pill(x.video_url, 'Vídeo')}${pill(x.imagen_url, 'Foto')}</div></div><span class="pill gold" style="flex:none">Elegir ›</span></button>`).join('')}${r.length > ver.length ? `<div class="small muted" style="margin-top:8px">Y ${r.length - ver.length} más: escribe otra palabra para afinar.</div>` : ''}`;
+}
+/* Al terminar o salir, vuelve a la misma altura de la lista (para seguir con el siguiente) */
+const finIntegrar = () => { const y = S.ejY; Object.assign(S, { ejSel: [], ejDe: null, ejIntQ: '', ejInt: false, ejY: null }); return () => { if (y != null) window.scrollTo(0, y); }; };
 function vEjercicios() {
   if (S.bibVista === 'met') return vMetodos();
   if (S.bibVista === 'tem') return vTemas();
+  /* Integrando uno: solo el buscador y sus resultados, para que el teclado no los tape */
+  const de = S.ejInt && S.ejDe ? S.c.ejercicios.find(x => x.id === S.ejDe) : null;
+  if (de) return `<section class="stack"><button class="btn sm ghost" data-act="ejModoInt" style="align-self:flex-start">← Volver a la lista</button><div class="card stack" id="ej-dest" style="gap:12px;border:2px solid #C9A227"><b>🔗 ¿En qué ejercicio integras «${esc(de.nombre)}»?</b><span class="small muted">Elige el que te vale. «${esc(de.nombre)}» desaparece y sus entrenos pasan a usar el que elijas.</span>
+      <input type="text" id="ej-int-b" placeholder="Escribe el nombre del ejercicio bueno" value="${esc(S.ejIntQ || '')}" autocomplete="off" aria-label="Buscar en toda la biblioteca el ejercicio en el que integrar"><div id="ej-int-r">${resIntegrar()}</div></div></section>`;
   const l = S.c.ejercicios.filter(x => !x.privado), filtro = norm(S.filtroEj || '');
   const claveEj = x => norm(x.nombre || '').replace(/\([^)]*\)/g, ' ').replace(/\b(en maquina|en polea|maquina|polea)\b/g, ' ').replace(/\s+/g, ' ').trim(), cuenta = {}; l.forEach(x => { const k = claveEj(x); cuenta[k] = (cuenta[k] || 0) + 1; });
   const esCardio = x => /^cardio ·/i.test(x.nombre || ''), sel = S.ejSel || [], nDup = l.filter(x => cuenta[claveEj(x)] > 1).length;
-  let vis = l.filter(x => (S.ejDup ? cuenta[claveEj(x)] > 1 : true) && (!filtro || norm(x.nombre + ' ' + (x.musculo || '')).includes(filtro)) && zonaEjOk(x, S.ejGrupo) && (S.ejFalta === 'mus' ? !esCardio(x) && !x.musculo_img_url : S.ejFalta === 'foto' ? !esCardio(x) && !x.imagen_url : true));
+  let vis = l.filter(x => (S.ejDup ? cuenta[claveEj(x)] > 1 : true) && (!filtro || norm(x.nombre + ' ' + (x.musculo || '')).includes(filtro)) && (S.ejInt && filtro ? true : zonaEjOk(x, S.ejGrupo)) && (S.ejInt && filtro ? true : S.ejFalta === 'mus' ? !esCardio(x) && !x.musculo_img_url : S.ejFalta === 'foto' ? !esCardio(x) && !x.imagen_url : true));
   if (S.ejDup) vis = vis.slice().sort((a, b) => claveEj(a).localeCompare(claveEj(b)) || (a.nombre || '').localeCompare(b.nombre || ''));
-  /* «🔗 Integrar» desde una fila: los candidatos más parecidos por nombre arriba, para elegir de un toque */
-  const de = S.ejDe ? l.find(x => x.id === S.ejDe) : null, tok = x => new Set(claveEj(x).split(' ').filter(w => w.length > 2 && !['con', 'para', 'del', 'los', 'las'].includes(w)));
-  const parecidos = de ? (() => { const a = tok(de); return l.filter(x => x.id !== de.id).map(x => { const b = tok(x); let c = 0; b.forEach(w => { if (a.has(w)) c++; }); return [x, c / Math.max(1, Math.min(a.size, b.size)) + (claveEj(x) === claveEj(de) ? 1 : 0)]; }).filter(([, v]) => v >= 0.5).sort((p, q) => q[1] - p[1]).slice(0, 6).map(([x]) => x); })() : [];
   const fuerza = l.filter(x => !/^cardio ·/i.test(x.nombre || '')), sinV = l.filter(x => !x.video_url).length, sinF = fuerza.filter(x => !x.imagen_url).length, sinM = fuerza.filter(x => !x.musculo_img_url).length;
   return `${bibTabs()}<section class="stack"><span class="eyebrow">Tu biblioteca</span><div class="row"><h1 class="grow">Ejercicios</h1><button class="btn sm" data-act="nuevoEjercicio">＋ Nuevo</button></div><p class="small muted">Lo que cambies aquí se ve al instante en los entrenos de todos tus alumnos.</p></section>
   <section class="section"><div class="kpis"><div class="kpi"><div class="v num">${l.length}</div><div class="l">ejercicios</div></div><div class="kpi"><div class="v num" style="color:${sinV ? 'var(--warn)' : 'var(--ok)'}">${sinV}</div><div class="l">sin vídeo</div></div><button class="kpi" data-act="ejFalta" data-v="foto" aria-pressed="${S.ejFalta === 'foto'}"><div class="v num" style="color:${sinF ? 'var(--warn)' : 'var(--ok)'}">${sinF}</div><div class="l">sin foto</div></button><button class="kpi" data-act="ejFalta" data-v="mus" aria-pressed="${S.ejFalta === 'mus'}"><div class="v num" style="color:${sinM ? 'var(--warn)' : 'var(--ok)'}">${sinM}</div><div class="l">sin músculo</div></button></div>${S.ejFalta ? `<p class="small">Mostrando solo los que no tienen ${S.ejFalta === 'mus' ? 'imagen del músculo' : 'foto'}. <button class="linkbtn small" data-act="ejFalta" data-v="">Ver todos</button></p>` : ''}
@@ -8637,8 +8679,7 @@ function vEjercicios() {
   <button class="btn full gold" data-act="asignarLaminas">🎯 Músculo objetivo de toda la biblioteca</button><p class="note">${fuerza.filter(x => laminaDe(x.musculo_img_url)).length} de ${fuerza.length} ejercicios tienen ya su lámina de músculo objetivo. Ábrelo para revisar la propuesta y guardarla.</p>
   <button class="btn full" data-act="importarImagenes">Actualizar imágenes desde tus hojas</button><p class="note">Pone la imagen del ejercicio, la del músculo y las de cardio y movilidad que tenías en tus hojas, y repara las que no cargan.</p>
   <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm ${S.ejInt ? 'gold' : 'ghost'}" data-act="ejModoInt">${S.ejInt ? '✕ Salir de integrar' : '🔗 Integrar duplicados'}</button>${S.ejInt ? `<button class="btn sm ghost" data-act="ejDup" aria-pressed="${!!S.ejDup}">${S.ejDup ? 'Ver todos' : `Ver posibles duplicados (${nDup})`}</button>` : ''}</div>
-  ${S.ejInt ? (S.ejDe && de ? `<div class="card stack" style="gap:6px;border:2px solid #C9A227"><b>🔗 ¿Con cuál integras «${esc(de.nombre)}»?</b><span class="small muted">Toca el que es el mismo ejercicio. Estos son los más parecidos; si no está, búscalo abajo.</span>${parecidos.map(x => `<button type="button" class="line" data-act="ejSel" data-id="${x.id}" style="cursor:pointer;width:100%;text-align:left;background:none;border:0;padding:8px 0">${x.imagen_url ? `<img src="${esc(x.imagen_url)}" alt="" style="width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none">` : `<div class="ico">${svg('ejercicios')}</div>`}<div class="grow"><b>${esc(x.nombre)}</b><div class="small muted">${esc(x.musculo || 'Sin músculo')}</div></div><span class="pill gold">Elegir ›</span></button>`).join('') || '<span class="small muted">No veo ninguno parecido por el nombre: búscalo abajo.</span>'}</div>`
-    : `<p class="note">Toca los ejercicios que son el mismo (marca 2 o más). Luego eliges con cuál te quedas: los demás desaparecen y todos los programas pasan a usar el que elijas.</p>`) : ''}
+  ${S.ejInt ? (`<p class="note">Toca los ejercicios que son el mismo (marca 2 o más). Luego eliges con cuál te quedas: los demás desaparecen y todos los programas pasan a usar el que elijas.</p>`) : ''}
   ${chipsZonasEj(S.ejGrupo, 'data-act="ejGrupo" data-v', k => S.c.ejercicios.filter(z => !z.privado && zonaEjOk(z, k)).length)}
   <input type="text" id="ej-buscar" placeholder="Buscar por nombre o músculo" value="${esc(S.filtroEj || '')}">
   ${S.ejInt ? '' : '<p class="note">Truco: mantén pulsado un ejercicio y suéltalo encima de otro para integrarlo en él.</p>'}<div class="card">${vis.map(x => `<div class="line${S.ejInt ? '' : ' bib-ej'}" data-act="${S.ejInt ? 'ejSel' : 'editarEjercicio'}" data-id="${x.id}" style="cursor:pointer${sel.includes(x.id) ? ';background:var(--gold-bg,#fff6dc)' : ''}">${S.ejInt ? `<input type="checkbox" ${sel.includes(x.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none;pointer-events:none" tabindex="-1" aria-label="Seleccionar">` : ''}${x.imagen_url ? `<img src="${esc(x.imagen_url)}" alt="" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex:none" onerror="this.outerHTML='<span class=&quot;pill bad&quot;>Foto rota</span>'">` : `<div class="ico">${svg('ejercicios')}</div>`}<div class="grow"><h3>${esc(x.nombre)}</h3><div class="small muted">${esc(x.musculo || 'Sin músculo')}</div></div><div class="stack" style="gap:4px;align-items:flex-end"><span class="pill ${x.video_url ? 'ok' : 'warn'}">${x.video_url ? 'Vídeo' : 'Sin vídeo'}</span><span class="pill ${x.imagen_url ? 'ok' : 'warn'}">${x.imagen_url ? 'Foto' : 'Sin foto'}</span>${x.musculo_img_url ? '' : '<span class="pill warn">Sin músculo</span>'}</div>${S.ejInt ? '' : `<button type="button" class="btn sm ghost" data-act="ejIntDe" data-id="${x.id}" title="Integrar con otro ejercicio" aria-label="Integrar ${esc(x.nombre)} con otro ejercicio" style="flex:none">🔗 Integrar</button>`}</div>`).join('') || '<div class="empty">No hay ejercicios con ese nombre.</div>'}</div>${S.ejInt && sel.length ? `<div style="position:sticky;bottom:76px;padding:10px 0;z-index:5"><button class="btn full gold" data-act="ejIntegrar" ${sel.length < 2 ? 'disabled' : ''}>${sel.length < 2 ? 'Marca al menos 2 ejercicios' : `Integrar ${sel.length} ejercicios en uno`}</button></div>` : ''}</section>`;
@@ -8650,14 +8691,15 @@ async function formIntegrarEj() {
   /* Recomendación: se queda el que más información tiene (vídeo > foto y lámina > músculo y descripción), con el nombre mejor escrito; a igualdad, el más usado en programas */
   const mayus = x => { const t = (x.nombre || '').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g, ''); return t.length > 4 && t === t.toUpperCase(); };
   const puntos = x => (x.video_url ? 3 : 0) + (x.imagen_url ? 2 : 0) + (laminaDe(x.musculo_img_url) || x.musculo_img_url ? 2 : 0) + (x.musculo ? 1 : 0) + (String(x.descripcion || '').trim().length > 20 ? 1.5 : x.descripcion ? 0.5 : 0) - (mayus(x) ? 0.5 : 0) + Math.min(1, (usos[x.id] || 0) / 50);
-  const mejor = xs.slice().sort((a, b) => puntos(b) - puntos(a) || (usos[b.id] || 0) - (usos[a.id] || 0))[0];
+  /* Si has buscado en cuál integrarlo, se queda ese: lo has decidido tú */
+  const dest = S.ejDe && xs.length === 2 ? xs.find(x => x.id !== S.ejDe) : null, mejor = dest || xs.slice().sort((a, b) => puntos(b) - puntos(a) || (usos[b.id] || 0) - (usos[a.id] || 0))[0];
   const tiene = x => [['Vídeo', !!x.video_url], ['Foto', !!x.imagen_url], ['Lámina', !!x.musculo_img_url], ['Músculo', !!x.musculo], ['Descripción', !!String(x.descripcion || '').trim()]];
   const porque = (() => { const o = xs.filter(x => x !== mejor), gana = tiene(mejor).filter(([k, v], i) => v && o.some(x => !tiene(x)[i][1])).map(([k]) => k.toLowerCase());
     return gana.length ? `Tiene ${gana.join(', ')} que ${o.length === 1 ? 'el otro no tiene' : 'a otros les falta'}${mayus(mejor) ? '' : o.some(mayus) ? ' y el nombre está mejor escrito' : ''}.` : (usos[mejor.id] || 0) > Math.max(0, ...o.map(x => usos[x.id] || 0)) ? 'Tienen la misma información; este es el que más usan tus programas.' : 'Tienen la misma información: da igual cuál; con «Completar» no se pierde nada.'; })();
   abrirSheet(`<form class="stack" id="f-int"><h2>Integrar ${xs.length} ejercicios</h2>
     <p class="small muted">Elige el ejercicio con el que te quedas. Los demás se eliminan y todos los entrenos, plantillas y contextos que los usaban pasan a usar el elegido (no se borra nada de los alumnos).</p>
-    <div class="aprox small" style="border-left:4px solid #C9A227">⭐ <b>Te recomiendo quedarte con «${esc(mejor.nombre)}».</b> ${esc(porque)}</div>
-    <div class="stack" style="gap:6px">${xs.map(x => `<label class="card row" style="gap:10px;align-items:center;cursor:pointer"><input type="radio" name="int-p" value="${x.id}" ${x.id === mejor.id ? 'checked' : ''} style="width:22px;height:22px;flex:none">${x.imagen_url ? `<img src="${esc(x.imagen_url)}" alt="" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex:none">` : ''}<div class="grow"><b>${esc(x.nombre)}</b>${x.id === mejor.id ? ' <span class="pill gold">⭐ Recomendado</span>' : ''}<div class="small muted">${esc(x.musculo || 'Sin músculo')}${usos[x.id] != null ? ` · en ${usos[x.id]} ${usos[x.id] === 1 ? 'entreno' : 'entrenos'}` : ''}</div><div class="chips" style="gap:4px;margin-top:4px"><span class="pill ${x.video_url ? 'ok' : 'warn'}">${x.video_url ? 'Vídeo' : 'Sin vídeo'}</span><span class="pill ${x.imagen_url ? 'ok' : 'warn'}">${x.imagen_url ? 'Foto' : 'Sin foto'}</span>${x.musculo_img_url ? '' : '<span class="pill warn">Sin músculo</span>'}${x.descripcion ? '' : '<span class="pill warn">Sin descripción</span>'}</div></div></label>`).join('')}</div>
+    <div class="aprox small" style="border-left:4px solid #C9A227">${dest ? `🔗 <b>Te quedas con «${esc(dest.nombre)}», el que has elegido.</b> ${puntos(dest) < puntos(xs.find(x => x !== dest)) ? 'Ojo: el otro tiene más información. Con «Completar» no se pierde.' : `«${esc(xs.find(x => x !== dest).nombre)}» desaparece.`}` : `⭐ <b>Te recomiendo quedarte con «${esc(mejor.nombre)}».</b> ${esc(porque)}`}</div>
+    <div class="stack" style="gap:6px">${xs.map(x => `<label class="card row" style="gap:10px;align-items:center;cursor:pointer"><input type="radio" name="int-p" value="${x.id}" ${x.id === mejor.id ? 'checked' : ''} style="width:22px;height:22px;flex:none">${x.imagen_url ? `<img src="${esc(x.imagen_url)}" alt="" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex:none">` : ''}<div class="grow"><b>${esc(x.nombre)}</b>${x.id === mejor.id ? ` <span class="pill gold">${dest ? 'Elegido' : '⭐ Recomendado'}</span>` : ''}<div class="small muted">${esc(x.musculo || 'Sin músculo')}${usos[x.id] != null ? ` · en ${usos[x.id]} ${usos[x.id] === 1 ? 'entreno' : 'entrenos'}` : ''}</div><div class="chips" style="gap:4px;margin-top:4px"><span class="pill ${x.video_url ? 'ok' : 'warn'}">${x.video_url ? 'Vídeo' : 'Sin vídeo'}</span><span class="pill ${x.imagen_url ? 'ok' : 'warn'}">${x.imagen_url ? 'Foto' : 'Sin foto'}</span>${x.musculo_img_url ? '' : '<span class="pill warn">Sin músculo</span>'}${x.descripcion ? '' : '<span class="pill warn">Sin descripción</span>'}</div></div></label>`).join('')}</div>
     <label class="row small" style="gap:8px"><input type="checkbox" id="int-c" checked style="width:auto"> Completar el elegido con lo que le falte (vídeo, foto, músculo, descripción) usando lo de los otros</label>
     <p class="err" id="int-err"></p><button class="btn full" type="submit" id="int-b">Integrar</button><button class="btn ghost full" type="button" data-act="cerrarSheet">Cancelar</button></form>`);
   $('#f-int').addEventListener('submit', async e => {
@@ -8667,7 +8709,7 @@ async function formIntegrarEj() {
     try {
       const { error } = await sb.rpc('fusionar_ejercicios', { principal: p, duplicados: otros.map(x => x.id), completar: $('#int-c').checked });
       if (error) throw /fusionar_ejercicios|function/i.test(error.message || '') ? new Error('Falta ejecutar el Bloque 65 en Supabase.') : error;
-      S.ejSel = []; if (S.ejDe) { S.ejDe = null; S.ejInt = false; } cerrarSheet(); toast(`Integrados: te quedas con «${pn}»`); await cargarAlumno(S.user.id); await cargarPlantillas(); render();
+      const va = S.ejDe ? finIntegrar() : null; S.ejSel = []; cerrarSheet(); toast(`Integrados: te quedas con «${pn}»`); await cargarAlumno(S.user.id); await cargarPlantillas(); render(); va?.();
     } catch (err) { bt.disabled = false; bt.textContent = 'Integrar'; $('#int-err').textContent = err.message || 'No se ha podido integrar.'; console.error(err); }
   });
 }
@@ -12155,7 +12197,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v715';
+const APP_VER = 'v716';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12438,10 +12480,10 @@ document.addEventListener('click', async e => {
     case 'cerrarSub': S.fichaSub = null; render(); window.scrollTo(0, 0); break;
     case 'editarComidas': formComidas(); break;
     case 'bibVista': S.bibVista = b.dataset.v; render(); break;
-    case 'ejModoInt': S.ejInt = !S.ejInt; S.ejSel = []; S.ejDup = false; S.ejDe = null; render(); break;
-    case 'ejIntDe': S.ejInt = true; S.ejDup = false; S.ejDe = +b.dataset.id; S.ejSel = [+b.dataset.id]; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); break;
+    case 'ejModoInt': if (S.ejDe) { const va = finIntegrar(); render(); va(); break; } S.ejInt = !S.ejInt; S.ejSel = []; S.ejDup = false; render(); break;
+    case 'ejIntDe': S.ejInt = true; S.ejDup = false; S.ejDe = +b.dataset.id; S.ejSel = [+b.dataset.id]; S.ejIntQ = ''; S.ejY = window.scrollY; render(); window.scrollTo(0, 0); break;
     case 'ejDup': S.ejDup = !S.ejDup; render(); break;
-    case 'ejSel': { const id = +b.dataset.id, l = S.ejSel || []; S.ejSel = l.includes(id) ? l.filter(x => x !== id) : [...l, id]; render(); if (S.ejDe && S.ejSel.length === 2) formIntegrarEj(); break; }
+    case 'ejSel': { const id = +b.dataset.id, l = S.ejSel || []; if (S.ejDe) { S.ejSel = [S.ejDe, id]; formIntegrarEj(); break; } S.ejSel = l.includes(id) ? l.filter(x => x !== id) : [...l, id]; render(); break; }
     case 'ejIntegrar': formIntegrarEj(); break;
     case 'nuevoMetodo': formMetodo(null); break;
     case 'editarMetodo': formMetodo(+b.dataset.id); break;
@@ -12892,6 +12934,7 @@ document.addEventListener('input', e => {
   if (e.target.dataset?.tanda && S.sesion && !S.sesion.valores[e.target.id.slice(3)]) { (S.sesion.borr ||= {})[e.target.id] = e.target.value; return; }
   if (e.target.id === 'al-busca' || e.target.id === 'lat-busca') { S.alF.q = e.target.value; S.alLim = 50; const o = e.target.id === 'al-busca' ? $('#lat-busca') : $('#al-busca'); if (o) o.value = e.target.value; aplicarFiltroAl();
     if ($('#lat-al')) { const tmp = document.createElement('div'); tmp.innerHTML = vLateral(S.ctab); const n = tmp.querySelector('#lat-al'); if (n) $('#lat-al').replaceWith(n); } return; }
+  if (e.target.id === 'ej-int-b') { S.ejIntQ = e.target.value; const r = $('#ej-int-r'); if (r) r.innerHTML = resIntegrar(); return; }
   if (e.target.id === 'ej-buscar') { S.filtroEj = e.target.value; const pos = e.target.selectionStart; render(); const i = $('#ej-buscar'); i.focus(); try { i.setSelectionRange(pos, pos); } catch (er) { } }
   if (e.target.id === 'k-mot') $('#k-mot-v').textContent = e.target.value + '/10';
   if (e.target.id === 'k-nut') $('#k-nut-v').textContent = e.target.value + ' %';
