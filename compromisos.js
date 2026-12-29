@@ -17,13 +17,15 @@ const Compromisos = (() => {
     fin: { n: 'Fin de proceso', uno: 'Fin de proceso', ico: '🏁', min: 10, hacer: 'Hablar de extensión o cierre' },
     blq: { n: 'Bloques por preparar', uno: 'Siguiente bloque', ico: '🧱', min: 30, hacer: 'Preparar el siguiente bloque de entrenamiento' },
     nblq: { n: 'Focos de alimentación por decidir', uno: 'Siguiente foco de alimentación', ico: '🥗', min: 5, hacer: 'Decidir su siguiente bloque de alimentación (repetir, alargar u otro)' },
+    fduda: { n: 'Preguntas sobre comidas', uno: 'Pregunta sobre una comida', ico: '🍽️', min: 4, hacer: 'Responderle en la foto' },
+    fotos: { n: 'Fotos de comida por revisar', uno: 'Revisión de fotos', ico: '📷', min: 8, hacer: 'Verlas juntas y cerrar con una nota corta' },
     gasto: { n: 'Pagos a realizar', uno: 'Pago a realizar', ico: '🧾', min: 5, hacer: 'Pagarlo y marcarlo como pagado' },
     /* Piloto de seguimiento simplificado (seguimiento.js) */
     ayuda: { n: 'Peticiones de ayuda', uno: 'Petición de ayuda', ico: '🆘', min: 10, hacer: 'Responderle por chat' },
     chat: { n: 'Mensajes sin responder', uno: 'Mensaje sin responder', ico: '💬', min: 5, hacer: 'Responderle por chat' },
     ajuste: { n: 'Conversaciones de ajuste', uno: 'Conversación de ajuste', ico: '🤝', min: 15, hacer: 'Proponerle una conversación corta para ajustar el seguimiento' },
   };
-  const ORDEN = ['ayuda', 'chat', 'ajuste', 'rev', 'dev', 'blq', 'nblq', 'acc', 'tarea', 'pausa', 'bono', 'fin', 'cobro', 'gasto'];
+  const ORDEN = ['ayuda', 'chat', 'fduda', 'ajuste', 'rev', 'dev', 'fotos', 'blq', 'nblq', 'acc', 'tarea', 'pausa', 'bono', 'fin', 'cobro', 'gasto'];
   const VIVOS = ['pendiente', 'programada', 'en_curso', 'esperando'];
   const EST = { pendiente: ['', 'Pendiente'], hoy: ['blue', 'Para hoy'], programado: ['', 'Programado'], en_curso: ['blue', 'En curso'], esperando: ['gold', 'Esperando respuesta'], resuelto: ['ok', 'Resuelto'] };
   const tipoDe = id => String(id || '').split(':')[0];
@@ -183,6 +185,7 @@ const Compromisos = (() => {
     if (x.tipo === 'tarea') return irA(x.aid, { tab: 'resumen' });
     if (x.tipo === 'blq') return irA(x.aid, { fn: () => formBloqueEnt(null, { prev: x.bloque }) });
     if (x.tipo === 'nblq') return irA(x.aid, { tab: 'nutri', ancla: 'nu-blq', fn: () => Nutricion.nbForm(-1) });
+    if (x.tipo === 'fotos' || x.tipo === 'fduda') return irA(x.aid, { tab: 'nutri', fn: () => Nutricion.formFotos() });
     if (x.tipo === 'rev') return irA(x.aid, { fn: () => formRevision(x.n, null) });
     if (x.tipo === 'ayuda' || x.tipo === 'chat') { S.cqLista = false; return Consultas.accion({ dataset: { q: 'hilo', v: x.aid }, closest: () => null }); }
     if (x.tipo === 'ajuste') return irA(x.aid, { tab: 'checkins' });

@@ -4367,6 +4367,16 @@ function modalidadSrv(v) {
 const esBono = v => !!v && modalidadSrv(v) === 'presencial' && (v.modalidad ? !v.meses : /bono/i.test(v.producto || ''));
 /* Seguimiento = revisión mensual, check-in semanal y avisos (a ti y al alumno). El bono no lo lleva salvo que lo marques */
 const conSeguimiento = v => !!v && (v.seguimiento != null ? !!v.seguimiento : !esBono(v));
+/* Sobre todo online: su contrato dice presencial o híbrido, pero como mucho hay una sesión al mes contigo. Devuelve el motivo (o null) */
+function sobreOnline(v) {
+  if (!v || v.modulo_futbol || !(v.modulo_entreno ?? true) || modalidadSrv(v) === 'online') return null;
+  const n = v.pt_frecuencia === '1m' ? 1 : FRECUENCIAS[v.pt_frecuencia] ? 9 : v.sesiones_incluidas && v.meses ? v.sesiones_incluidas / v.meses : null;
+  if (n != null) return n <= 1 ? 'sobre todo online, con 1 presencial al mes o menos' : null;
+  /* Sin frecuencia escrita: lo que ha pasado en 8 semanas */
+  const d0 = sumaDias(hoyISO(), -56), de = l => (l || []).filter(x => x.alumno_id === v.alumno_id && x.fecha >= d0 && x.fecha <= hoyISO());
+  const pr = de(S.c?.presenciales).filter(p => ['dada', 'tarde', 'programada'].includes(p.estado)).length, en = new Set(de(S.c?.sesiones).filter(x => !x.previa).map(x => x.fecha)).size;
+  return pr <= 2 && en >= 8 ? `sobre todo online: ${pr} presencial${pr === 1 ? '' : 'es'} y ${en} días de entreno en 8 semanas` : null;
+}
 function modalidadDe(id) {
   const v = srvDe(id); if (!v) return 'Sin servicio';
   return esBono(v) ? 'Bono' : TIPOS_PROG[modalidadSrv(v)];
@@ -4531,7 +4541,8 @@ const Novedades = (() => {
     (f.ses || []).filter(x => x.fecha >= d).forEach(x => {
       [{ t: x.nota }, ...(x.comentarios || []).map(o => o && { t: o.texto, n: o.nombre, es: o.es })].forEach((o, i) => { if (!o?.t || !String(o.t).trim()) return;
         N.entreno.push({ k: `e:${x.id}:${i}`, ico: '💬', txt: `Comentario en su ${o.n ? 'ejercicio' : 'entreno'} del ${fCorta(x.fecha)}: «${corta((o.n ? o.n + ': ' : '') + o.t)}»`, ses: x.id, es: o.es }); }); });
-    (com.data || []).filter(x => (x.foto || x.fotos?.length) && x.fecha >= d).forEach(x => N.nutri.push({ k: `n:${x.id}`, ico: '📷', txt: `Foto de comida · ${fCorta(x.fecha)}${x.momento ? ' · ' + x.momento : ''}${x.plato ? ' · ' + corta(x.plato) : ''}`, sub: 'alimentacion' }));
+    /* Fotos de comida: una sola novedad para todas; se ven y se cierran juntas en «Su foco de alimentación» */
+    { const P = Nutricion.fotosPend(aid, com.data || []), l = [...P.preg, ...P.info]; if (l.length) N.nutri.push({ k: `ng:${Math.max(...l.map(x => +x.id))}`, ico: '📷', txt: 'Fotos de comida por revisar' }); }
     (f.med || []).filter(x => x.fecha >= d).forEach(x => N.progreso.push({ k: `p:${x.id}`, ico: '📏', txt: `Nueva medición del ${fCorta(x.fecha)}${x.peso != null ? ' · ' + fmtNum(x.peso, 1) + ' kg' : ''}` }));
     const porDia = {}; (fp.data || []).forEach(x => porDia[x.fecha] = (porDia[x.fecha] || 0) + 1);
     Object.entries(porDia).forEach(([fe, n]) => N.medidas.push({ k: `f:${fe}`, ico: '📸', txt: `${n} ${n === 1 ? 'foto' : 'fotos'} de progreso · ${fCorta(fe)}` }));
@@ -4552,7 +4563,7 @@ const Novedades = (() => {
     f.novMostrar.forEach(x => { if (!l.includes(x.k)) l.push(x.k); }); if (l.length > 300) l.splice(0, l.length - 300);
     const val = JSON.stringify(v); (S.c.fiscal ||= {}).nov_vistas = val; sb.from('ajustes_privados').upsert({ clave: 'nov_vistas', valor: val }, { onConflict: 'clave' }).then(() => { }, () => { });
   }
-  const tarjeta = (f, tab) => { const L = f?.novTab === tab ? (f.novMostrar || []) : []; return L.length ? `<div class="av-rojo"><div class="av-rojo-t">🔴 ${L.length === 1 ? '1 novedad' : L.length + ' novedades'} · toca para verla</div>${L.map(x => `<button type="button" class="linkbtn small" data-act="novVer" data-aid="${f.id}" data-k="${esc(x.k)}"${x.ses ? ` data-ses="${x.ses}"` : ''}${x.es ? ` data-es="${x.es}"` : ''}${x.sub ? ` data-sub="${x.sub}"` : ''} style="display:block;text-align:left;padding:6px 0;color:inherit;text-decoration:none">${x.ico} <span style="text-decoration:underline dotted">${esc(x.txt)}</span> ›</button>`).join('')}</div>` : ''; };
+  const tarjeta = (f, tab) => { const L = tab === 'nutri' ? [] : f?.novTab === tab ? (f.novMostrar || []) : []; return L.length ? `<div class="av-rojo"><div class="av-rojo-t">🔴 ${L.length === 1 ? '1 novedad' : L.length + ' novedades'} · toca para verla</div>${L.map(x => `<button type="button" class="linkbtn small" data-act="novVer" data-aid="${f.id}" data-k="${esc(x.k)}"${x.ses ? ` data-ses="${x.ses}"` : ''}${x.es ? ` data-es="${x.es}"` : ''}${x.sub ? ` data-sub="${x.sub}"` : ''} style="display:block;text-align:left;padding:6px 0;color:inherit;text-decoration:none">${x.ico} <span style="text-decoration:underline dotted">${esc(x.txt)}</span> ›</button>`).join('')}</div>` : ''; };
   return { cargar, num, ver, tarjeta, abierta, quitar: (f, k) => { if (f?.novMostrar) f.novMostrar = f.novMostrar.filter(x => x.k !== k); } };
 })();
 async function abrirFicha(id) {
@@ -5485,7 +5496,7 @@ async function irA(aid, o = {}) {
   if (o.ancla) resaltar(o.ancla);
 }
 /* Cada dato de la ficha lleva a de dónde sale: «tipo|destino|ancla» */
-const destComp = x => ({ rev: `guiada|${x.n || ''}`, dev: 'tab|checkins|ac-chk', cobro: 'tab|pagos', fin: 'tab|plan', pausa: 'tab|plan', acc: 'tab|resumen|ac-prox', tarea: 'tab|resumen' })[x.tipo] || 'tab|plan';
+const destComp = x => ({ rev: `guiada|${x.n || ''}`, dev: 'tab|checkins|ac-chk', cobro: 'tab|pagos', fin: 'tab|plan', pausa: 'tab|plan', acc: 'tab|resumen|ac-prox', tarea: 'tab|resumen', nblq: 'tab|nutri|nu-caso', fotos: 'tab|nutri|nu-caso', fduda: 'tab|nutri|nu-caso' })[x.tipo] || 'tab|plan';
 function fIr(d) {
   const aid = S.ficha?.id; if (!aid || !d) return; const [k, a, b] = d.split('|');
   if (k === 'obj') return formBloquesProceso();
@@ -5790,10 +5801,10 @@ function tdAlertasNegocio() {
 }
 /* Cola única del piloto: lo de sus alumnos, separado en Necesita respuesta / Revisión programada / Sin información */
 function vColaPiloto() {
-  if (typeof Seg === 'undefined') return ''; const l = Compromisos.abiertos().filter(x => x.aid && Seg.enPiloto(x.aid)).sort(Compromisos.ordenar); if (!l.length && !(S.c.perfiles || []).some(a => esCliente(a) && Seg.enPiloto(a.id))) return '';
+  if (typeof Seg === 'undefined') return ''; const l = Compromisos.abiertos().filter(x => x.aid && Seg.enCola(x.aid)).sort(Compromisos.ordenar); if (!l.length && !(S.c.perfiles || []).some(a => esCliente(a) && Seg.enCola(a.id))) return '';
   const G = [['respuesta', '💬 Necesita respuesta'], ['programada', '🗓 Revisión programada'], ['sininfo', '❔ Sin información'], ['gestion', '🧾 Gestión']];
-  return `<section class="section" id="cola-piloto"><div class="section-head"><h2>Seguimiento · piloto</h2><span class="pill blue">${l.length}</span></div>${Seg.capacidad(l)}
-    ${l.length ? G.map(([k, t]) => { const g = l.filter(x => Seg.grupo(x.tipo) === k); return g.length ? `<div class="card stack" style="gap:6px;margin-top:8px"><b class="small">${t} · ${g.length}</b>${g.map(x => Compromisos.fila(x, true, false)).join('')}</div>` : ''; }).join('') : '<div class="card small muted">✓ Nada pendiente con los alumnos del piloto</div>'}</section>`;
+  return `<section class="section" id="cola-piloto"><div class="section-head"><h2>Seguimiento online</h2><span class="pill blue">${l.length}</span></div>${Seg.capacidad(l)}
+    ${l.length ? G.map(([k, t]) => { const g = l.filter(x => Seg.grupo(x.tipo) === k); return g.length ? `<div class="card stack" style="gap:6px;margin-top:8px"><b class="small">${t} · ${g.length}</b>${g.map(x => Compromisos.fila(x, true, false)).join('')}</div>` : ''; }).join('') : '<div class="card small muted">✓ Nada pendiente con tus alumnos online</div>'}</section>`;
 }
 function vTuDia() {
   const f = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -12052,7 +12063,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v713';
+const APP_VER = 'v714';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12556,6 +12567,7 @@ document.addEventListener('click', async e => {
     case 'segAyuda': Seg.formAyuda(false); break;
     case 'segBloqueo': Seg.formAyuda(true); break;
     case 'segAcuerdo': Seg.formAcuerdo(b.dataset.id); break;
+    case 'segCola': await Seg.guardarAv(b.dataset.id, av => { av.cola = b.dataset.v === '1'; }); toast(b.dataset.v === '1' ? 'En tu cola online' : 'Fuera de tu cola online'); break;
     case 'segPiloto': await Seg.guardarAv(b.dataset.id, av => { av.piloto = b.dataset.v === '1'; }); toast(b.dataset.v === '1' ? 'En el piloto' : 'Fuera del piloto: todo como antes'); break;
     case 'semcModo': { S.semCModo = b.dataset.m; const E = S.editor, f = S.ficha; if (!E || !f || f.id !== E.alumnoId) { render(); break; }
       const L = f.semFut || lunesDe(hoyISO()), c = ctxEnSemana(semanasAj(f), L), pat = patronSemana(f, L).pr || f.progFull, dia = E.dia;

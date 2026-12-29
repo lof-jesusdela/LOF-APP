@@ -57,8 +57,11 @@ const Nutricion = (() => {
     f.comErr = !!r.error; f.comidas = r.data || [];
     const fotos = f.comidas.filter(x => x.fecha >= sumaDias(hoyISO(), -60)).flatMap(fotosDe); if (fotos.length) pedirFotos(fotos);
   }
+  const DIAS_FOTOS = 21;   /* las fotos más antiguas ya no piden revisión */
   async function cargarCoach(c) {
-    const [r, pl] = await Promise.all([sb.from('comidas_registro').select('id,alumno_id').eq('compartido', true).is('coach_estado', null), sb.from('planificacion').select('alumno_id,clave,visible,contenido,imagenes,datos').eq('seccion', 'alimentacion')]);
+    const [r, pl, fo] = await Promise.all([sb.from('comidas_registro').select('id,alumno_id').eq('compartido', true).is('coach_estado', null), sb.from('planificacion').select('alumno_id,clave,visible,contenido,imagenes,datos').eq('seccion', 'alimentacion'),
+      sb.from('comidas_registro').select('id,alumno_id,fecha,momento,foto,nota,plato,compartido,coach_estado,coach_nota').not('foto', 'is', null).gte('fecha', sumaDias(hoyISO(), -DIAS_FOTOS))]);
+    c.fotosNu = fo.error ? [] : (fo.data || []);
     c.creacionesNuevas = r.error ? [] : (r.data || []);
     // mismo criterio que ve el alumno: un apartado publicado con contenido (texto, archivos o datos del plan)
     c.conPlanNutri = new Set((pl.data || []).filter(x => x.visible !== false && !esInc(x) && tiene(x)).map(x => x.alumno_id));
@@ -602,7 +605,7 @@ const Nutricion = (() => {
     $('#f-nun').addEventListener('submit', async e => {
       e.preventDefault(); const t = $('#nun-t').value.trim() || null, c = { coach_nota: t, coach_estado: x.coach_estado || 'visto' }, antes = x.coach_nota || null;
       const { error } = await sb.from('comidas_registro').update(c).eq('id', id); if (error) return fallo(error);
-      Object.assign(x, c); if (S.c?.creacionesNuevas) S.c.creacionesNuevas = S.c.creacionesNuevas.filter(z => z.id !== id);
+      Object.assign(x, c); if (typeof Compromisos !== 'undefined') Compromisos.invalidar(); if (S.c?.creacionesNuevas) S.c.creacionesNuevas = S.c.creacionesNuevas.filter(z => z.id !== id);
       /* También le llega al chat, con la foto de la comida, y le avisa al móvil */
       let chat = false; if (t && t !== antes) { try { await Consultas.mensajeJesus(x.alumno_id || f.id, Consultas.marcaComida(x, fotosDe(x)[0]) + t); chat = true; } catch (er) { console.warn(er); } }
       cerrarSheet(); toast(chat ? 'Respuesta guardada y enviada a su chat' : 'Respuesta guardada'); render();
@@ -689,6 +692,7 @@ const Nutricion = (() => {
       case 'nuIrDiario': (S.nPl ||= {}).comidas = true; S.tab = 'nutri'; S.nDoc = null; S.nDia = b.dataset.f; render(); setTimeout(() => document.getElementById('nu-diario')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); break;
       case 'nuEstado': await estado(+b.dataset.id, b.dataset.v); break;
       case 'nuNota': formNota(+b.dataset.id); break;
+      case 'nuFotos': await formFotos(); break;
       case 'nuPrev': S.nDoc = null; await abrirSub('nutriPrev'); break;
     }
   });
@@ -1568,6 +1572,114 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       } catch (err) { console.error(err); btn.disabled = false; btn.textContent = 'Guardar'; $('#f7-err').textContent = 'No se ha podido subir' + (err?.message && !/fetch|network/i.test(err.message) ? ` (${err.message.slice(0, 100)})` : '. Revisa la conexión.'); }
     });
   }
+  /* ---------- Caso de un vistazo y fotos por revisar (fase 4, 29 dic) ----------
+     Las fotos se revisan juntas, por alumno y período, y se cierran con una sola nota (acierto, ajuste, siguiente acción) que queda en su
+     historial: fila privada «inc-fotos» de planificacion (visible: false), sin tabla nueva. Lo que no se sabe se dice, no se suspende. */
+  const CL_FOTOS = 'inc-fotos';
+  const revFotos = aid => (S.ficha?.id === aid && S.ficha.plan ? S.ficha.plan : S.c?.planNutri?.[aid] || []).find(x => x.clave === CL_FOTOS)?.datos?.rev || [];
+  const filasFotos = aid => S.ficha?.id === aid && S.ficha.comidas ? S.ficha.comidas : (S.c?.fotosNu || []).filter(x => x.alumno_id === aid);
+  /* Espera respuesta: la compartió contigo o te pregunta algo, y aún no la has contestado ni marcado como vista */
+  const esPregunta = x => !x.coach_nota && !x.coach_estado && (!!x.compartido || /\?/.test(x.nota || ''));
+  const ordFoto = (a, b) => a.fecha.localeCompare(b.fecha) || (+a.id - +b.id);
+  function fotosPend(aid, filas) {
+    const ult = Math.max(0, ...revFotos(aid).map(r => +r.hasta_id || 0)), d0 = sumaDias(hoyISO(), -DIAS_FOTOS);
+    const l = (filas || filasFotos(aid)).filter(x => fotosDe(x).length && x.fecha >= d0).sort(ordFoto), preg = l.filter(esPregunta), info = l.filter(x => !esPregunta(x) && !x.coach_nota && +x.id > ult);
+    return { preg, info, n: preg.length + info.length };
+  }
+  const rangoF = l => { const a = l[0].fecha, b = l[l.length - 1].fecha; return a === b ? `del ${fCorta(a)}` : `del ${fCorta(a)} al ${fCorta(b)}`; };
+  const nFotos = l => l.reduce((t, x) => t + fotosDe(x).length, 0);
+  /* Foco de alimentación visto por el coach: vigente, por empezar, vencido o ninguno (nunca se inventa) */
+  function focoCoach(srv) {
+    const L = typeof NuBloques !== 'undefined' ? NuBloques.de(srv) : [], hoy = hoyISO(), p = prioridad({ servicio: srv }), f = srv?.foco;
+    if (p?.de === 'bloque') { const u = L[L.length - 1], v = hoy > u.fin; return { k: v ? 'vencido' : 'vigente', t: p.t, x: p.x, cuando: v ? `Terminó el ${fCorta(u.fin)} y no has puesto el siguiente` : p.cuando, bloque: true }; }
+    if (p) return { k: 'vigente', t: p.t, x: '', cuando: p.cuando };
+    if (L.length && L[0].ini > hoy) return { k: 'futuro', t: L[0].t, x: L[0].d || '', cuando: `Empieza el ${fCorta(L[0].ini)}`, bloque: true };
+    if (f?.tipo && !focoVigente(srv) && (['alimentacion', 'foto_comida'].includes(f.tipo) || (f.texto && RE_ALI.test(norm(f.texto))))) return { k: 'vencido', t: Foco.titulo(f), x: '', cuando: +f.dias ? `Terminó el ${fCorta(sumaDias(f.desde || hoy, +f.dias - 1))}` : `Puesto el ${fCorta(f.desde || hoy)}, sin fecha de fin` };
+    return { k: 'ninguno' };
+  }
+  function vCaso(f, a) {
+    const srv = srvDe(a.id) || f.srv, hoy = hoyISO(), d0 = sumaDias(hoy, -13), F = focoCoach(srv), P = fotosPend(a.id), revs = revFotos(a.id);
+    const com = (f.comidas || []).filter(x => x.fecha >= d0 && x.fecha <= hoy), reg = (S.c?.diario || []).filter(r => r.alumno_id === a.id && r.fecha >= d0 && r.fecha <= hoy);
+    const dias = new Set([...com.map(x => x.fecha), ...reg.filter(r => r.ingestas != null || (r.fotos || []).length || NuBloques.val(r) != null).map(r => r.fecha)]).size, nf = nFotos(com);
+    const chks = (S.c?.checkins || []).filter(k => k.alumno_id === a.id).sort((x, y) => y.semana_inicio.localeCompare(x.semana_inicio)), k0 = chks[0];
+    const med = (f.med || []).slice().sort((x, y) => x.fecha.localeCompare(y.fecha)), m0 = med[0], m1 = med[med.length - 1];
+    /* Último obstáculo, con sus palabras */
+    const obs = [...chks.filter(k => k.dificultades).map(k => ({ f: k.semana_inicio, t: k.dificultades, src: `check-in de la semana del ${fCorta(k.semana_inicio)}` })),
+      ...(S.c?.consultas || []).filter(c => c.alumno_id === a.id && c.tema === 'bloqueo' && c.texto).map(c => ({ f: String(c.creado_at).slice(0, 10), t: c.texto, src: `te lo escribió el ${fCorta(String(c.creado_at).slice(0, 10))}` }))].sort((x, y) => y.f.localeCompare(x.f))[0];
+    /* Tu última decisión: revisión de fotos, devolución semanal o revisión mensual, la más reciente */
+    const dec = [...revs.map(r => ({ f: r.f, t: r.ajuste || r.accion, src: `revisión de fotos del ${fCorta(r.f)}` })), ...(f.devoluciones || []).map(d => ({ f: sumaDias(d.semana_inicio, 6), t: d.ajuste || d.prioridad, src: `devolución de la semana del ${fCorta(d.semana_inicio)}` })),
+      ...(S.c?.revisiones || []).filter(r => r.alumno_id === a.id && r.estado !== 'borrador').map(r => ({ f: r.fecha, t: r.cambia || r.prioridad, src: `revisión mensual del ${fCorta(r.fecha)}` }))].filter(x => x.t).sort((x, y) => String(y.f).localeCompare(String(x.f)))[0];
+    const cita = citaRev(a.id), ctl = cita ? null : (() => { try { return controlesMensuales(srv, sumaDias(hoy, 70)).find(c => c.fecha >= hoy); } catch (e) { return null; } })();
+    const falta = [dias < 14 && (dias ? `Cómo comió ${14 - dias} de los últimos 14 días` : 'Cómo ha comido estos 14 días'), (!k0 || k0.semana_inicio < sumaDias(lunesDe(hoy), -7)) && 'Cómo vivió la semana pasada: no hay check-in', !m1 ? 'Su punto de partida: no hay mediciones' : m1.fecha < sumaDias(hoy, -35) && `Su evolución desde el ${fCorta(m1.fecha)}: es su última medición`].filter(Boolean);
+    const dl = (k, u, n) => m0 && m1 !== m0 && m0[k] != null && m1[k] != null ? `${n} ${m1[k] - m0[k] > 0 ? '+' : ''}${fmtNum(Math.round((m1[k] - m0[k]) * 10) / 10)}${u}` : '', evo = [dl('peso', ' kg', 'Peso'), dl('grasa_pct', ' puntos', 'grasa')].filter(Boolean), obj = objetivoDe(f.ruta);
+    const fila = (t, v, s) => `<div class="nc-f"><span class="nc-l">${t}</span><div class="nc-v">${v}${s ? `<small>${s}</small>` : ''}</div></div>`, nada = t => `<span class="muted">${t}</span>`;
+    const PILL = { vigente: ['ok', 'Vigente'], futuro: ['blue', 'Por empezar'], vencido: ['warn', 'Vencido'], ninguno: ['warn', 'Sin foco'] }[F.k];
+    const mini = [...P.preg, ...P.info].flatMap(fotosDe).slice(0, 5).map(fotoUrl).filter(Boolean);
+    return `<section class="section" id="nu-caso"><div class="card nc">
+      <div class="nc-foco"><div class="row" style="gap:8px"><span class="eyebrow grow">Su foco de alimentación</span><span class="pill ${PILL[0]}">${PILL[1]}</span></div>
+        ${F.k === 'ninguno' ? '<h2>No tiene un foco de alimentación</h2><p>Ahora no ve ninguna tarea concreta de comida. Decide tú cuál.</p>' : `<h2>${esc(F.t)}</h2>${F.x ? `<p>${esc(F.x)}</p>` : ''}<span class="small muted">${esc(F.cuando)}</span>`}
+        ${F.k === 'ninguno' || F.k === 'vencido' ? `<button class="btn sm" data-act="nbEd" data-i="-1">${F.k === 'ninguno' ? 'Decidir su foco' : 'Poner el siguiente'}</button>` : ''}</div>
+      ${P.n ? `<button class="nc-fot" data-act="nuFotos">${mini.length ? `<span class="nc-min">${mini.map(u => `<img src="${esc(u)}" alt="">`).join('')}</span>` : ''}<span class="grow"><b>${P.info.length ? `${nFotos(P.info)} ${nFotos(P.info) === 1 ? 'foto' : 'fotos'} por revisar${P.info.length > 1 ? ' juntas' : ''}` : 'Fotos con pregunta'}</b><small>${esc(rangoF([...P.info, ...P.preg].sort(ordFoto)))}${P.preg.length ? ` · <b>${P.preg.length} ${P.preg.length === 1 ? 'espera' : 'esperan'} respuesta</b>` : ''}</small></span><span aria-hidden="true">›</span></button>` : ''}
+      ${fila('Qué hay', dias ? `<b>${dias} de 14 días</b> con información${nf ? ` · ${nf} ${nf === 1 ? 'foto' : 'fotos'}` : ''}` : nada('Nada apuntado en 14 días'), k0 ? `Último check-in: semana del ${esc(fCorta(k0.semana_inicio))}` : 'Sin check-ins')}
+      ${falta.length ? fila('No sabemos', falta.map(esc).join('<br>'), 'Falta información; no cuenta como incumplimiento') : ''}
+      ${fila('Su obstáculo', obs ? `«${esc(String(obs.t).slice(0, 180))}${String(obs.t).length > 180 ? '…' : ''}»` : nada('No ha contado ninguno'), obs ? esc(obs.src) : '')}
+      ${fila('Tu decisión', dec ? esc(String(dec.t).slice(0, 180)) : nada('Ninguna escrita todavía'), dec ? esc(dec.src) : '')}
+      ${fila('Evolución', evo.length ? esc(evo.join(' · ')) : nada(m1 ? 'Solo hay una medición' : 'Sin mediciones'), [evo.length ? `Desde el ${esc(fCorta(m0.fecha))}` : '', obj ? `Objetivo: ${esc(obj.slice(0, 110))}` : 'Sin objetivo escrito'].filter(Boolean).join(' · '))}
+      ${fila('Próxima revisión', cita ? `<b>${esc(fLarga(cita.fecha))}</b>${cita.hora ? ' · ' + esc(hhmm(cita.hora)) : ''}` : ctl ? `<b>${esc(fLarga(ctl.fecha))}</b>` : nada('Sin fecha'), cita ? 'Reservada' : ctl ? 'Le toca la mensual; sin cita reservada' : '')}
+    </div>${vHistFotos(revs)}</section>`;
+  }
+  const LIN_REV = r => [['✅', 'Acierto', r.acierto], ['🔧', 'Ajuste', r.ajuste], ['➡️', 'Siguiente acción', r.accion]].filter(x => x[2]);
+  const vHistFotos = revs => !revs.length ? '' : `<details class="card nc-h"><summary><b>Revisiones de fotos</b> <span class="muted small">· ${revs.length} · última el ${esc(fCorta(revs[0].f))}</span></summary>${revs.map(r => `<div class="nc-r"><span class="small muted">${esc(fLarga(r.f))} · ${r.n} ${r.n === 1 ? 'foto' : 'fotos'}, ${esc(rangoF([{ fecha: r.desde }, { fecha: r.hasta }]))}${r.enviado ? ' · enviada a su chat' : ''}</span>${LIN_REV(r).map(([i, t, v]) => `<div class="small">${i} <b>${t}:</b> ${esc(v)}</div>`).join('')}</div>`).join('')}</details>`;
+  /* Revisión en conjunto: primero lo que espera respuesta; el resto, por días; una sola nota al final */
+  async function formFotos() {
+    const f = S.ficha, a = S.c.perfiles.find(p => p.id === f?.id); if (!a) return;
+    if (!f.comidas) await cargarFicha(f); if (f.plan === undefined) await cargarPlanificacion(f);
+    const P = fotosPend(a.id), nom = (a.nombre || '').split(' ')[0]; if (!P.n) return toast('No hay fotos por revisar');
+    await pedirFotos([...P.preg, ...P.info].flatMap(fotosDe));
+    const mm = x => x.plato || x.momento || 'Comida', nota = x => notaLimpia(x) || '';
+    const foto = x => fotosDe(x).map(r => { const u = fotoUrl(r); return `<button type="button" class="nf-t" data-nf="${u ? esc(u) : ''}" aria-label="Ampliar: ${esc(mm(x))}">${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : '<span class="small muted">Sin foto</span>'}<span class="nf-m">${esc(mm(x))}</span></button>`; }).join('');
+    const porDia = [...new Set(P.info.map(x => x.fecha))];
+    abrirSheet(`<form class="stack nf" id="f-nf"><div><span class="eyebrow">${esc(a.nombre)}</span><h2 style="margin:4px 0 0">Sus comidas ${esc(rangoF([...P.info, ...P.preg].sort(ordFoto)))}</h2></div>
+      ${P.preg.length ? `<div class="nf-q"><b>Esperan tu respuesta · ${P.preg.length}</b>${P.preg.map(x => `<div class="nf-p"><div class="nf-g uno">${foto(x)}</div><div class="grow"><div class="small">${nota(x) ? `«${esc(nota(x))}»` : 'Ha compartido este plato contigo'}</div><small class="muted">${esc(fCorta(x.fecha))}</small><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="nuNota" data-id="${x.id}">Responder</button><button type="button" class="btn sm ghost" data-nv="${x.id}">Vista</button></div></div></div>`).join('')}</div>` : ''}
+      ${P.info.length ? `<div class="stack" style="gap:16px"><p class="small muted" style="margin:0">${nFotos(P.info)} ${nFotos(P.info) === 1 ? 'foto informativa' : 'fotos informativas'} en ${porDia.length} ${porDia.length === 1 ? 'día' : 'días'}. No hace falta contestar una por una. Toca una para ampliarla.</p>
+        ${porDia.map(d => { const l = P.info.filter(x => x.fecha === d), n = l.filter(nota); return `<div class="nf-d"><b class="small">${esc(fLarga(d))}</b><div class="nf-g">${l.map(foto).join('')}</div>${n.map(x => `<div class="small"><span class="muted">${esc(mm(x))}:</span> ${esc(nota(x))}</div>`).join('')}</div>`; }).join('')}</div>
+      <div class="nf-n"><b>Tu nota para todo el conjunto</b>
+        <label class="f">Acierto<textarea data-nk="acierto" rows="2" placeholder="Qué está funcionando"></textarea></label><label class="f">Ajuste<textarea data-nk="ajuste" rows="2" placeholder="Qué cambiarías"></textarea></label><label class="f">Siguiente acción<textarea data-nk="accion" rows="2" placeholder="Qué hace ${esc(nom)} hasta la próxima revisión"></textarea></label>
+        <p class="err" id="nf-err"></p><button class="btn full" type="submit" value="enviar">Cerrar y enviársela por el chat</button><button class="btn ghost full" type="submit" value="guardar">Cerrar sin enviar (solo la veo yo)</button></div>` : ''}</form>`);
+    const fm = $('#f-nf');
+    /* Si sales a responder una pregunta, lo que llevas escrito te espera al volver */
+    fm.querySelectorAll('[data-nk]').forEach(t => { t.value = f.nfBorr?.[t.dataset.nk] || ''; t.addEventListener('input', () => { (f.nfBorr ||= {})[t.dataset.nk] = t.value; }); });
+    fm.addEventListener('click', async e => {
+      const t = e.target.closest('[data-nf]'), v = e.target.closest('[data-nv]');
+      if (t) { const c = t.closest('.nf-d,.nf-p'), ya = c.querySelector('.nf-big'), mismo = ya?.dataset.u === t.dataset.nf; ya?.remove(); if (!mismo && t.dataset.nf) t.closest('.nf-g').insertAdjacentHTML('afterend', `<img class="nf-big" data-u="${esc(t.dataset.nf)}" src="${esc(t.dataset.nf)}" alt="Foto ampliada">`); }
+      if (e.target.matches('.nf-big')) e.target.remove();
+      if (v) { v.disabled = true; await estado(+v.dataset.nv, 'visto'); Compromisos.invalidar(); if (f.comidas.find(x => x.id === +v.dataset.nv)?.coach_estado) v.closest('.nf-p').remove(); else v.disabled = false; }
+    });
+    fm.addEventListener('submit', async e => {
+      e.preventDefault(); const env = e.submitter?.value === 'enviar', r = {}, bts = fm.querySelectorAll('[type=submit]'); fm.querySelectorAll('[data-nk]').forEach(t => { r[t.dataset.nk] = t.value.trim(); });
+      if (!r.acierto && !r.ajuste && !r.accion) return $('#nf-err').textContent = 'Escribe al menos una de las tres.';
+      bts.forEach(x => { x.disabled = true; });
+      const rev = { f: hoyISO(), desde: P.info[0].fecha, hasta: P.info[P.info.length - 1].fecha, n: nFotos(P.info), hasta_id: Math.max(...P.info.map(x => +x.id)), ...r };
+      try { await guardarRevFotos(f, d => { d.rev = [rev, ...(d.rev || [])].slice(0, 60); }); } catch (err) { bts.forEach(x => { x.disabled = false; }); return fallo(err, 'No se ha podido guardar la revisión. Inténtalo de nuevo.'); }
+      f.nfBorr = null; let ok = false;
+      if (env) { try { await Consultas.mensajeJesus(a.id, [`He revisado tus comidas ${rangoF(P.info)}.`, ...LIN_REV(r).map(([i, t, v]) => `${i} ${t}: ${v}`)].join('\n')); ok = true; await guardarRevFotos(f, d => { if (d.rev?.[0]) d.rev[0].enviado = true; }); } catch (err) { console.warn(err); } }
+      cerrarSheet(); toast(!env ? 'Revisión cerrada' : ok ? 'Revisión cerrada y enviada a su chat' : 'Revisión guardada, pero no se ha enviado al chat'); render();
+    });
+  }
+  async function guardarRevFotos(f, cambia) {
+    await cargarPlanificacion(f); if (f.planErr) throw new Error(f.planErr);
+    const x = f.plan.find(z => z.clave === CL_FOTOS), d = JSON.parse(JSON.stringify(x?.datos || {})); cambia(d);
+    const q = x?.id ? await sb.from('planificacion').update({ datos: d, actualizado_at: new Date().toISOString() }).eq('id', x.id) : await sb.from('planificacion').insert({ alumno_id: f.id, seccion: 'alimentacion', clave: CL_FOTOS, titulo: 'Revisiones de fotos', datos: d, imagenes: [], orden: 92, visible: false });
+    if (q.error) throw q.error; await cargarPlanificacion(f); if (S.c) { (S.c.planNutri ||= {})[f.id] = f.plan.filter(z => z.seccion === 'alimentacion'); Compromisos.invalidar(); }
+  }
+  /* Lo que la cola del coach necesita de su alimentación: preguntas, un solo asunto de fotos por período y el foco que falta */
+  function asuntosNutri(aid, srv) {
+    if (!srv?.modulo_nutricion) return []; const out = [], P = fotosPend(aid), F = focoCoach(srv);
+    if (P.preg.length) out.push({ id: `fduda:${aid}:${P.preg[0].id}`, tipo: 'fduda', aid, t: 'alimentacion', vence: sumaDias(P.preg[0].fecha, 2), titulo: `${P.preg.length} ${P.preg.length === 1 ? 'comida espera' : 'comidas esperan'} tu respuesta`, m: notaLimpia(P.preg[0]) ? `«${notaLimpia(P.preg[0]).slice(0, 90)}»` : '', ev: `Desde el ${fCorta(P.preg[0].fecha)}` });
+    if (P.info.length) out.push({ id: `fotos:${aid}:${P.info[0].id}`, tipo: 'fotos', aid, t: 'alimentacion', vence: sumaDias(P.info[0].fecha, 7), titulo: `${nFotos(P.info)} ${nFotos(P.info) === 1 ? 'foto' : 'fotos'} de comida por revisar`, m: 'Se revisan juntas, con una sola nota', ev: rangoF(P.info).replace(/^d/, 'D') });
+    if (mide(faseCoach(aid)) && (F.k === 'ninguno' || F.k === 'vencido' && !F.bloque)) out.push({ id: `nblq:${aid}:${F.k}`, tipo: 'nblq', aid, t: 'alimentacion', vence: null, titulo: F.k === 'ninguno' ? 'No tiene foco de alimentación' : `Foco vencido: «${F.t}»`, m: '' });
+    return out;
+  }
   /* ---------- Pestaña Nutrición del coach (Jesús, 17 dic · modelo A) ----------
      Una columna en su orden de uso: 1) su metabolismo, sus contextos y cómo ha organizado la semana; 2) sus 14 días (plegado: cada
      entrada es un botón); 3) su foco de alimentación por bloques de semanas (el bloque en curso es lo que mide su anillo); 4) accesos. */
@@ -1575,7 +1687,7 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
     if (f.plan === undefined) { if (!f._nPlan) { f._nPlan = 1; cargarPlanificacion(f).then(() => { if (S.ficha === f) render(); }).catch(e => console.warn(e)); } return '<div class="card small muted">Cargando su nutrición…</div>'; }
     const n = { plan: (f.plan || []).filter(x => x.seccion === 'alimentacion'), url: f.planImg || {}, comidas: f.comidas || [] }, nom = (a?.nombre || '').split(' ')[0] || 'tu alumno';
     const fz = faseCoach(a.id), r = resumenInc(n.plan), en14 = fz === 'recogida' || (!!r.inicio && diaInc(r) <= 14);
-    return `<div class="nt">${vMetabCoach(n, f, a)}${vIncCoach(f, a, { plegado: true, abierto: en14 })}${vBloquesCoach(f, a)}
+    return `<div class="nt">${vCaso(f, a)}${vMetabCoach(n, f, a)}${vIncCoach(f, a, { plegado: true, abierto: en14 })}${vBloquesCoach(f, a)}
       <section class="section"><div class="nt-links"><button class="btn ghost" data-act="fichaSub" data-s="plan">📑 Su plan de alimentación · editar</button><button class="btn ghost" data-act="fichaSub" data-s="alimentacion">📊 Todo su seguimiento ›</button></div><button class="linkbtn small" data-act="nuPrev" style="margin-top:8px">👁 Ver su Nutrición tal como la ve ${esc(nom)}</button></section></div>`;
   }
   function vMetabCoach(n, f, a) {
@@ -1883,5 +1995,5 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       '\nCONCLUSIONES DE JESÚS', ...CONC.filter(([k]) => c[k]).map(([k, tt]) => `${tt}: ${c[k]}`), (c.pasos || []).length ? 'Primeros pasos:\n' + c.pasos.map((p, i) => `${i + 1}. ${p}`).join('\n') : ''].filter(v => v !== '').join('\n');
     try { await navigator.clipboard.writeText(t); toast('Copiado: pégalo en ChatGPT junto al resto de su información'); } catch (e) { abrirSheet(`<div class="stack"><h2>Copia este texto</h2><textarea rows="16" style="font-size:12px">${esc(t)}</textarea></div>`); }
   }
-  return { CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, flexMax, prioridad, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), vTabCoach: aislar(vTabCoach), nbForm, semana1Activa: () => !!semana1(S.d?.nutri, S.d), vSemana1Hoy: aislar(() => vSemana1(S.d?.nutri, S.d, true)), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe, ctxDiaInfo, ponerHoy, ctxEnDiario };
+  return { CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, flexMax, prioridad, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), vTabCoach: aislar(vTabCoach), fotosPend, rangoF, nFotos, focoCoach, formFotos, asuntosNutri, nbForm, semana1Activa: () => !!semana1(S.d?.nutri, S.d), vSemana1Hoy: aislar(() => vSemana1(S.d?.nutri, S.d, true)), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe, ctxDiaInfo, ponerHoy, ctxEnDiario };
 })();

@@ -49,7 +49,7 @@ const Seg = (() => {
       return sem.filter(l => !checkins.some(c => c.semana_inicio === l));
     },
     /* Clasificación de un asunto de la cola */
-    grupo(tipo) { return ['ayuda', 'chat', 'dev'].includes(tipo) ? 'respuesta' : ['rev', 'acc'].includes(tipo) ? 'programada' : ['ajuste', 'sininfo'].includes(tipo) ? 'sininfo' : 'gestion'; },
+    grupo(tipo) { return ['ayuda', 'chat', 'dev', 'fduda'].includes(tipo) ? 'respuesta' : ['rev', 'acc', 'fotos', 'nblq'].includes(tipo) ? 'programada' : ['ajuste', 'sininfo'].includes(tipo) ? 'sininfo' : 'gestion'; },
     /* Un aviso de registro opcional solo cuenta si forma parte del acuerdo */
     avisoOpcional(tipo, acuerdo) {
       const fuente = String(acuerdo?.fuente || '') + ' ' + String(acuerdo?.dato || '') + ' ' + String(acuerdo?.registro?.para || '');
@@ -61,6 +61,8 @@ const Seg = (() => {
   /* ---------- Con la app ---------- */
   const perfilDe = aid => (S.c?.perfiles || []).find(p => p.id === aid) || (S.perfil?.id === aid ? S.perfil : null);
   const enPiloto = aid => { const srv = srvDe(aid); return L.piloto(srv, perfilDe(aid), modalidadSrv(srv)); };
+  /* Cola online del coach: el piloto y quien trabaja sobre todo online aunque tenga alguna presencial al mes. No cambia nada en la app del alumno */
+  const enCola = aid => { const srv = srvDe(aid), v = (srv?.avisos_alumno || {}).cola; if (!srv || srv.modulo_futbol) return false; if (v === true || v === false) return v; return enPiloto(aid) || !!sobreOnline(srv); };
   const enPilotoAl = () => !!S.d?.servicio && L.piloto(S.d.servicio, S.perfil, modalidadSrv(S.d.servicio));
   const FOCO_DATO = { pasos: ['Pasos al día', 'Tu registro diario (Hoy)'], sueno: ['Horas de sueño', 'Tu registro diario (Hoy)'], entrenos: ['Entrenos hechos', 'La app de entreno'], alimentacion: ['Comidas según el plan', 'Tu registro diario (Hoy)'], foto_comida: ['Foto de la comida', 'Fotos en Nutrición'], registro: ['Registro de momentos', 'Hoy · tu foco'], libre: ['Hecho / no hecho', 'Hoy · tu foco'] };
   /* Acuerdo activo: el escrito por Jesús o, si no hay, uno propuesto con lo que ya existe */
@@ -148,6 +150,7 @@ const Seg = (() => {
         <div class="small muted">Dato: ${esc(ac.dato)} · ${esc(ac.fuente)} · ${esc(ac.frecuencia)}${ac.revision ? ` · revisión ${esc(fCorta(ac.revision))}` : ''}${ac.registro ? ` · registro extra hasta ${esc(fCorta(ac.registro.hasta))}` : ''}</div>
         <button class="btn sm" data-act="segAcuerdo" data-id="${a.id}">✎ ${ac.propuesto ? 'Fijar el acuerdo' : 'Ajustar el acuerdo'}</button>` : '<div class="small muted">Su app y tus avisos siguen como siempre.</div>'}
       <button class="btn sm ghost" data-act="segPiloto" data-id="${a.id}" data-v="${on ? 0 : 1}">${on ? 'Quitar del piloto' : 'Meter en el piloto'}</button>
+      ${(() => { const c = enCola(a.id), so = sobreOnline(srv); return `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="small grow"><b>${c ? 'Está en tu cola online' : 'No está en tu cola online'}</b>${c && so ? ` <span class="muted">· ${esc(so)}</span>` : ''}</span><button class="btn sm ghost" data-act="segCola" data-id="${a.id}" data-v="${c ? 0 : 1}">${c ? 'Sacar' : 'Incluir'}</button></div>`; })()}
       <div class="small muted">Se enciende y se apaga sin tocar ningún dato suyo.</div></div></details>`;
   }
   async function guardarAv(aid, cambia) {
@@ -172,7 +175,7 @@ const Seg = (() => {
 
   /* ---------- Cola del coach (piloto): asuntos que se suman a Compromisos ---------- */
   function asuntos(a) {
-    if (!enPiloto(a.id)) return []; const aid = a.id, srv = srvDe(aid), out = [], hoy = hoyISO();
+    if (!enCola(a.id)) return []; const aid = a.id, srv = srvDe(aid), out = [], hoy = hoyISO();
     const C = (S.c.consultas || []).filter(c => c.alumno_id === aid && c.texto && !/^wa_/.test(c.tema) && c.estado !== 'cerrada' && !c.respuesta);
     const ay = C.filter(c => /^(ayuda|bloqueo)$/.test(c.tema)), ch = C.filter(c => !/^(ayuda|bloqueo)$/.test(c.tema));
     if (ay.length) { const u = ay.sort((x, y) => String(x.creado_at).localeCompare(String(y.creado_at)))[0];
@@ -183,14 +186,15 @@ const Seg = (() => {
       const om = L.revisionesOmitidas({ checkins: (S.c.checkins || []).filter(k => k.alumno_id === aid), hoy, desde: srv.inicio, lunesDe, sumaDias, pausado: Acomp.estado(srv).k === 'pausado' });
       if (om.length >= 2) out.push({ id: `ajuste:${aid}:${om[0]}`, tipo: 'ajuste', aid, t: 'otros', vence: sumaDias(om[1], 8), titulo: 'Dos revisiones seguidas sin enviar', m: 'Proponle una conversación corta para ajustar el seguimiento a su momento', ev: `Sin revisión las semanas del ${fCorta(om[0])} y del ${fCorta(om[1])}` });
     }
+    if (Acomp.estado(srv).k !== 'pausado' && typeof Nutricion !== 'undefined') Nutricion.asuntosNutri(aid, srv).forEach(x => out.push(x));
     return out;
   }
   /* Capacidad separada: lo online (cola) y lo presencial (citas de hoy) */
   function capacidad(lista) {
-    const hoy = hoyISO(), on = lista.filter(x => x.aid && enPiloto(x.aid)), min = on.reduce((t, x) => t + (+x.min || 0), 0);
+    const hoy = hoyISO(), on = lista.filter(x => x.aid && enCola(x.aid)), min = on.reduce((t, x) => t + (+x.min || 0), 0);
     const pres = (S.c.presenciales || []).filter(p => p.fecha === hoy && p.estado !== 'cancelada').length;
-    return `<div class="seg-cap small"><span>💻 Online (piloto): <b>${on.length}</b> asuntos · ~${min} min</span><span>📍 Presencial hoy: <b>${pres}</b> ${pres === 1 ? 'sesión' : 'sesiones'}</span></div>`;
+    return `<div class="seg-cap small"><span>💻 Online: <b>${on.length}</b> asuntos · ~${min} min</span><span>📍 Presencial hoy: <b>${pres}</b> ${pres === 1 ? 'sesión' : 'sesiones'}</span></div>`;
   }
-  return { L, enPiloto, enPilotoAl, acuerdo, tarjetaHoy, entrenoFuera, formAyuda, cabeceraCheckin, vFicha, formAcuerdo, guardarAv, asuntos, capacidad, grupo: L.grupo, avisoOpcional: L.avisoOpcional };
+  return { L, enPiloto, enCola, enPilotoAl, acuerdo, tarjetaHoy, entrenoFuera, formAyuda, cabeceraCheckin, vFicha, formAcuerdo, guardarAv, asuntos, capacidad, grupo: L.grupo, avisoOpcional: L.avisoOpcional };
 })();
 if (typeof module !== 'undefined') module.exports = Seg;
