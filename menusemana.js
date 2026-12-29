@@ -66,7 +66,8 @@ const MenuSemana = (() => {
   }
   /* Qué contexto del plan le toca a cada día: entreno / descanso y trabajo / libre */
   /* El tipo de día que marcó en su check-in manda; si no, se deduce de entreno y trabajo */
-  function ctxDia(l, i, ent, trab) { const nm = st?.ctx?.[i]; if (nm) { const j = l.findIndex(c => c.n === nm); if (j >= 0) return j; } return ctxIdx(l, ent, trab); }
+  function ctxDia(l, i, ent, trab) { if (st?.lunes === lunesDe(hoyISO()) && i === (new Date().getDay() + 6) % 7) { const h = Nutricion.ctxDiaInfo(S.d?.nutri || { plan: [] }).i; if (h >= 0) return h; }   /* hoy: el mismo que en toda la app */
+    const nm = st?.ctx?.[i]; if (nm) { const j = l.findIndex(c => c.n === nm); if (j >= 0) return j; } return ctxIdx(l, ent, trab); }
   function ctxIdx(l, ent, trab) {
     if (!l.length) return -1;
     const sc = c => { const n = norm(c.n); let p = 0;
@@ -159,6 +160,7 @@ const MenuSemana = (() => {
     const { error } = await sb.from('plan_nutri_semana').upsert({ alumno_id: S.user.id, semana_inicio: st.lunes, datos }, { onConflict: 'alumno_id,semana_inicio' });
     if (error) { fallo(error, AVISO); return false; }
     if (typeof usaPlan === 'function' && usaPlan() && st.entreno.length) { try { await guardarPlanSemana(st.lunes, st.entreno); } catch (e) { /* el plan de entreno es opcional */ } }
+    S.d.org = [{ ...((S.d.org || []).find(x => x.semana_inicio === st.lunes) || {}), alumno_id: S.user.id, semana_inicio: st.lunes, datos }, ...(S.d.org || []).filter(x => x.semana_inicio !== st.lunes)];   // el resto de la app lo ve al momento
     S.d.pnSemanas = [...new Set([...(S.d.pnSemanas || []), st.lunes])];
     if (!silencio) toast('Semana guardada ✓'); return true;
   }

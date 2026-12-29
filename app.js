@@ -926,8 +926,8 @@ function vRegistroDia(s) {
   /* Tipo de día: el que marcó en su semana; lo puede cambiar */
   const cx = s.modulo_nutricion && (s.avisos_alumno || {}).dia_contexto !== false ? Nutricion.ctxDe(S.d.nutri || { plan: [] }) : [];
   if (cx.length) {
-    const pre = r.contexto || (typeof orgDe === 'function' ? orgDe(lunesDe(sel))?.ctx?.[k] : '') || '', ci = cx.findIndex(c => c.n === pre), col = ci >= 0 ? Nutricion.CTX_COL[ci % Nutricion.CTX_COL.length] : '#C0C6D4';
-    h += it('🍽️', '#E6EEFB', esHoy ? 'Tu día es' : 'Tu día fue', pre ? (r.contexto ? 'Toca para cambiar' : 'El que marcaste en tu semana · toca para cambiar') : 'Elige el tuyo', `<label class="md-sel" style="--c:${col}"><select id="r-ctx" aria-label="Tipo de día">${pre ? '' : '<option value="">Elegir…</option>'}${cx.map(c => `<option value="${esc(c.n)}" ${c.n === pre ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select><span>${esc(pre || 'Elegir…')} ▾</span></label>`);
+    const IC = Nutricion.ctxDiaInfo(S.d.nutri || { plan: [] }, sel), pre = IC.n, ci = cx.findIndex(c => c.n === pre), col = ci >= 0 ? Nutricion.CTX_COL[ci % Nutricion.CTX_COL.length] : '#C0C6D4';
+    h += it('🍽️', '#E6EEFB', esHoy ? 'Tu día es' : 'Tu día fue', pre ? (IC.de === 'tipo' ? 'Según tu semana tipo · toca para cambiar' : IC.de === 'semana' && !esHoy ? 'El que marcaste en tu semana · toca para cambiar' : 'Toca para cambiar') : 'Elige el tuyo', `<label class="md-sel" style="--c:${col}"><select id="r-ctx" aria-label="Tipo de día">${pre ? '' : '<option value="">Elegir…</option>'}${cx.map(c => `<option value="${esc(c.n)}" ${c.n === pre ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select><span>${esc(pre || 'Elegir…')} ▾</span></label>`);
   }
   const dias = ventanaRegistro();
   return `<section class="section" id="registro"><div class="card stack md-card">
@@ -1589,7 +1589,7 @@ async function guardarDiario(extra = {}) {
   if (error && /temporal/.test(error.message || '')) { delete row.temporal; ({ data, error } = await sb.from('registro_diario').upsert(row, { onConflict: 'alumno_id,fecha' }).select().single()); if (!error) toast('Falta ejecutar el Bloque 122 en Supabase para guardar el check-in temporal'); }
   if (error && /observacion/.test(error.message || '')) { delete row.observacion; ({ data, error } = await sb.from('registro_diario').upsert(row, { onConflict: 'alumno_id,fecha' }).select().single()); }
   if (error) return fallo(error);
-  S.d.diario = S.d.diario.filter(x => x.fecha !== row.fecha).concat(data);
+  S.d.diario = S.d.diario.filter(x => x.fecha !== row.fecha).concat(data); if (row.contexto && f === hoyISO()) S.nCtx = null;
   { const hb = S.d.servicio?.modulo_habitos ? habitoFoco(f) : null; if (hb && row.pasos > 0 && Habitos.pasosHab?.(hb)) await Habitos.autoPasos(hb, f, row.pasos); }
   toast(extra.ingestas != null || extra.comidas_hechas != null ? 'Comidas guardadas' : 'Registro de hoy guardado'); render();
 }
@@ -3209,7 +3209,7 @@ async function enviarCheckin() {
   if (error && /foco_comentario/.test(error.message || '')) { delete row.foco_comentario; ({ data, error } = await sb.from('checkins').upsert(row, { onConflict: 'alumno_id,semana_inicio' }).select().single()); if (!error) toast('Enviado. (Para guardar lo de tu foco falta el Bloque 115 en Supabase)'); }
   if (error) return fallo(error);
   S.d.checkins = [data, ...S.d.checkins.filter(x => x.semana_inicio !== row.semana_inicio)];
-  { const ln = sumaDias(row.semana_inicio, 7), E = S.orgEd?.[ln]; if (E) { await guardarOrg(ln, { ctx: E.ctx.map(x => x || null), exceso: [...E.exc].sort(), entreno: [...E.ent].sort() }); delete S.orgEd[ln]; } }
+  { const ln = sumaDias(row.semana_inicio, 7), E = S.orgEd?.[ln]; if (E) { await guardarOrg(ln, { ctx: E.ctx.map(x => x || null), exceso: [...E.exc].sort(), entreno: [...E.ent].sort() }); if (ln === lunesDe(hoyISO())) { S.nCtx = null; await Nutricion.ctxEnDiario(E.ctx[(new Date().getDay() + 6) % 7]); } delete S.orgEd[ln]; } }
   { const ln = sumaDias(row.semana_inicio, 7); if (usaPlan() && S.planSel?.[ln]?.size) await guardarPlanSemana(ln, [...S.planSel[ln]]); }
   S.chkAbierto = false; S.chkSemana = null; S.chipsCargados = false; toast('Check-in enviado a Jesús'); S.tab = 'hoy'; render(); window.scrollTo(0, 0);
 }
@@ -12049,7 +12049,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v711';
+const APP_VER = 'v712';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12765,6 +12765,8 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('change', async e => {
+  /* «Tu día es»: el de hoy se guarda al momento y vale para toda la app; el de un día pasado, con «Guardar mi día» */
+  if (e.target.id === 'r-ctx') { const v = e.target.value; if (!v) return; if ((S.regDia && ventanaRegistro().includes(S.regDia) ? S.regDia : hoyISO()) === hoyISO()) return Nutricion.ponerHoy({ n: v }); const sp = e.target.nextElementSibling; if (sp) sp.textContent = v + ' ▾'; return; }
   if (e.target.id === 'al-prog' || e.target.id === 'al-mod') { S.alF[e.target.id === 'al-prog' ? 'p' : 'm'] = e.target.value; S.alLim = 50; aplicarFiltroAl(); return; }
   if (e.target.dataset?.alf) { S.alF[e.target.dataset.alf] = e.target.value; S.alLim = 50; aplicarFiltroAl(); return; }
   if (e.target.dataset?.graf === 'comp') { S.grafComp = e.target.value; render(); return; }
