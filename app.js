@@ -502,7 +502,7 @@ ANCHO.addEventListener?.('change', () => { if (S.perfil && S.user && S.d !== und
 /* Escritorio del alumno: Hoy, Progreso y Nutrición a dos columnas; el entreno y el chat, a una columna cómoda */
 function claseMainAlumno(actual) {
   if (S.ia || Temperamento.activo?.()) return 'una';
-  return (['hoy', 'progreso', 'nutri', 'habitos', 'coach'].includes(actual) && !S.dia ? 'dos' : 'una') + (actual === 'hoy' || (actual === 'entreno' && !S.dia) ? ' v-hoy' : '');
+  return (['hoy', 'progreso', 'nutri', 'habitos', 'coach'].includes(actual) && !S.dia ? 'dos' : 'una') + (actual === 'hoy' || actual === 'nutri' || (actual === 'entreno' && !S.dia) ? ' v-hoy' : '');
 }
 function claseMain() {
   if (S.iaCoach || S.factura || S.obj || S.editor || S.verPlan || S.verSes || S.valEd) return '';
@@ -919,9 +919,11 @@ function vRegistroDia(s) {
   if (s.modulo_nutricion && !nbB && fo?.tipo !== 'alimentacion' && midoAlumno() && Nutricion.acuerdo(S.d).nivel !== 'ligero') {
     const pl = Math.max(1, comidasDia(s)), hechas = r.comidas_hechas ?? null, n = Math.max(1, hechas ?? pl), nf = (r.fotos || []).length;
     const chips = (act, de, a, sel, okN) => `<div class="md-yn" style="flex-wrap:wrap;margin-left:40px">${[...Array(a - de + 1)].map((_, k) => { const i = de + k; return `<button type="button" class="${sel === i ? (okN == null || i >= okN ? 'ok' : 'no') : ''}" data-act="${act}" data-v="${i}" aria-pressed="${sel === i}">${i}</button>`; }).join('')}</div>`;
+    const acordado = Nutricion.acuerdo(S.d).definido, h0 = h; h = '';
     h += it('🥗', '#EAF6DD', esHoy ? 'Ingestas hoy' : 'Ingestas ese día', `Cuántas comidas has hecho · tu plan tiene ${pl}`, '') + chips('comidasHechas', 1, Math.max(6, pl + 1), hechas, null);
     h += it('✅', '#EAF6DD', 'De esas, ¿cuántas cumplen con el plan?', '', '') + chips('ingestas', 0, n, r.ingestas ?? null, n);
     h += `<label class="btn sm ghost" style="margin-left:40px;align-self:flex-start;cursor:pointer">📷 ${nf ? `${nf} foto${nf > 1 ? 's' : ''} · añadir más` : 'Añadir fotos de las comidas del día'} <span class="muted">(opcional)</span><input type="file" id="r-fotos" accept="image/*" multiple hidden></label>`;
+    h = h0 + (acordado ? h : `<details class="md-mas" ${r.comidas_hechas != null || r.ingestas != null || S.mdMas ? 'open' : ''}><summary>Apuntar mis comidas <span class="muted">(opcional)</span></summary><div class="stack" style="gap:8px;margin-top:8px">${h}</div></details>`);
   }
   /* Tipo de día: el que marcó en su semana; lo puede cambiar */
   const cx = s.modulo_nutricion && (s.avisos_alumno || {}).dia_contexto !== false ? Nutricion.ctxDe(S.d.nutri || { plan: [] }) : [];
@@ -952,6 +954,7 @@ function ponXBuscadores(root = document) {
 }
 new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && (n.matches?.('input[type="search"]') || n.querySelector?.('input[type="search"]'))) return ponXBuscadores(); }).observe(document.documentElement, { childList: true, subtree: true });
 /* Si toca algo tras guardar, el botón verde vuelve a azul para que no se olvide de guardar */
+document.addEventListener('toggle', e => { if (e.target?.classList?.contains('md-mas')) S.mdMas = e.target.open; }, true);
 const mdSucio = e => { if (!e.target.closest?.('#registro') || e.target.type === 'file') return; const b = document.getElementById('md-guardar'); if (b?.classList.contains('md-guardado')) { b.classList.remove('md-guardado'); b.textContent = 'Guardar cambios'; } };
 document.addEventListener('input', mdSucio); document.addEventListener('change', mdSucio);
 /* Entreno de un día pasado hecho sin la app: elige qué sesión fue y queda registrado ese día (sin pesos) */
@@ -1260,7 +1263,7 @@ function lineasPend(s) {
     const hb = s.modulo_habitos ? habitoFoco(hoy) : null;
     if (false && hb && !(S.d.habReg || []).some(x => x.habito_id === hb.id && x.fecha === hoy && x.valor)) lineas.push(['🌱', 'Marca tu hábito de hoy', esc(hb.titulo), '', '', false, yn('mdHab', `data-id="${hb.id}" data-f="${hoy}"`)]);
   }
-  const exige = !s.modulo_futbol && (conPasos(s) || (s.modulo_nutricion && fase === 'activo' && Nutricion.acuerdo(S.d).nivel === 'habitual')) && activo;
+  const exige = !s.modulo_futbol && (conPasos(s) || (s.modulo_nutricion && fase === 'activo' && Nutricion.acuerdo(S.d).definido && Nutricion.acuerdo(S.d).nivel === 'habitual')) && activo;
   if (exige) {
     const hecho = x => !!x && (x.pasos != null || x.ingestas != null || x.comidas_hechas != null || !!x.alimentacion || !!x.observacion);
     /* Solo se recuerda el día de ayer (24 h); lo anterior ya no se reclama */
@@ -1391,7 +1394,7 @@ function vSaludoHoy(s) {
   if (!F) return `<section class="hy-hero hy-foco"><div class="hy-tit"><span class="hy-ey">${fch}</span><h1>Hola, ${nom}</h1><span class="hy-sub">${frase}</span></div></section>`;
   return `<section class="hy-hero hy-foco"><div class="hy-hola"><b>Hola, ${nom}</b><span>${frase}</span></div>
     <div class="hy-tit"><span class="hy-ey">Tu foco</span><h1${F.tit.length > 60 ? ' class="largo"' : ''}>${esc(F.tit)}</h1></div>
-    <div class="hy-vid"><div class="row" style="gap:16px;align-items:center">${F.anillo}<div class="grow stack" style="gap:8px;min-width:0"><span class="hy-fs">${esc(F.sub)}</span><div class="row" style="gap:4px">${F.tira}</div></div></div>${F.btn}</div>
+    <div class="hy-vid"><div class="row" style="gap:16px;align-items:center">${F.anillo}<div class="grow stack" style="gap:8px;min-width:0"><span class="hy-fs">${esc(F.sub)}</span><div class="row" style="gap:4px">${F.tira}</div></div></div>${F.btn}${(() => { const N = s.modulo_nutricion && typeof Nutricion !== 'undefined' ? Nutricion.prioridad(S.d) : null, op = N?.de === 'foco'; return `<div class="hy-ac">${op ? '<button type="button" data-act="tab" data-t="nutri">Ver opciones</button>' : ''}<button type="button" data-act="tab" data-t="coach">Tengo una duda</button></div>`; })()}</div>
   </section>`;
 }
 /* Pestaña Entreno: el entreno de hoy a toda foto (la de su temática; sin foto, fondo de marca) */
@@ -4085,15 +4088,15 @@ const NuBloques = {
   },
   val(r) { const v = r?.temporal?.nu; return v == null ? null : typeof v === 'object' ? (v.ok == null ? null : !!v.ok) : !!v; },
   /* Cumplimiento entre dos fechas con los registros (ya del alumno) */
-  pct(regs, desde, hasta) { const hoy = hoyISO(); let dias = 0, ok = 0;
-    for (let x = desde; x <= hasta && x <= hoy; x = sumaDias(x, 1)) { const v = this.val((regs || []).find(r => r.fecha === x)); if (x === hoy && v == null) continue; dias++; if (v === true) ok++; }
-    return { dias, ok, pct: dias ? Math.round(ok / dias * 100) : null }; },
+  pct(regs, desde, hasta) { const hoy = hoyISO(); let dias = 0, ok = 0, tot = 0;
+    for (let x = desde; x <= hasta && x <= hoy; x = sumaDias(x, 1)) { const v = this.val((regs || []).find(r => r.fecha === x)); if (x === hoy && v == null) continue; tot++; if (v == null) continue; dias++; if (v === true) ok++; }
+    return { dias, ok, tot, pct: dias && dias >= Math.min(3, tot) ? Math.round(ok / dias * 100) : null }; },   /* solo días con respuesta; con menos de 3 no se califica */
   /* Semana (lunes) para los anillos: cada día cuenta con el bloque que tenía ese día */
   semana(srv, reg, lunes) {
-    if (!srv?.modulo_nutricion || !this.lista(srv).length) return null; const hoy = hoyISO(), por = []; let dias = 0, ok = 0, b = null;
+    if (!srv?.modulo_nutricion || !this.lista(srv).length) return null; const hoy = hoyISO(), por = []; let dias = 0, ok = 0, tot = 0, b = null;
     for (let k = 0; k < 7; k++) { const x = sumaDias(lunes, k), bx = x <= hoy ? this.actual(srv, x) : null; if (!bx) { por.push({ f: x, fuera: true }); continue; }
-      b = bx; const v = this.val((reg || []).find(r => r.fecha === x)); por.push({ f: x, v }); if (x === hoy && v == null) continue; dias++; if (v === true) ok++; }
-    return b ? { b, dias, ok, pct: dias ? Math.round(ok / dias * 100) : null, por } : null;
+      b = bx; const v = this.val((reg || []).find(r => r.fecha === x)); por.push({ f: x, v }); if (x === hoy && v == null) continue; tot++; if (v == null) continue; dias++; if (v === true) ok++; }
+    return b ? { b, dias, ok, tot, pct: dias && dias >= Math.min(3, tot) ? Math.round(ok / dias * 100) : null, por } : null;
   },
   semanaDe(b, f) { return Math.min(b.sem, Math.floor((fecha(f || hoyISO()) - fecha(b.ini)) / 6048e5) + 1); },
   /* Alumno: marca (o desmarca) el bloque de un día */
@@ -12049,7 +12052,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v712';
+const APP_VER = 'v713';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}

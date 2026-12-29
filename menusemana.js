@@ -113,7 +113,7 @@ const MenuSemana = (() => {
     return l.join('\n');
   }
   function vPlan() {
-    const total = st.menu.reduce((t, d) => t + d.length, 0), A = Nutricion.acuerdo(S.d), max = A.flexN != null ? A.flexN : Math.round(total * A.flexPct / 100), usadas = st.menu.reduce((t, d) => t + d.filter(m => m.perm).length, 0), l = ctxs();
+    const total = st.menu.reduce((t, d) => t + d.length, 0), A = Nutricion.acuerdo(S.d), max = Nutricion.flexMax(A, total), usadas = st.menu.reduce((t, d) => t + d.filter(m => m.perm).length, 0), l = ctxs();
     const dias = st.menu.map((dia, i) => {
       const ent = st.entreno.includes(i), trab = st.trabaja.includes(i), ci = ctxDia(l, i, ent, trab), f = sumaDias(st.lunes, i);
       const filas = dia.map((m, k) => {
@@ -140,7 +140,7 @@ const MenuSemana = (() => {
       ${st.sinTabla ? `<p class="ms-rojo">${AVISO} Puedes usarlo, pero no se guardará.</p>` : ''}
       ${!l.length ? '<p class="ms-rojo">Aún no tienes contextos con macros en tu plan: la lista saldrá con cantidades orientativas.</p>' : ''}
       <p class="small muted" style="margin:0">Esto es lo <b>planificado</b>. Lo que comes de verdad se apunta en Hoy (comidas del plan) o, si quieres, en tu diario.</p>
-      <div class="card ms-res"><b>✨ Comidas flexibles planificadas: ${usadas} de ${max}</b><span class="small muted"> · ${A.flexN != null ? 'las acordadas con Jesús' : `el ${A.flexPct} % acordado de tus ${total} comidas`}</span>${usadas > max ? '<div class="small" style="margin-top:4px">Has planificado más de las acordadas. Si esta semana lo necesitas, coméntalo en el check-in y lo vemos.</div>' : ''}</div>
+      <div class="card ms-res"><b>✨ Comidas flexibles planificadas: ${usadas} de ${max}</b><span class="small muted"> · ${A.flexN != null || A.flexPct === 15 ? 'las acordadas con Jesús' : `el ${A.flexPct} % acordado de tus ${total} comidas`}</span>${usadas > max ? '<div class="small" style="margin-top:4px">Has planificado más de las acordadas. Si esta semana lo necesitas, coméntalo en el check-in y lo vemos.</div>' : ''}</div>
       ${dias}
       <div class="row" style="gap:8px"><button type="button" class="btn grow" data-ms="guardar">💾 Guardar mi semana</button><button type="button" class="btn grow gold" data-ms="compra">🛒 Lista de la compra</button></div>`;
   }
