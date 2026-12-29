@@ -1668,9 +1668,7 @@ body:has(main.v-hoy):not(.modo-coach) nav.tabs{background:rgba(255,255,255,.9);-
   }, 12000);
 })();
 if ('serviceWorker' in navigator) {
-  const tenia = !!navigator.serviceWorker.controller; let nueva = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (tenia) nueva = true; });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && nueva) location.reload(); });   // versión nueva: se recarga sola al volver a la app
+  /* Versión nueva: no se recarga al volver a la app (sacaba del entreno). Cada apertura ya pide los archivos nuevos a la red */
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
 </script>

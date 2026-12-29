@@ -52,7 +52,7 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = fals
 /* ---------- Hojas (formularios): salida visible, Escape, cambios sin guardar y estado del guardado ---------- */
 function abrirSheet(html) {
   $('#sheet-in').classList.remove('chat', 'ancho', 'fca'); $('#sheet-in').innerHTML = `<div class="sheet-top"><span class="sheet-est" id="sheet-est" aria-live="polite"></span><button type="button" class="sheet-x" data-act="cerrarSheetPide" aria-label="Cerrar">Cerrar ✕</button></div>` + html;
-  $('#sheet').hidden = false; S.sheetSucio = false; $('#sheet-in').scrollTop = 0;
+  $('#sheet').hidden = false; S.sheetSucio = false; $('#sheet-in').scrollTop = 0; if (Sitio.hoja) setTimeout(() => Sitio.reponerHoja(), 0);
 }
 function cerrarSheet() { if (S.editor?.enSes) { S.edSesPend = true; S.editor = null; } $('#sheet').hidden = true; $('#sheet-in').classList.remove('chat', 'ancho', 'fca'); $('#sheet-in').innerHTML = ''; S.sheetSucio = false; }
 function pedirCerrarSheet() {
@@ -126,7 +126,7 @@ const S = {
 /* ---------- Arranque y sesión ---------- */
 sb.auth.onAuthStateChange((ev, session) => {
   if (ev === 'PASSWORD_RECOVERY') return vistaNuevaClave();
-  if (ev === 'SIGNED_OUT') { S.user = null; vistaLogin(); }
+  if (ev === 'SIGNED_OUT') { S.user = null; Sitio.olvidar(); vistaLogin(); }
 });
 
 async function arrancar() {
@@ -144,12 +144,15 @@ async function cargarPerfil() {
   if (data.acceso_pausado && data.rol !== 'coach') { await sb.auth.signOut(); return vistaMensaje('Tu acceso está en pausa', 'Tus datos se conservan. Escribe a Jesús cuando quieras volver a entrar.', false); }
   if (!data.consentimiento_at) return Casos.vistaInicial();
   S.modo = data.rol === 'coach' ? 'coach' : 'alumno';
+  const sitio = Sitio.leer(); if (sitio) { const el = document.querySelector('.splash small'); if (el) el.textContent = sitio.ent ? 'Cargando… volvemos a tu entreno' : 'Cargando… volvemos a donde estabas'; }
   await Promise.all([cargarAlumno(S.user.id), cargarAjustes()]);
   avisoCheckin(); avisoFutbol(); avisoCuota(); refrescarPush();
   if (!window._lofVis) { window._lofVis = true; document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.modo === 'alumno') { avisoCheckin(); avisoFutbol(); avisoCuota(); } const antes = !!S.reanudar; detectarEntrenoEnCurso(); if (antes !== !!S.reanudar && $('#sheet').hidden) render(); } }); }
   if (S.modo === 'coach') await cargarCoach();
   if (Doble.PANEL && S.modo === 'coach') return Doble.arrancarPanel();   /* mitad de la pantalla doble: directo al entreno de ese alumno */
   detectarEntrenoEnCurso();
+  const vuelto = sitio && await Sitio.volver(sitio); Sitio.listo = true;
+  if (vuelto) return;   /* vuelve a donde estaba: sin avisos por encima */
   render();
   if (S.modo === 'alumno' && Bienvenida.reciente() && !Bienvenida.vista() && $('#sheet').hidden) Bienvenida.abrir(0);
   else if ($('#sheet').hidden) Casos.avisoNovedad();
@@ -562,7 +565,7 @@ function seguro(fn) {
 const nChat = () => S.modo !== 'coach' && typeof Consultas !== 'undefined' ? Consultas.sinLeer().length : 0;
 function globoApp() { try { if (S.modo === 'coach' || S.vista || !navigator.setAppBadge) return; const n = nChat(); n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (e) { } }
 function render() {
-  const bor = borradorDia(); const t0 = performance.now(); try { return render0(); } finally { S.tRender = Math.round(performance.now() - t0); reponerBorrador(bor); }
+  const bor = borradorDia(); const t0 = performance.now(); try { return render0(); } finally { S.tRender = Math.round(performance.now() - t0); reponerBorrador(bor); if (Sitio.cam) Sitio.reponerCampos(); clearTimeout(Sitio.tm); Sitio.tm = setTimeout(() => Sitio.guardar(), 800); }
 }
 /* «Marca tu día»: lo que el alumno ha escrito y aún no ha guardado (pasos, nota, tipo de día, check-in temporal) no se pierde
    cuando toca otro botón de la tarjeta (foco Hecho/No, ingestas…) y la pantalla se repinta. Si cambia de día, no se arrastra. */
@@ -2118,6 +2121,95 @@ setInterval(cerrarEntrenoSolo, 30000);
 /* Al volver a la app (móvil bloqueado o en segundo plano, donde el temporizador no corre) se comprueba al momento */
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cerrarEntrenoSolo(); });
 window.addEventListener('pageshow', () => cerrarEntrenoSolo());
+/* ===== Volver a donde estabas (29 dic) =====
+   El iPhone cierra las apps que deja en segundo plano cuando le falta memoria: no se puede evitar, pero al abrirla otra vez se vuelve
+   al mismo sitio (entreno, ejercicio y descanso que corre; o pestaña, ficha y editor) con lo escrito y sin guardar.
+   Solo se guarda en ese móvil. El entreno vale mientras siga en curso; lo demás, 1 hora. No salta el bloqueo de economía. */
+const Sitio = {
+  K: 'lof-sitio', H: 'lof-sitio-hoja', LIM: 3600000, listo: false, hoja: null,
+  olvidar() { this.listo = false; this.hoja = null; try { localStorage.removeItem(this.K); localStorage.removeItem(this.H); } catch (e) { } },
+  puede() { return this.listo && S.user && S.d && !S.vista && !S.prueba && !Doble.PANEL && !Doble.activo() && !EcoR.bloqueo(); },
+  /* Campos tocados y sin guardar, con el valor que tenían: solo se reponen si el campo sigue igual que entonces */
+  campos(root, fuera) {
+    return [...root.querySelectorAll('input,textarea,select')].map((el, i) => { if (/^(file|password|hidden|search|submit|button)$/.test(el.type) || (fuera && el.closest(fuera))) return null;
+      const chk = /^(checkbox|radio)$/.test(el.type), d = this.base(el), v = chk ? el.checked : el.value; return d === v ? null : { i, id: el.id || '', tp: el.type, d, v }; }).filter(Boolean);
+  },
+  base: el => /^(checkbox|radio)$/.test(el.type) ? el.defaultChecked : el.tagName === 'SELECT' ? ([...el.options].find(o => o.defaultSelected) || el.options[0])?.value ?? '' : el.defaultValue,
+  poner(root, l) { const E = [...root.querySelectorAll('input,textarea,select')]; let n = 0;
+    (l || []).forEach(c => { const el = c.id ? E.find(x => x.id === c.id) : E[c.i]; if (!el || el.type !== c.tp || this.base(el) !== c.d) return;
+      if (typeof c.v === 'boolean') el.checked = c.v; else el.value = c.v; n++; if (el.type === 'range') el.dispatchEvent(new Event('input', { bubbles: true })); });
+    return n; },
+  guardar(irse) {
+    if (!this.puede()) return;
+    try {
+      const m = $('#main'), z = S.sesion, s = { t: Date.now(), uid: S.user.id, modo: S.modo, y: Math.round(window.scrollY) };
+      if (S.dia && z && !z.editar && !z.finMin || S.obj && !S.dia) { s.ent = { aid: uidSes(), dia: S.dia?.id || null, fecha: z?.fecha || S.obj?.fecha || hoyISO(), ini: z?.inicio || null, borr: z?.borr || {}, abiertas: z?.abiertas || {}, serAb: S.serAb || null, paso: S.paso, portada: !!S.dia && S.previa === S.dia.id, presencial: !!S.obj?.presencial, presProg: S.obj?.presProg || null };
+        const ex = [...document.querySelectorAll('#ses-pasos .ex[id^="ex-"]')].find(x => x.getBoundingClientRect().bottom > 170); if (ex) s.ent.ex = [ex.id, Math.round(ex.getBoundingClientRect().top)]; }
+      if (!T.fin && !$('#timer').hidden && T.iv) s.desc = { end: T.end, total: T.total, lbl: T.lbl, sig: $('#t-sig').textContent };
+      if (S.modo === 'alumno') s.al = { tab: S.tab, entVer: !!S.entVer, nDoc: S.nDoc || null, nPl: S.nPl || null, regDia: S.regDia || null, chk: !!S.chkAbierto, chkSem: S.chkSemana || null, chips: S.chkAbierto ? [...(S.chips || [])] : null };
+      else if (!S.obj) s.co = { ctab: S.ctab, metSub: S.metSub || null, alF: S.alF || null, ficha: S.ficha?.id || null, fTab: S.ficha ? S.fTab?.[S.ficha.id] || null : null, sub: S.ficha ? S.fichaSub || null : null, ed: S.editor && !S.editor.enSes ? { a: S.editor.alumnoId || null, p: S.editor.progId || null } : null };
+      else if (z?.editar) s.co = { ctab: S.ctab, ficha: S.obj.id };
+      if (irse) { s.bor = borradorDia(); if (m) s.cam = this.campos(m, '#registro,[data-tanda]').filter(c => c.id); }
+      localStorage.setItem(this.K, JSON.stringify(s));
+      if (irse) { const h = $('#sheet').hidden || !S.sheetSucio ? null : $('#sheet-in'), l = h && this.campos(h);
+        if (l?.length) localStorage.setItem(this.H, JSON.stringify({ t: Date.now(), uid: S.user.id, tit: h.querySelector('h2')?.textContent || '', f: h.querySelector('form')?.id || '', aid: S.ficha?.id || S.obj?.id || '', l })); }
+    } catch (e) { console.warn('sitio', e); }
+  },
+  leer() {
+    if (Doble.PANEL) return null;
+    try {
+      const ah = Date.now(), h = JSON.parse(localStorage.getItem(this.H) || 'null'), s = JSON.parse(localStorage.getItem(this.K) || 'null'); localStorage.removeItem(this.H);
+      this.hoja = h && h.uid === S.user.id && ah - h.t < this.LIM ? h : null;
+      if (!s || s.uid !== S.user.id || (s.modo === 'coach') && S.perfil.rol !== 'coach' || /[?&](k|r|w)=/.test(location.search)) return null;   /* si se abre desde un aviso, manda el aviso */
+      const nuevo = ah - s.t < this.LIM; if (s.ent && !(s.ent.ini ? ah - s.ent.ini < LIM_ENTRENO_MIN * 60000 : nuevo)) delete s.ent;
+      return s.ent || nuevo ? s : null;
+    } catch (e) { return null; }
+  },
+  async volver(s) {
+    /* Con la economía pendiente manda su bloqueo; solo pasa el entreno del alumno con el que tienes cita ahora, como siempre */
+    if (EcoR.bloqueo() && !(s.ent && EcoR.citaAhora().some(p => p.alumno_id === s.ent.aid))) return false; let ok = false;
+    try {
+      const e = s.ent, fresco = Date.now() - s.t < this.LIM;
+      if (s.modo === 'alumno' && S.modo === 'coach') { S.modo = 'alumno'; await cargarAlumno(S.user.id); }
+      if (e) await this.volverEnt(e);
+      if (S.modo === 'alumno' && s.al) { const a = s.al; if (!e || S.dia) { S.tab = a.tab; S.entVer = a.entVer; }
+        if (fresco) { Object.assign(S, { nDoc: a.nDoc, regDia: a.regDia }); if (a.nPl) S.nPl = a.nPl; if (a.chk) { S.chkAbierto = true; S.chkSemana = a.chkSem; S.chips = new Set(a.chips || []); S.chipsCargados = true; } } render(); }
+      else if (S.modo === 'coach' && !S.obj && s.co && fresco) { const c = s.co; S.ctab = c.ctab || S.ctab; if (c.metSub) S.metSub = c.metSub; if (c.alF) S.alF = c.alF;
+        if (c.ficha && S.c.perfiles.some(p => p.id === c.ficha)) await irA(c.ficha, { tab: c.fTab || null, sub: c.sub || null });
+        if (c.ed) await abrirEditor(c.ed.a, c.ed.p); else render(); }
+      else render();
+      ok = true;
+      if (fresco) reponerBorrador(s.bor); if (fresco || S.dia) { this.cam = s.cam || null; this.reponerCampos(); setTimeout(() => { this.cam = null; }, 8000); }
+      const d = s.desc; if (d && S.dia && d.end - Date.now() > 2000) { startTimer(Math.ceil((d.end - Date.now()) / 1000), d.lbl, d.sig); T.total = d.total; $('#t-de').textContent = 'de ' + fmtT(d.total); }
+      const baja = () => { const el = e?.ex && document.getElementById(e.ex[0]); if (el) window.scrollBy(0, el.getBoundingClientRect().top - e.ex[1]); else if (fresco) window.scrollTo(0, s.y || 0); };
+      if (S.sesion) S.sesion._volver = false; requestAnimationFrame(baja); setTimeout(baja, 350);
+      if (this.hoja) toast(`Lo que estabas escribiendo no se ha perdido: vuelve a abrir «${this.hoja.tit || 'el formulario'}»`);
+    } catch (err) { console.warn('volver al sitio', err);
+      if (!ok) { if (S.obj && S.propio) Object.assign(S, { d: S.propio.d, obj: null, propio: null }); Object.assign(S, { dia: null, sesion: null, editor: null, ficha: null, fichaSub: null, modo: S.perfil.rol === 'coach' ? 'coach' : 'alumno' }); detectarEntrenoEnCurso(); } }
+    return ok;
+  },
+  async volverEnt(e) {
+    const propio = e.aid === S.user.id;
+    if (!propio) { if (!S.c?.perfiles?.some(p => p.id === e.aid)) throw new Error('alumno no encontrado'); await entrarComo(e.aid); Object.assign(S.obj, { fecha: e.fecha, presencial: e.presencial, presProg: e.presProg }); if (!e.dia) return; }
+    const dia = [...(S.d?.programa?.dias || []), ...(S.d?.contextos || []).flatMap(c => c.dias || []), ...(S.d?.alternativos || []).flatMap(c => c.dias || [])].find(d => d.id === e.dia); if (!dia) throw new Error('entreno no encontrado');
+    S.sesion = { diaId: e.dia, fecha: e.fecha, editar: false, valores: {}, borr: e.borr || {}, abiertas: e.abiertas || {} };
+    if (e.serAb) S.serAb = e.serAb;
+    await abrirDia(dia.id, { dia, fecha: e.fecha });
+    if (!S.dia) { S.sesion = null; return; }   /* le falta el check-in obligatorio: manda ese aviso */
+    if (S.sesion.finMin) throw new Error('entreno ya terminado');
+    S.reanudar = null; if (!e.portada) { S.previa = null; render(); } S.paso = e.paso ?? null;
+  },
+  /* Recién abierta, la app repinta varias veces al terminar de cargar: lo escrito se repone cada vez, salvo lo que ya esté tocando */
+  reponerCampos() { const m = $('#main'); if (!this.cam || !m) return; this.poner(m, this.cam.filter(c => { const el = document.getElementById(c.id); return el && el !== document.activeElement && (typeof c.v === 'boolean' ? el.checked : el.value) === c.d; })); },
+  /* Al volver a abrir el mismo formulario (mismo alumno y mismos datos de partida) reaparece lo escrito */
+  reponerHoja() {
+    const h = this.hoja, r = $('#sheet-in'); if (!h || $('#sheet').hidden || (r.querySelector('h2')?.textContent || '') !== h.tit || (r.querySelector('form')?.id || '') !== h.f || (S.ficha?.id || S.obj?.id || '') !== h.aid) return;
+    if (!this.poner(r, h.l)) return; this.hoja = null; S.sheetSucio = true; estadoSheet('Recuperado, sin guardar', 'pend');
+  }
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) Sitio.guardar(true); else try { localStorage.removeItem(Sitio.H); } catch (e) { } });
+window.addEventListener('pagehide', () => Sitio.guardar(true));
+document.addEventListener('input', e => { if (Sitio.cam && e.isTrusted && e.target.id) Sitio.cam = Sitio.cam.filter(c => c.id !== e.target.id); }, true);
 /* Entreno empezado por error (o que ya no se va a hacer): se descarta, se borra lo apuntado y NO cuenta como hecho */
 async function descartarEntreno() {
   const dentro = !!(S.dia && S.sesion), x = dentro ? { alumnoId: uidSes(), diaId: S.dia.id, fecha: S.sesion.fecha || hoyISO() } : S.reanudar; if (!x) return;
@@ -2148,7 +2240,7 @@ async function reanudarEntreno() {
   const p = S.d?.programa, todos = [...(p?.dias || []), ...(S.d?.contextos || []).flatMap(c => c.dias || []), ...(S.d?.alternativos || []).flatMap(c => c.dias || [])], dia = todos.find(d => d.id === x.diaId);
   if (!dia) { try { localStorage.removeItem(`lof-ini-${x.alumnoId}-${x.diaId}-${x.fecha}`); } catch (e) { } S.reanudar = null; if (!propio) await salirComo(); return toast('No encuentro ese entreno: ya no está en el programa'); }
   if (!propio) { let g = {}; try { g = JSON.parse(localStorage.getItem(`lof-pres-${x.alumnoId}-${x.fecha}`) || '{}'); } catch (e) { } Object.assign(S.obj, { fecha: x.fecha, presencial: !!g.presencial, presProg: g.presProg || null }); }
-  S.reanudar = null; await abrirDia(dia.id, { dia, fecha: x.fecha });
+  S.reanudar = null; await abrirDia(dia.id, { dia, fecha: x.fecha }); if (S.dia && S.previa) { S.previa = null; render(); }   /* ya estaba empezado: directo a sus series, sin portada */
 }
 async function volverEntreno() {
   const a = S.aparcado;
@@ -12063,7 +12155,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v714';
+const APP_VER = 'v715';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
