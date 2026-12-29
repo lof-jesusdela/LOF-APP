@@ -1582,11 +1582,18 @@ body:not(.modo-coach) main.v-hoy .section-head>:not(h2){color:var(--muted)!impor
 .hy-vid{display:flex;flex-direction:column;gap:16px;padding:16px;border-radius:24px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.28);-webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4)}
 .hy-dat{display:grid;gap:8px;text-align:center}.hy-dat b{display:block;font-size:20px;line-height:24px}.hy-dat span{font-size:12px;line-height:16px;color:#E3E9F5}
 .hy-btn{min-height:56px;padding:0 16px;border:0;border-radius:16px;background:var(--blue);color:#fff;font-size:16px;font-weight:700}.hy-btn.sec{background:rgba(255,255,255,.2)}
-.hy-mas{margin-top:16px}
+.hy-hero h3{font-family:var(--display);font-size:40px;line-height:40px;font-weight:800;text-transform:uppercase;letter-spacing:0;color:#fff;overflow-wrap:anywhere}
+/* en la pestaña Entreno: algo más baja y oscurecida antes, porque no lleva saludo encima */
+.section .hy-hero{min-height:400px}.section .hy-hero[style]::after{background:linear-gradient(180deg,rgba(8,14,28,.1) 0%,rgba(8,14,28,.35) 24%,rgba(8,14,28,.72) 44%,rgba(8,14,28,.88) 70%,#0A1222 100%)}
+.section .hy-hero.hy-hecho{min-height:304px}.section .hy-hero.hy-hecho[style]::after{background:rgba(8,14,28,.72)}.hy-ok{background:rgba(255,255,255,.14);border-radius:16px;padding:16px;font-weight:700;text-align:center}
+.hy-hero.hy-foco{min-height:0;gap:24px;--fo-no:rgba(255,255,255,.4);--fo-l1:rgba(255,255,255,.2);--fo-l2:rgba(255,255,255,.55)}.hy-foco .hy-tit{margin-top:0}.hy-hero h1.largo{font-family:var(--body);font-size:20px;line-height:28px;text-transform:none;letter-spacing:0;font-weight:700}
+.hy-fs{font-size:14px;line-height:20px;color:#E3E9F5}.hy-sn{display:grid;grid-template-columns:2fr 1fr;gap:8px}.hy-sn .sec[aria-pressed=true]{background:#fff;color:#0A1222}.hy-sn .hy-btn:not(.sec)[aria-pressed=true]{background:var(--ok)}
+.hy-foco .foco-btn{min-height:56px;border-radius:16px;font-size:16px;background:var(--blue)!important;color:#fff!important}
 @media (min-width:900px){body.modo-alumno main.v-hoy>.hy-hero,body.modo-alumno main.v-hoy>.hero{margin-bottom:24px}.hy-vid{max-width:480px}}
 body.hoy-foto header.top{position:relative;background:none;color:#fff}body.hoy-foto header.top .badge .t,body.hoy-foto header.top .badge .t strong{color:#fff}
+body.hoy-foto #main>.hy-hero.hy-foco{min-height:0}
 body.hoy-foto .hy-hero{margin:calc(-1*var(--hy-cab,64px)) -16px 0;padding-top:calc(var(--hy-cab,64px) + 8px);min-height:calc(480px + var(--hy-cab,64px));border-radius:0 0 24px 24px}
-body.hoy-foto{background:radial-gradient(120% 420px at 10% 520px,rgba(236,160,50,.2) 0%,rgba(236,160,50,0) 100%) no-repeat,radial-gradient(120% 420px at 100% 520px,rgba(0,102,255,.12) 0%,rgba(0,102,255,0) 100%) no-repeat,var(--bg)}
+body.hoy-foto{background:radial-gradient(120% 420px at 10% 460px,rgba(236,160,50,.2) 0%,rgba(236,160,50,0) 100%) no-repeat,radial-gradient(120% 420px at 100% 460px,rgba(0,102,255,.12) 0%,rgba(0,102,255,0) 100%) no-repeat,var(--bg)}
 body:has(main.v-hoy):not(.modo-coach) nav.tabs{background:rgba(255,255,255,.9);-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6)}
 @media (prefers-reduced-transparency:reduce){.hy-vid{background:#1A2438}body nav.tabs{background:#fff!important}}
 </style>
