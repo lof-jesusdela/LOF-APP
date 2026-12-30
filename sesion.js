@@ -40,8 +40,11 @@ const Ses = {
       <div class="se-cu"><div class="se-a">${om ? bannerOmitido(om, true) : ''}<div class="se-foto">${o.arriba}</div>${e.nota ? `<div class="ob-je se-je"><img src="icons/coach.jpg" alt="Jesús"><p>${esc(e.nota)}</p></div>` : ''}</div>
       <div class="se-b">${this.pauta(o)}${e.aproximacion_631 ? vAprox(e) : ''}
         ${tandas ? Tandas.vista(e, ej, sp) : `<div class="sets">${o.filas}</div>`}
-        <div class="ex-com-w" id="com-${e.id}">${com ? `<div class="ex-com small">${esc(com)} <button class="linkbtn small" data-act="comentarEj" data-es="${e.id}">Editar</button></div>` : `<button class="linkbtn small" data-act="comentarEj" data-es="${e.id}">Contarle algo a Jesús de este ejercicio</button>`}</div></div></div></div>`;
+        <div class="ex-com-w" id="com-${e.id}">${this.com(e.id, com)}</div></div></div></div>`;
   },
+  /* Lo que el alumno le cuenta de este ejercicio, como un mensaje. Se guarda en la sesión (Jesús lo ve en su ficha), no es el WhatsApp */
+  com: (es, t) => t ? `<div class="ex-com small"><span>${esc(t)}</span><button class="linkbtn small" data-act="comentarEj" data-es="${es}">Editar</button></div><p class="se-lee">Jesús lo leerá en tu revisión semanal. Si algo te ha dolido, márcalo al terminar el entreno.</p>`
+    : `<button type="button" class="se-esc" data-act="comentarEj" data-es="${es}">Escríbele a Jesús</button>`,
   /* Calentamiento, cardio, movilidad…: mismo encabezado que los ejercicios */
   bloque(b) { const n = { cardio: 'Cardio', movilidad: 'Movilidad', invisible: 'Entrenamiento invisible', test: 'Test' }[b.tipo] || 'Bloque', t = b.nombre || b.maquina || n; return this.tit(norm(t) === norm(n) ? (b.duracion ? esc(b.duracion) : 'Bloque') : n, t); },
 

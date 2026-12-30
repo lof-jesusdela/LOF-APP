@@ -2093,7 +2093,7 @@ function formComentarioEj(es) {
       const ses = S.d.sesiones.find(x => x.id === id); if (ses) ses.comentarios = z.comentarios;
       cerrarSheet(); toast(texto ? 'Comentario guardado' : 'Comentario borrado');
       const w = document.getElementById('com-' + es);
-      if (w) w.innerHTML = texto ? `<div class="ex-com small">${esc(texto)} <button class="linkbtn small" data-act="comentarEj" data-es="${es}">Editar</button></div>` : `<button class="linkbtn small" data-act="comentarEj" data-es="${es}">＋ Comentario sobre este ejercicio</button>`;
+      if (w) w.innerHTML = Ses.on() ? Ses.com(es, texto) : texto ? `<div class="ex-com small">${esc(texto)} <button class="linkbtn small" data-act="comentarEj" data-es="${es}">Editar</button></div>` : `<button class="linkbtn small" data-act="comentarEj" data-es="${es}">＋ Comentario sobre este ejercicio</button>`;
     } catch (err) { z.comentarios = antes; fallo(err, /comentarios/.test(err.message || '') ? 'Falta ejecutar el Bloque 19 en Supabase.' : 'No se ha podido guardar el comentario.'); }
   };
   $('#f-cej').addEventListener('submit', ev => { ev.preventDefault(); guardar($('#cej-t').value.trim()); });
@@ -12492,7 +12492,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v725';
+const APP_VER = 'v726';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}

@@ -1796,6 +1796,20 @@ body.en-ses header.top,body.en-ses #tabs{display:none}body.en-ses main{padding-t
 .timer.mini:not([hidden]){display:block;width:auto;height:auto;border:0;border-radius:0;background:none;padding:0 12px}body.en-ses .timer.mini{bottom:calc(10px + env(safe-area-inset-bottom,0px))}.timer.se.mini .in{background:#0A1838;align-items:center}.timer.se.mini .lbl{font-size:15px}.timer.se.mini .tm-bts button{min-height:44px;font-size:15px}body.en-ses:has(.timer.mini:not([hidden])) main{padding-bottom:130px}
 @media (max-height:700px){.timer.se:not(.mini) .tm-ring{width:min(180px,27vh)}}
 .se-foto{display:flex;flex-direction:column;gap:10px}
+/* Nota de Jesús y comentario del alumno como mensajes */
+.se-je{position:relative;align-items:flex-start!important;gap:8px!important;margin:0!important;padding:12px 12px 14px;border-radius:20px;background-color:#EFEAE2;background-image:radial-gradient(rgba(120,100,70,.09) 1.6px,transparent 1.8px),radial-gradient(rgba(120,100,70,.07) 1.2px,transparent 1.4px);background-size:22px 22px,22px 22px;background-position:0 0,11px 13px}
+.se-je img{width:38px!important;height:38px!important;border:0!important}
+.se-je p{position:relative;flex:0 1 auto!important;padding:7px 12px 9px!important;border-radius:0 12px 12px 12px!important;background:#fff!important;color:#111B21;box-shadow:0 1px 1px rgba(11,20,26,.16)!important;font-size:16px;line-height:22px}
+.se-je p::before{content:"Jesús";display:block;font-size:15px;line-height:20px;font-weight:700;color:#008069}
+.se-je p::after{content:"";position:absolute;left:-8px;top:0;width:9px;height:13px;background:#fff;clip-path:polygon(100% 0,0 0,100% 100%)}
+.se .ex-com-w{text-align:left!important}
+.se .ex-com-w:has(.ex-com){padding:12px;border-radius:20px;background:#EFEAE2}
+.se .ex-com-w .ex-com{position:relative;width:fit-content;max-width:86%;margin-left:auto;padding:8px 12px;border-radius:12px 0 12px 12px;background:#D9FDD3;color:#111B21;box-shadow:0 1px 1px rgba(11,20,26,.16)}
+.se .ex-com-w .ex-com::after{content:"";position:absolute;right:-8px;top:0;width:9px;height:13px;background:#D9FDD3;clip-path:polygon(0 0,100% 0,0 100%)}
+.se .ex-com-w .ex-com .linkbtn{display:block;margin-left:auto;min-height:32px;color:#008069;font-size:15px}
+.se .ex-com-w .ex-com>span{white-space:pre-wrap;overflow-wrap:anywhere}.se .ex-com-w .se-lee{margin:10px 4px 0;font-size:15px;line-height:20px;color:#54656F}
+.se-esc{position:relative;display:flex;align-items:center;width:calc(100% - 10px);min-height:52px;margin:5px;padding:0 60px 0 18px;border:0;border-radius:26px;background:#fff;box-shadow:0 0 0 5px #EFEAE2,0 1px 2px rgba(11,20,26,.2);color:#54656F;font:inherit;font-size:16px;text-align:left}
+.se-esc::after{content:"";position:absolute;right:5px;top:5px;width:42px;height:42px;border-radius:50%;background:#008069 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M4 4l17 8-17 8 2-7 8-1-8-1z'/%3E%3C/svg%3E") center/22px no-repeat}
 /* fin sesión */
 .ob .btn.full{min-height:58px;border-radius:18px;font-size:17px}
 body.hoy-foto .ob{margin:calc(-1*var(--hy-cab,64px)) -16px 0;padding-top:calc(var(--hy-cab,64px) + 4px);border-radius:0;overflow:visible}body.hoy-foto:has(.ob){background:var(--bg)}
