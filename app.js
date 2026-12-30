@@ -8684,6 +8684,13 @@ function vEjercicios() {
   <input type="text" id="ej-buscar" placeholder="Buscar por nombre o músculo" value="${esc(S.filtroEj || '')}">
   ${S.ejInt ? '' : '<p class="note">Truco: mantén pulsado un ejercicio y suéltalo encima de otro para integrarlo en él.</p>'}<div class="card">${vis.map(x => `<div class="line${S.ejInt ? '' : ' bib-ej'}" data-act="${S.ejInt ? 'ejSel' : 'editarEjercicio'}" data-id="${x.id}" style="cursor:pointer${sel.includes(x.id) ? ';background:var(--gold-bg,#fff6dc)' : ''}">${S.ejInt ? `<input type="checkbox" ${sel.includes(x.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none;pointer-events:none" tabindex="-1" aria-label="Seleccionar">` : ''}${x.imagen_url ? `<img src="${esc(x.imagen_url)}" alt="" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex:none" onerror="this.outerHTML='<span class=&quot;pill bad&quot;>Foto rota</span>'">` : `<div class="ico">${svg('ejercicios')}</div>`}<div class="grow"><h3>${esc(x.nombre)}</h3><div class="small muted">${esc(x.musculo || 'Sin músculo')}</div></div><div class="stack" style="gap:4px;align-items:flex-end"><span class="pill ${x.video_url ? 'ok' : 'warn'}">${x.video_url ? 'Vídeo' : 'Sin vídeo'}</span><span class="pill ${x.imagen_url ? 'ok' : 'warn'}">${x.imagen_url ? 'Foto' : 'Sin foto'}</span>${x.musculo_img_url ? '' : '<span class="pill warn">Sin músculo</span>'}</div>${S.ejInt ? '' : `<button type="button" class="btn sm ghost" data-act="ejIntDe" data-id="${x.id}" title="Integrar con otro ejercicio" aria-label="Integrar ${esc(x.nombre)} con otro ejercicio" style="flex:none">🔗 Integrar</button>`}</div>`).join('') || '<div class="empty">No hay ejercicios con ese nombre.</div>'}</div>${S.ejInt && sel.length ? `<div style="position:sticky;bottom:76px;padding:10px 0;z-index:5"><button class="btn full gold" data-act="ejIntegrar" ${sel.length < 2 ? 'disabled' : ''}>${sel.length < 2 ? 'Marca al menos 2 ejercicios' : `Integrar ${sel.length} ejercicios en uno`}</button></div>` : ''}</section>`;
 }
+/* Ya integrados en la base de datos: los que desaparecen salen de la lista al momento y se recarga el que se queda (ya completado) y lo que los usaba */
+async function trasIntegrar(ids, va) {
+  S.c.ejercicios = S.c.ejercicios.filter(x => !ids.includes(x.id)); render(); va?.();
+  try { const [r] = await Promise.all([sb.from('ejercicios').select('*').order('nombre'), cargarAlumno(S.user.id), cargarPlantillas()]); if (!r.error && r.data?.length) S.c.ejercicios = r.data; }
+  catch (err) { console.warn('tras integrar', err); }
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+}
 /* Integrar ejercicios duplicados: el elegido se queda y los demás se funden en él (los programas pasan a usar el elegido) */
 async function formIntegrarEj() {
   const ids = S.ejSel || [], xs = ids.map(i => S.c.ejercicios.find(z => z.id === i)).filter(Boolean); if (xs.length < 2) return;
@@ -8709,7 +8716,7 @@ async function formIntegrarEj() {
     try {
       const { error } = await sb.rpc('fusionar_ejercicios', { principal: p, duplicados: otros.map(x => x.id), completar: $('#int-c').checked });
       if (error) throw /fusionar_ejercicios|function/i.test(error.message || '') ? new Error('Falta ejecutar el Bloque 65 en Supabase.') : error;
-      const va = S.ejDe ? finIntegrar() : null; S.ejSel = []; cerrarSheet(); toast(`Integrados: te quedas con «${pn}»`); await cargarAlumno(S.user.id); await cargarPlantillas(); render(); va?.();
+      const va = S.ejDe ? finIntegrar() : null; S.ejSel = []; cerrarSheet(); toast(`Integrados: te quedas con «${pn}»`); await trasIntegrar(otros.map(x => x.id), va);
     } catch (err) { bt.disabled = false; bt.textContent = 'Integrar'; $('#int-err').textContent = err.message || 'No se ha podido integrar.'; console.error(err); }
   });
 }
@@ -8730,7 +8737,7 @@ async function formIntegrarEj() {
     if (!await confirmarApp(`¿Integrar «${A.nombre}» en «${B.nombre}»? Se queda «${B.nombre}» (completado con lo que le falte) y «${A.nombre}» desaparece. Los entrenos que lo usaban pasan al que se queda.`, 'Sí, integrar')) return;
     try { const { error } = await sb.rpc('fusionar_ejercicios', { principal: B.id, duplicados: [A.id], completar: true });
       if (error) throw /fusionar_ejercicios|function/i.test(error.message || '') ? new Error('Falta ejecutar el Bloque 65 en Supabase.') : error;
-      toast(`Integrado en «${B.nombre}»`); await cargarAlumno(S.user.id); await cargarPlantillas(); render();
+      toast(`Integrado en «${B.nombre}»`); await trasIntegrar([A.id]);
     } catch (err) { fallo(err, 'No se ha podido integrar.'); } };
   document.addEventListener('touchstart', e => { const el = e.target.closest?.('.bib-ej'); if (el && !e.target.closest('button')) ini(e, el); }, { passive: true });
   document.addEventListener('touchmove', mov, { passive: false });
@@ -12197,7 +12204,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v716';
+const APP_VER = 'v717';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
