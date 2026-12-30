@@ -138,7 +138,7 @@ const Acomp = (() => {
     const vencida = seg.proxima_fecha && seg.proxima_fecha < hoy;
     return `<section class="section" id="ac-prox"><div class="card stack" style="gap:8px"><div class="row"><span class="eyebrow grow">Resumen</span><button class="btn sm ghost" data-act="estadoAl">${e.k === 'activo' ? 'Estado: activo ✎' : ETQ[e.k][1] + ' ✎'}</button></div>
       ${fila('Objetivo', esc(objetivoDe(f.ruta) || 'sin definir (Semanas de los bloques)'))}
-      ${fila('Fase', P ? (P.antes ? 'Aún no ha empezado' : P.fuera ? 'Proceso terminado' : `${esc(nomCiclo(P.cc))} · semana ${P.semCiclo} de ${P.cc.sem} (semana ${P.semana}${P.sinFin ? '' : ' de ' + P.total})`) + (e.k !== 'activo' ? ' ' + pillEstado(srv) : '') : 'sin fecha de inicio')}
+      ${fila('Fase', P ? (P.antes ? 'Aún no ha empezado' : P.fuera ? 'Proceso terminado' : `${esc(nomCiclo(P.cc))} · semana ${P.vC} de ${P.vCs} (semana ${P.vS}${P.sinFin ? '' : ' de ' + P.vT})`) + (e.k !== 'activo' ? ' ' + pillEstado(srv) : '') : 'sin fecha de inicio')}
       ${fila('Foco actual', typeof Foco !== 'undefined' ? Foco.linea(a.id) : '—')}
       ${fila('Cambios', esc(cambios.join(' · ') || '—'))}
     </div></section>`;

@@ -233,7 +233,7 @@ const Tandas = {
       }).join('');
       return `<div class="rp-serie" id="rps-${fila}" data-es="${e.id}" data-n="${n}" data-t="${s.T}"${s.etq ? ` data-etq="${esc(s.etq)}"` : ''}>
         <button class="rp-cab" data-act="rpAbrir" data-es="${e.id}" data-n="${n}" aria-expanded="false"><span class="grow"><span class="rp-tit"></span><span class="rp-sub small"></span></span><span class="rp-chev" aria-hidden="true"></span></button>
-        <div class="rp-cuerpo">${tandas}${(() => { const lt = s.tandas[nT - 1], lb = ultS ? 'Terminar ejercicio' : lt.ss ? `Serie hecha · ${lt.ss}` : 'Serie hecha'; return `<button class="btn rp-fin" data-act="serieTandas" data-es="${e.id}" data-n="${n}" data-lbl="${esc(lb)}">${esc(lb)}</button>`; })()}</div></div>`;
+        <div class="rp-cuerpo">${Ses.ult(fila, s.T)}${tandas}${(() => { const lt = s.tandas[nT - 1], lb = ultS ? 'Terminar ejercicio' : lt.ss ? `Serie hecha · ${lt.ss}` : 'Serie hecha'; return `<button class="btn rp-fin" data-act="serieTandas" data-es="${e.id}" data-n="${n}" data-lbl="${esc(lb)}">${esc(lb)}</button>`; })()}</div></div>`;
     }).join('');
     const eT = this.rango(entreT, true), eS = this.rango(entreS, true);
     const rit = partes.find(x => x.ritmo)?.ritmo, info = [rit ? `Ritmo de ejecución: ${rit}` : M.tempo ? this.TEMPO : ''].filter(Boolean), pos = partes.find(x => x.pos)?.pos;
@@ -315,7 +315,8 @@ const Tandas = {
     const pend = new Set(Cola.leer().filter(x => x.k != null && S.dia && x.ses.dia_id === S.dia.id && x.ses.fecha === z.fecha).map(x => `${x.fila}-${x.k}`));
     cajas.filter(Boolean).forEach(w => {
       const eid = +w.id.slice(4), e = this.ejercicio(eid); if (!e) return;
-      const SER = this.estructura(e), N = SER.length, ab = z.abiertas?.[eid];
+      const SER = this.estructura(e), N = SER.length; let ab = z.abiertas?.[eid];
+      if (Ses.on() && !(ab > 0) && !z.cerr?.[eid]) ab = SER.findIndex((s, i) => this.estadoSerie(z, s, `${eid}-${i + 1}`).est !== 'on') + 1;   /* alumno: la serie que toca sale abierta */
       SER.forEach((s, si) => {
         const n = si + 1, fila = `${eid}-${n}`, el = document.getElementById('rps-' + fila); if (!el) return;
         const { req, h, est } = this.estadoSerie(z, s, fila), abierta = ab === n, c = this.corte(fila), etq = s.etq ? ` · ${s.etq}` : '';
@@ -340,7 +341,9 @@ const Tandas = {
       });
     });
   },
-  abrir(es, n) { const z = S.sesion; z.abiertas ||= {}; z.abiertas[es] = z.abiertas[es] === +n ? -1 : +n; this.pintar(es); },
+  abrir(es, n) { const z = S.sesion; z.abiertas ||= {};
+    if (Ses.on()) { const ab = document.getElementById(`rps-${es}-${n}`)?.classList.contains('abierta'); (z.cerr ||= {})[es] = ab; z.abiertas[es] = ab ? -1 : +n; return this.pintar(es); }
+    z.abiertas[es] = z.abiertas[es] === +n ? -1 : +n; this.pintar(es); },
 
   /* ---------- Confirmar una tanda: guarda lo realizado (todas sus partes) y arranca el descanso que toca ---------- */
   async confirmar(b, op = {}) {
@@ -379,7 +382,7 @@ const Tandas = {
   },
   descanso(b, e) {
     const z = S.sesion, d = +b.dataset.d, tipo = b.dataset.tipo, nom = ejDe(e || {}).nombre || '';
-    if (z.editar) return;
+    if (z.editar) return; z.ult = [+b.dataset.es, +b.dataset.n];
     if (tipo === 'fin') toast('Ejercicio terminado ✓');
     else if (d > 0) startTimer(d, `Descanso · ${nom} · entre ${tipo === 'tandas' ? 'tandas' : 'series'}`);
     else if (b.dataset.ss) toast(`Sin descanso: ${b.dataset.ss}`);
@@ -460,7 +463,7 @@ const Tandas = {
     const z = S.sesion, es = e.id, SER = this.estructura(e), s = SER[n - 1], fila = `${es}-${n}`;
     z.regs[fila] = this.requeridas(s, fila).map(p => z.valores[`${fila}-${p}`]?.id).filter(Boolean);
     const sig = SER.findIndex((x, i) => this.estadoSerie(z, x, `${es}-${i + 1}`).est !== 'on');
-    (z.abiertas ||= {})[es] = -1;
+    (z.abiertas ||= {})[es] = -1; if (z.cerr) delete z.cerr[es];
     sid ||= z.id;
     if (sid && !z.editar) { actualizarConteo(sid); Peso.revisar(es, fila, s.T, sid); }
   },

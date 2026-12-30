@@ -312,7 +312,8 @@ const ctxEnSemana = (lista, lunes) => (lista || []).filter(x => x.contexto_desde
 const esBloqueP = p => /^Bloque · /.test(p?.nombre || '');
 const ctxDe = (aid, f = hoyISO()) => ctxEnSemana(contextosDe(aid), lunesDe(f));
 /* Entrenos que tocan en una semana: los del contexto si lo hay; si no, los de su programa */
-const dpwEn = (aid, lunes, base) => { const c = ctxEnSemana(contextosDe(aid), lunes); return c ? c.dias_semana || 0 : base || 0; };
+const dpwEn = (aid, lunes, base) => { if (semCero(srvDeAl(aid), lunes)) return 0;   /* la semana cero no tiene objetivo de entrenos */
+  const c = ctxEnSemana(contextosDe(aid), lunes); return c ? c.dias_semana || 0 : base || 0; };
 /* Previstos del ciclo: se suma semana a semana, así el ciclo se adapta a los contextos */
 function previstosCiclo(cc, aid, base) {
   let t = 0; for (let l = lunesDe(cc.ini), k = 0; k < cc.sem; k++, l = sumaDias(l, 7)) t += dpwEn(aid, l, base);
@@ -526,7 +527,7 @@ function menuAlumno() {
   const s = S.d?.servicio || {}, d = document.createElement('div'); d.id = 'menu-al';
   const it = (act, t, ic, tit, sub, cls = '') => `<button type="button" class="m-it ${cls}" data-act="${act}" ${t ? `data-t="${t}"` : ''}><span class="m-ic">${ic}</span><span class="grow"><b>${tit}</b><span>${sub}</span></span></button>`;
   const P = proceso(s), pres = !!s.modulo_presencial;
-  const prog = `<button type="button" class="m-it m-prog" data-act="tab" data-t="proceso"><span class="m-ic">🏁</span><span class="grow"><b>Tu programa</b>${P && !P.sinFin ? `<span>${P.antes ? 'Empieza pronto' : P.fuera ? 'Completado' : `Semana ${P.semana} de ${P.total}`} · ${P.antes ? 0 : P.fuera ? 100 : P.pctTotal} %</span><span class="m-bar"><i style="width:${P.antes ? 0 : P.fuera ? 100 : P.pctTotal}%"></i></span>` : `<span>${P ? `Semana ${P.semana}` : 'Tu proceso con Jesús'}</span>`}</span></button>`;
+  const prog = `<button type="button" class="m-it m-prog" data-act="tab" data-t="proceso"><span class="m-ic">🏁</span><span class="grow"><b>Tu programa</b>${P && !P.sinFin ? `<span>${P.antes ? 'Empieza pronto' : P.fuera ? 'Completado' : `Semana ${P.vS} de ${P.vT}`} · ${P.antes ? 0 : P.fuera ? 100 : P.pctTotal} %</span><span class="m-bar"><i style="width:${P.antes ? 0 : P.fuera ? 100 : P.pctTotal}%"></i></span>` : `<span>${P ? `Semana ${P.vS}` : 'Tu proceso con Jesús'}</span>`}</span></button>`;
   d.innerHTML = `<div class="m-ov" data-act="menuCerrar"></div><aside class="m-dr"><div class="m-hd"><img src="icons/logo-96.jpg" alt=""><div><span>La Obra Fitness</span><b>Construyendo tu Prime</b></div></div>
     ${prog}${((s.modulo_entreno ?? true) || s.modulo_futbol) && !tabsAlumno().some(t => t[0] === 'semana') ? it('tab', 'semana', '📅', 'Cómo va tu semana', 'Tus anillos, calendario y últimos 7 días') : ''}${pres ? it('tab', 'sesiones', '🤝', 'Tus entrenamientos presenciales con Jesús', 'Tu calendario de sesiones') : ''}
     ${s.modulo_habitos ? `<span class="m-ey">Servicios extra</span>${it('tab', 'habitos', '🔁', 'Hábitos', 'Tu plan de hábitos y pasos')}` : ''}
@@ -776,7 +777,7 @@ function vProcesoGlobal(srv) {
   const P = proceso(srv); if (!P) return '';
   const fF = iso => fecha(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
   const fin = P.ciclos[P.ciclos.length - 1].fin, quedan = Math.max(0, P.total - P.semana + (P.antes ? 0 : 1) - 1);
-  return `<section class="section"><div class="card stack"><div class="row"><div class="grow"><span class="eyebrow">Tu proceso de acompañamiento</span><h3>${P.antes ? `Empieza el ${fF(srv.inicio)}` : P.fuera ? 'Proceso completado' : `Semana ${P.semana}${P.sinFin ? '' : ' de ' + P.total}`}</h3></div>${P.sinFin ? '' : `<div style="text-align:right"><b class="num" style="font-family:var(--display);font-size:26px">${P.pctTotal} %</b><div class="small muted">del tiempo</div></div>`}</div>
+  return `<section class="section"><div class="card stack"><div class="row"><div class="grow"><span class="eyebrow">Tu proceso de acompañamiento</span><h3>${P.antes ? `Empieza el ${fF(srv.inicio)}` : P.fuera ? 'Proceso completado' : `Semana ${P.vS}${P.sinFin ? '' : ' de ' + P.vT}`}</h3></div>${P.sinFin ? '' : `<div style="text-align:right"><b class="num" style="font-family:var(--display);font-size:26px">${P.pctTotal} %</b><div class="small muted">del tiempo</div></div>`}</div>
     ${P.sinFin ? '' : `<div class="track gordo"><i style="width:${P.pctTotal}%"></i></div><div class="row small muted"><span class="grow">Inicio ${esc(fF(srv.inicio))}</span><span>Final ${esc(fF(fin))}</span></div>${!P.antes && !P.fuera ? `<div class="small">${quedan ? `Te quedan <b>${quedan} semanas</b>.` : 'Estás en la última semana.'} Tus ciclos de entrenamiento están en la pestaña <b>Entreno</b>.</div>` : ''}`}
   </div></section>`;
 }
@@ -1257,7 +1258,7 @@ const Bienvenida = {
     const mods = [(s.modulo_entreno ?? true) && 'entrenamiento personalizado', s.modulo_nutricion && 'plan de alimentación', (s.modulo_presencial || s.sesiones_incluidas) && `${s.sesiones_incluidas ? s.sesiones_incluidas + ' ' : ''}entrenamientos personales con Jesús`, s.valoracion_inicial && 'valoración inicial presencial', s.valoracion_final && 'valoración final comparativa', s.modulo_futbol && 'seguimiento de futbolista (Élite Player)', s.modulo_habitos && 'programa de hábitos'].filter(Boolean);
     const fin = finProceso(P);
     return [
-      ['🎯', 'Lo que has contratado', `<p><b>${esc(s.producto || 'Tu proceso de acompañamiento')}</b>${s.duracion_semanas ? ` · ${s.duracion_semanas} semanas` : ''}.</p>${s.inicio ? `<p class="small">Empieza el ${esc(fF(s.inicio))}${fin ? ` y termina el ${esc(fF(fin))}` : ''}${P && !P.antes && !P.fuera && !P.sinFin ? `. Ahora estás en la semana ${P.semana} de ${P.total}` : ''}.</p>` : ''}<p class="small">Incluye: ${esc(mods.join(', '))}.</p>${objetivoDe(S.d?.ruta) ? `<div class="aprox small"><b>Tu objetivo:</b> ${esc(objetivoDe(S.d.ruta))}</div>` : ''}`],
+      ['🎯', 'Lo que has contratado', `<p><b>${esc(s.producto || 'Tu proceso de acompañamiento')}</b>${s.duracion_semanas ? ` · ${s.duracion_semanas} semanas` : ''}.</p>${s.inicio ? `<p class="small">Empieza el ${esc(fF(s.inicio))}${fin ? ` y termina el ${esc(fF(fin))}` : ''}${P && !P.antes && !P.fuera && !P.sinFin ? `. Ahora estás en la semana ${P.vS} de ${P.vT}` : ''}.</p>` : ''}<p class="small">Incluye: ${esc(mods.join(', '))}.</p>${objetivoDe(S.d?.ruta) ? `<div class="aprox small"><b>Tu objetivo:</b> ${esc(objetivoDe(S.d.ruta))}</div>` : ''}`],
       ['📅', 'Cómo funciona tu semana', `<ul class="small stack" style="gap:8px;padding-left:18px;margin:0">${dpw ? `<li><b>${dpw} ${dpw === 1 ? 'entreno' : 'entrenos'} a la semana.</b> En <b>Hoy</b> verás siempre el siguiente; el día lo eliges tú.</li>` : '<li>Jesús está preparando tu programa: aparecerá en <b>Hoy</b> y en <b>Entreno</b>.</li>'}${conPasos(s) || s.modulo_nutricion ? `<li><b>Cada día</b>, en Hoy: ${[conPasos(s) && 'tus pasos', s.modulo_nutricion && 'las comidas de tu plan que has cumplido'].filter(Boolean).join(' y ')}. Menos de un minuto.</li>` : ''}<li><b>El fin de semana</b>, tu check-in: cómo ha ido la semana.</li><li><b>Una vez al mes</b>, revisión con Jesús: composición corporal y ajustes.</li></ul>`],
       ['🤝', 'Quién te acompaña', `<p><b>Jesús</b> revisa tus entrenos, tus registros y tus check-ins, y ajusta tu plan.</p><p class="small">Para cualquier duda, escríbele desde la pestaña <b>Contacto</b>.${S.respuesta ? ` Te responde ${esc(S.respuesta)}.` : ''}</p><p class="small muted">Si un día no puedes registrar algo, no pasa nada: rellénalo cuando puedas.</p>`]
     ];
@@ -1557,7 +1558,7 @@ function vObraHoy(s) {
     ${muroEstrena() ? muroLeyenda() : ''}
     ${frase ? `<div class="ob-je"><img src="icons/coach.jpg" alt="Jesús"><p>${esc(frase)}</p></div>` : ''}
     ${filas ? `<div class="ob-fs">${filas}</div>` : ''}`;
-  return vObraMarco({ izq: fechaCorta(hoy), der: P.antes ? '' : `<button type="button" data-act="tab" data-t="proceso">Semana ${P.semana}${P.sinFin || P.semana > P.total ? '' : ` de ${P.total}`}${OB_FL}</button>`, ey, tit, largo, muro: vMuro(D, T), hoja });
+  return vObraMarco({ izq: fechaCorta(hoy), der: P.antes ? '' : `<button type="button" data-act="tab" data-t="proceso">Semana ${P.vS}${P.sinFin || P.semana > P.total ? '' : ` de ${P.vT}`}${OB_FL}</button>`, ey, tit, largo, muro: vMuro(D, T), hoja });
 }
 /* ---------- El faro (Jesús, 30 dic): en Hoy solo se ve lo prioritario ----------
    Arriba, su piedra de hoy. Debajo, como mucho UNA luz más (lo que no puede esperar). Todo lo demás sigue estando, recogido en «Lo demás» */
@@ -1624,7 +1625,7 @@ function vHeroEntreno({ d, hecho }, k, n) {
   const ej = (d.bloques_sesion || []).filter(b => b.tipo === 'fuerza').reduce((t, b) => t + (b.ejercicios_sesion || []).length, 0), nb = (d.bloques_sesion || []).length;
   const datos = [E.min && [`${E.min} min`, 'Duración'], ej ? [ej, ej === 1 ? 'Ejercicio' : 'Ejercicios'] : nb ? [nb, nb === 1 ? 'Bloque' : 'Bloques'] : null, E.intens && [E.intens, 'Complejidad']].filter(Boolean);
   const rt = S.obj ? null : sesionARetomar(), sigue = !hecho && rt && rt.dia_id === d.id ? rt : null;
-  const sub = [P && !P.antes && !P.fuera ? `Ciclo ${P.ciclo}, semana ${P.semCiclo} de ${P.cc.sem}` : '', d.foco && d.titulo && d.foco !== d.titulo ? d.foco : ''].filter(Boolean).join(' · ');
+  const sub = [P && !P.antes && !P.fuera ? `Ciclo ${P.ciclo}, semana ${P.vC} de ${P.vCs}` : '', d.foco && d.titulo && d.foco !== d.titulo ? d.foco : ''].filter(Boolean).join(' · ');
   return `<div class="hy-hero${hecho ? ' hy-hecho' : ''}"${il ? ` style="--hy-img:url('${esc(il)}')"` : ''}>
     <div class="hy-tit"><span class="hy-ey">${n > 1 ? `Hoy, sesión ${k + 1} de ${n}` : 'Tu entreno de hoy'}</span><h3>${esc(d.titulo || d.foco || nomDia(d))}</h3>${sub ? `<span class="hy-sub">${esc(sub)}</span>` : ''}</div>
     <div class="hy-vid">${datos.length ? `<div class="hy-dat" style="grid-template-columns:repeat(${datos.length},minmax(0,1fr))">${datos.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>` : ''}
@@ -1827,15 +1828,15 @@ function vEntreno() {
   const como = S.obj ? `<div class="cerrada" style="margin-bottom:10px"><span class="pill gold">Entrenando a</span><span class="small grow">${esc(S.obj.nombre)} · ${S.obj.fecha && S.obj.fecha !== hoyISO() ? esc(fLarga(S.obj.fecha)) + ' · ' : ''}${S.obj.presencial ? 'canjea 1 sesión presencial al terminar' : 'lo que apuntes se guarda en su ficha'}</span><button class="btn sm ghost" data-act="editarProgramaObj" style="background:#fff">✎ Programa</button><button class="btn sm ghost" data-act="salirComo" style="background:#fff">Salir</button></div>` : '';
   const lunes = lunesDe(hoyISO()), hoyN = norm(DIAS[new Date().getDay()]);
   const hechoSemana = id => { const l = S.d.sesiones.filter(s => s.dia_id === id && s.fecha >= lunes); return l.find(esCompleta) || l[l.length - 1] || null; };
-  const P = proceso(S.d.servicio), Pn = P && !P.antes ? S.d.sesiones.filter(x => x.fecha >= P.cc.ini && x.fecha <= P.cc.fin).length : null;
+  const P = proceso(S.d.servicio), Pn = P && !P.antes ? S.d.sesiones.filter(x => x.fecha >= P.cc.ini && x.fecha <= P.cc.fin && !semCero(S.d.servicio, x.fecha)).length : null;
   /* v724: arriba, la portada (lo de hoy y su semana); lo de siempre, entero, recogido en «Todo tu plan» */
   return como + `${Portada.ver()}${vAvisoContexto()}${vAlternativos(hechoSemana)}${S.obj ? '' : vCalendarioPres()}
   <section class="section span ob-mas"><details id="mas-ent"${S.masEnt ? ' open' : ''}><summary><span class="grow"><b>Todo tu plan</b><small>Calendario, todos tus entrenos${vZonasFC() ? ', tus zonas' : ''} y tus ciclos</small></span>${OB_FL}</summary><div class="mas-in">
-  <section class="stack"><span class="eyebrow">${esc(p.nombre)}</span>${P && !P.antes && !P.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${P.ciclo}</span><span class="pill gold">Semana ${P.semCiclo} de ${P.cc.sem}</span><span class="pill">${Pn} ${(S.d.programaBase || p).dias_semana ? 'de ' + previstosCiclo(P.cc, S.d.uid, (S.d.programaBase || p).dias_semana) + ' ' : ''}entrenos del ciclo</span></div>` : ''}</section>
+  <section class="stack"><span class="eyebrow">${esc(p.nombre)}</span>${P && !P.antes && !P.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${P.ciclo}</span><span class="pill gold">Semana ${P.vC} de ${P.vCs}</span><span class="pill">${Pn} ${(S.d.programaBase || p).dias_semana ? 'de ' + previstosCiclo(P.cc, S.d.uid, (S.d.programaBase || p).dias_semana) + ' ' : ''}entrenos del ciclo</span></div>` : ''}</section>
   ${S.d.servicio?.modulo_futbol ? vCalFutAlumno() : vCalPlanAlumno()}<section class="section"><h2>Tus entrenos</h2>${S.d.servicio?.modulo_futbol ? `<details class="card fx-ban"><summary><span class="fx-ban-ic">🏋️</span><span class="grow"><b>${p.dias.filter(d => !(d.tipo_dia === 'descanso' && !d.bloques_sesion.length)).length} entrenos</b><span class="small muted"> · toca para verlos</span></span></summary>` : ''}<div class="te-lista${S.d.servicio?.modulo_futbol ? ' fx-in' : ''}">${vTusEntrenos(p, hechoSemana, hoyN)}</div>${S.d.servicio?.modulo_futbol ? '</details>' : ''}</section>
   ${(() => { const z = vZonasFC(); return !z ? '' : S.d.servicio?.modulo_futbol ? `<section class="section"><h2>Tus zonas</h2><details class="card fx-ban"><summary><span class="fx-ban-ic">🫀</span><span class="grow"><b>Zonas de frecuencia cardiaca y ritmos</b><span class="small muted"> · toca para verlas</span></span></summary><div class="fx-in">${z}</div></details></section>` : `<section class="section" style="margin-bottom:-12px"><h2>Tus zonas</h2></section>${z}`; })()}
   ${(() => { const t = vLineaTiempo(S.d.servicio, 'Tus ciclos de entrenamiento', false, p); if (!t) return ''; const P2 = proceso(S.d.servicio);
-    return `<section class="section"><h2>Tus ciclos</h2><details class="card fx-ban"><summary><span class="fx-ban-ic">🧱</span><span class="grow"><b>${P2 && !P2.antes && !P2.fuera ? `Ciclo ${P2.ciclo} de ${P2.ciclos.length} · semana ${P2.semCiclo} de ${P2.cc.sem}` : 'Tus ciclos de entrenamiento'}</b>${P2 && !P2.antes && !P2.fuera ? `<span class="small muted"> · ${P2.sinFin ? '' : Math.round(P2.pctTotal) + ' % del proceso'}</span><div class="track" style="margin-top:6px"><i style="width:${Math.round(Math.min(100, (P2.semCiclo / P2.cc.sem) * 100))}%"></i></div>` : ''}</span></summary><div class="fx-ban-in">${t}</div></details></section>`; })()}
+    return `<section class="section"><h2>Tus ciclos</h2><details class="card fx-ban"><summary><span class="fx-ban-ic">🧱</span><span class="grow"><b>${P2 && !P2.antes && !P2.fuera ? `Ciclo ${P2.ciclo} de ${P2.ciclos.length} · semana ${P2.vC} de ${P2.vCs}` : 'Tus ciclos de entrenamiento'}</b>${P2 && !P2.antes && !P2.fuera ? `<span class="small muted"> · ${P2.sinFin ? '' : Math.round(P2.pctTotal) + ' % del proceso'}</span><div class="track" style="margin-top:6px"><i style="width:${Math.round(Math.min(100, (P2.semCiclo / P2.cc.sem) * 100))}%"></i></div>` : ''}</span></summary><div class="fx-ban-in">${t}</div></details></section>`; })()}
   </div></details></section>`;
 }
 /* Icono de cada día en «Tus entrenos»: la lámina del músculo principal (foco o título; si no, el que más se repite en sus ejercicios). Carrera → foto de correr */
@@ -1999,6 +2000,7 @@ function vEjercicio(e, i, ro) {
             : `<input id="rp-${id}" data-row="${r}" type="text" inputmode="numeric" placeholder="${esc(rpP)}" aria-label="Repeticiones serie ${n}${T > 1 ? ' tramo ' + (k + 1) : ''}">`)
           + (ult ? `<button class="chk" id="ck-${r}" data-act="serie" data-es="${e.id}" data-n="${n}" data-t="${T}" data-sp="${sp ? 1 : 0}" data-d="${descanso}" data-lbl="${esc(ej.nombre)} · serie ${n}" aria-label="Serie ${n} hecha">${CHK}</button>` : pausa);
       }).join('');
+      if (!plan && Ses.on()) return `<div class="ser-g${T === 1 ? ' u' : ''}${sp ? ' sp' : ''}" data-es="${e.id}" data-n="${n}"><button type="button" class="ser-h" data-act="serAb" data-es="${e.id}" data-n="${n}" aria-label="Abrir la serie ${n}"><span>Serie ${n}</span><span class="ser-r">⌄</span></button><span class="h"></span><span class="h k">${sp ? '' : 'Peso'}</span><span class="h">${tr.some(t => Tandas.esIso(t)) ? 'Segundos' : 'Repeticiones'}</span>${T === 1 ? '' : '<span class="h"></span>'}${cells}${Ses.ult(r, T)}</div>`;
       return plan ? cells : `<div class="ser-g" data-es="${e.id}" data-n="${n}"><button type="button" class="ser-h" data-act="serAb" data-es="${e.id}" data-n="${n}" aria-label="Abrir la serie ${n}"><span>Serie ${n}</span><span class="ser-r">⌄</span></button>${cells}</div>`;
     }).join('');
   }).join('');
@@ -2019,7 +2021,7 @@ function vEjercicio(e, i, ro) {
     ${aj.length ? `<div class="small a-medida"><b>Tus ajustes:</b> ${aj.map(esc).join(' · ')}</div>` : ''}
     ${e.nota ? `<div class="small ex-nota"><b>Nota de Jesús:</b> ${esc(e.nota)}</div>` : ''}
 `;
-  const topNuevo = () => {
+  const topNuevo = ses => {
     /* Diseño de casillas: músculo en la esquina de la foto; Series y Método en dorado; un ajuste sencillo (silla, polea, banco…) en número
        grande; varios ajustes en chips; agarre y material con su foto («Material», sin decir cuál). El descanso de tandas va como siempre. */
     const lam = laminaDe(ej.musculo_img_url);
@@ -2057,8 +2059,9 @@ function vEjercicio(e, i, ro) {
     const chipsAj = !simple && ajP.length ? `<div class="xt-aj"><span class="xt-ajk">Ajustes</span>${ajP.map(([k, v]) => `<span class="xt-chip">${esc(k)}${v ? ` <b>${esc(v)}</b>` : ''}</span>`).join('')}</div>` : '';
     const mixtas = ms.length ? `<div class="chips ex-chips">${ms.map(x => x.mt === 'Normal' ? `<span class="pill">${sr(x)} serie${x.de === x.a ? '' : 's'}: dinámico</span>` : `<button class="pill ex-met" data-act="metodo" data-n="${esc(x.mt)}">${sr(x)} serie${x.de === x.a ? '' : 's'}: ${esc(x.mt)} ⓘ</button>`).join('')}</div>` : '';
     const descP = tandas ? '' : `<div class="chips ex-chips"><span class="pill">${desc ? 'Descanso ' + seg(desc) : 'Sin descanso'}</span></div>`;
-    return foto + `<div class="xt-g">${T.join('')}</div>` + bloqMaq + chipsAj + mixtas + descP;
+    return foto + (T.length ? `<div class="xt-g">${T.join('')}</div>` : '') + bloqMaq + chipsAj + mixtas + (ses ? '' : descP);
   };
+  if (!ro && Ses.on()) return Ses.ejercicio({ e, i, ej, sp, tandas, grupos, kg0, desc, filas, om, com, arriba: topNuevo(true) });
   const notaJ = e.nota ? `<div class="small ex-nota"><b>Comentario de Jesús:</b> ${esc(e.nota)}</div>` : '';
   return `<div class="card ex ${om ? 'omitido' : ''}" id="ex-${e.id}">
     ${om ? bannerOmitido(om, !ro) : ''}
@@ -2177,6 +2180,7 @@ function siguienteFila(es, n) {
 /* Al marcar series, descansos o micropausas la pantalla va al TÍTULO del ejercicio que toca (nombre + foto visibles, bajo el crono), nunca a media tarjeta ni al final */
 const quietoEnt = () => true;
 function irATitulo(es) {
+  if (Ses.on()) return Ses.aSerie(es);
   const card = document.getElementById('ex-' + es), t = card?.querySelector('.ex-tit') || card; if (!t) return;
   /* Lo que queda pegado arriba al hacer scroll (cabecera, crono, barra del paso a paso): el título va justo debajo */
   const tope = Math.max(64, ...[...document.querySelectorAll('header.top, .crono, #guia-barra')].map(x => { const cs = getComputedStyle(x); return /sticky|fixed/.test(cs.position) && x.offsetParent !== null ? (parseFloat(cs.top) || 0) + x.offsetHeight : 0; }));
@@ -2572,7 +2576,7 @@ function vSesionCerrada() {
   return `<div class="cerrada"><span class="pill ok">Sesión cerrada</span><span class="small grow">${esc(fLarga(v.ses.fecha))}${v.ses.duracion_min ? ` · ${v.ses.duracion_min} min` : ''} · ${hechas} de ${total} series</span><button class="btn sm" data-act="editarSesion">✎ Editar</button></div>
   <section class="stack" style="margin-top:12px"><button class="btn sm ghost" data-act="cerrarVerSesion" style="align-self:flex-start">← Ficha de ${esc((a.nombre || '').split(' ')[0])}</button>
     <span class="eyebrow">${esc(a.nombre || '')} · ${esc(d.nombre)}</span><h1>${esc(d.foco || d.nombre)}</h1>
-    ${(() => { const x = numEntreno(S.ficha.todas, S.ficha.srv, v.ses.fecha, v.ses.id, S.ficha.prog?.dias_semana, S.ficha.id); return x && !x.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${x.ciclo}</span><span class="pill gold">Semana ${x.semCiclo} de ${x.cc.sem}</span><span class="pill">Entreno ${x.n}${x.previstos ? ' de ' + x.previstos : ''} del ciclo</span></div>` : ''; })()}
+    ${(() => { const x = numEntreno(S.ficha.todas, S.ficha.srv, v.ses.fecha, v.ses.id, S.ficha.prog?.dias_semana, S.ficha.id); return x && !x.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${x.ciclo}</span><span class="pill gold">Semana ${x.vC} de ${x.vCs}</span>${x.n ? `<span class="pill">Entreno ${x.n}${x.previstos ? ' de ' + x.previstos : ''} del ciclo</span>` : ''}</div>` : ''; })()}
     ${vComsSesion(v.ses, S.ficha.id)}
     ${vValoracionSesion(v.ses)}
     <div class="card stack"><span class="eyebrow">Objetivo del día</span><div class="small">${esc(d.objetivo || '')}</div>
@@ -2655,15 +2659,15 @@ function vBloqueTest(b) {
 function vBloque(b, cont, ro) {
   if (b.tipo === 'test') return vBloqueTest(b);
   if (b.tipo !== 'fuerza') {
-    return `<div class="card stack"><div class="row"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">${esc(b.nombre)}</h3></div>
+    return `<div class="card stack">${!ro && Ses.on() ? Ses.bloque(b) : `<div class="row"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">${esc(b.nombre)}</h3></div>`}
       ${imgBloque(b)}
       ${b.tipo === 'invisible' && b.duracion ? `<div class="kpis" style="grid-template-columns:1fr"><div class="kpi"><div class="l">Duración</div><b>${esc(b.duracion)}</b></div></div>` : ''}
-      ${b.tipo === 'cardio' && carreraTieneTramos(b.carrera) ? vCarrera(b.carrera) : b.tipo === 'cardio' ? `<div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><div class="l">Duración</div><b>${esc(b.duracion || '—')}</b></div><div class="kpi"><div class="l">Frecuencia cardiaca</div><b style="color:var(--bad)">${esc(fcTexto(b.fc_objetivo) || '—')}</b></div></div><div class="small muted">${esc([b.maquina, b.objetivo].filter(Boolean).join(' · '))}</div>` : ''}
+      ${b.tipo === 'cardio' && carreraTieneTramos(b.carrera) ? vCarrera(b.carrera) : b.tipo === 'cardio' ? `<div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><div class="l">Duración</div><b>${esc(b.duracion || '—')}</b></div>${!ro && Ses.on() && !fcTexto(b.fc_objetivo) ? '' : `<div class="kpi"><div class="l">Frecuencia cardiaca</div><b style="color:var(--bad)">${esc(fcTexto(b.fc_objetivo) || '—')}</b></div>`}</div><div class="small muted">${esc([b.maquina, b.objetivo].filter(Boolean).join(' · '))}</div>` : ''}
       ${vDetalleBloque(b, b.tipo === 'movilidad')}
       ${b.video_url ? `<a class="btn sm ghost" style="align-self:flex-start" href="${esc(b.video_url)}" target="_blank" rel="noopener">Ver vídeo</a>` : ''}</div>`;
   }
   const grupos = cadenasDe(b.ejercicios_sesion, b.agrupacion);
-  return `<div class="stack"><div class="row"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">${esc(b.nombre)}</h3></div>${grupos.length === b.ejercicios_sesion.length && b.agrupacion ? `<p class="note">${esc(b.agrupacion)}</p>` : ''}${grupos.map(g => {
+  return `<div class="stack"><div class="row bl-cab"><span class="pill gold">${esc(b.letra)}</span><h3 class="grow">${esc(b.nombre)}</h3></div>${grupos.length === b.ejercicios_sesion.length && b.agrupacion ? `<p class="note">${esc(b.agrupacion)}</p>` : ''}${grupos.map(g => {
     const pu = h => ro ? h : `<div class="paso-u" data-paso-n="${esc(b.letra || '')}" data-paso-t="${esc(g.map(e => ejDe(e).nombre || '').join(' + '))}">${h}</div>`;
     const aqui = e => !ro && coachEnSes() ? `<button type="button" class="btn sm ghost" data-act="edEjSes" data-b="${b.id}" data-tras="${e.id}" style="align-self:flex-start;margin:-4px 0 4px">＋ Añadir ejercicio aquí</button>` : '';
     if (g.length === 1) return pu(vEjercicio(g[0], ++cont.n, ro) + aqui(g[0]));
@@ -2708,7 +2712,7 @@ function avisoRetomada() {
 }
 function cicloSesion0() {
   const x = numEntreno(S.d.sesiones, S.d.servicio, S.sesion?.fecha || hoyISO(), S.sesion?.id, (S.d.programaBase || S.d.programa)?.dias_semana, S.d.uid);
-  return x && !x.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${x.ciclo}</span><span class="pill gold">Semana ${x.semCiclo} de ${x.cc.sem}</span><span class="pill">Entreno ${x.n}${x.previstos ? ' de ' + x.previstos : ''} del ciclo</span></div>` : '';
+  return x && !x.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${x.ciclo}</span><span class="pill gold">Semana ${x.vC} de ${x.vCs}</span>${x.n ? `<span class="pill">Entreno ${x.n}${x.previstos ? ' de ' + x.previstos : ''} del ciclo</span>` : ''}</div>` : '';
 }
 /* ---------- Vista guiada del entreno: un bloque (ejercicio o superserie) cada vez, con la sesión completa a un toque ---------- */
 /* Título del entreno en una sola fila: la letra se reduce hasta que cabe (mínimo 14 px) */
@@ -2737,7 +2741,7 @@ const Guia = {
       const es = ex.id.replace('ex-', ''), hechas = gs.map(g => !!g.querySelector('.chk.on'));
       const apOk = !ap || [...ap.querySelectorAll('.ap-b')].every(x => x.classList.contains('on')) || hechas.some(Boolean);
       ap?.classList.toggle('hecha', apOk);
-      let ab = S.serAb?.[es] || 0; if (!gs[ab - 1]) ab = 0;
+      let ab = Ses.on() ? S.serAb?.[es] ?? hechas.findIndex(x => !x) + 1 : S.serAb?.[es] || 0; if (!gs[ab - 1]) ab = 0;
       gs.forEach((g, i) => {
         g.classList.toggle('cerr', i + 1 !== ab);
         const r = g.querySelector('.ser-r'), f = `${es}-${i + 1}`; if (!r) return;
@@ -2759,9 +2763,10 @@ const Guia = {
     document.querySelector('.guia-nav')?.toggleAttribute('hidden', P.length < 2);
     const hechos = P.filter(x => this.hecho(x)).length, el = P[S.paso];
     if (txt) txt.innerHTML = this.activo() ? `<b>Paso ${S.paso + 1} de ${P.length}</b> <span class="muted">· ${hechos} completados</span>` : `${P.length} bloques · ${hechos} completados`;
+    Ses.pintar(P);
     const sig = document.getElementById('guia-sig'); if (sig) { sig.textContent = S.paso === P.length - 1 ? 'Último paso ✓' : this.hecho(el) ? 'Siguiente ▶ (hecho)' : 'Siguiente ▶'; sig.disabled = S.paso === P.length - 1; sig.classList.toggle('gold', this.hecho(el)); }
   },
-  mover(d) { const P = this.pasos(); S.paso = Math.max(0, Math.min(P.length - 1, (S.paso || 0) + d)); this.pintar(); document.getElementById('guia-barra')?.scrollIntoView({ block: 'start' }); window.scrollBy(0, -8); }
+  mover(d) { const P = this.pasos(); S.paso = Math.max(0, Math.min(P.length - 1, (S.paso || 0) + d)); this.pintar(); if (Ses.on()) return window.scrollTo(0, 0); document.getElementById('guia-barra')?.scrollIntoView({ block: 'start' }); window.scrollBy(0, -8); }
 };
 /* ---------- Portada del entreno: antes de empezar, una vista con imagen por temática, datos y todos los bloques de un vistazo ---------- */
 /* Temáticas de portada: [clave, nombre, sexos] · 'hm' = foto de chico y de chica · 'h' / 'm' = solo una · '' = una sola foto común */
@@ -2935,6 +2940,7 @@ function vSesion() {
     <p class="note">Corrige kg, repeticiones o RIR: los cambios de una serie ya marcada se guardan solos al salir de la casilla. Para añadir una serie que no apuntó, rellénala y marca el check. Para borrarla, quita el check.</p></section>
   <section class="section">${vBloquesDia(d, cont)}
   <button class="btn full dark" data-act="terminar">Listo, ver sesión</button></section>`;
+  if (Ses.on()) return Ses.vista(d, cont, como);
   return como + `<div class="crono${S.sesion?.pausa && ini ? ' pausa' : ''}" id="crono">${ini ? cronoHTML() : S.sesion?.finMin ? `<span class="small">✓ Entrenamiento terminado · ${S.sesion.finMin} min</span>` : `<button class="btn sm" data-act="empezarCrono">⏱ Empezar entrenamiento</button><span class="small muted">El cronómetro mide tu sesión completa</span>`}</div>
   <section class="stack"><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm ghost" data-act="cerrarDia" style="align-self:flex-start">← Semana</button>${!S.sesion?.editar && !S.sesion?.finMin ? `<button class="btn sm" data-act="descartarEntreno" style="background:var(--bad);color:#fff;border-color:var(--bad)" title="Si lo empezaste por error o es una prueba: no se guarda nada">✕ Salir y descartar</button>` : ''}</div>
     <span class="eyebrow">${esc(S.d.programa?.nombre || '')} · ${esc(d.nombre)}</span><h1 class="tit-uno" id="ses-h1">${esc(d.titulo || d.foco || d.nombre)}</h1>
@@ -2966,6 +2972,7 @@ function pintarCrono() {
 const clavePausa = () => claveCrono() + '-p';
 const msEnt = () => S.sesion?.inicio ? Math.max(0, (S.sesion.pausa || Date.now()) - S.sesion.inicio) : 0;
 function cronoHTML() {
+  if (Ses.on()) { setTimeout(() => Ses.pintar(Guia.pasos()), 0); return Ses.crono(); }
   return `<span class="crono-t num" id="crono-t">${fmtCrono(msEnt())}</span><span class="small grow">En curso</span><button type="button" class="crono-b te" data-act="pedirTerminar">■ Terminar</button>`;
 }
 function pausarEnt() {
@@ -2996,7 +3003,7 @@ function trasRenderEnt() {
     if (!vis) S.sesion._volver = true;
     else if (S.sesion._volver) { S.sesion._volver = false; reanudarEnt(); const el = S.sesion.ultEx && document.getElementById(S.sesion.ultEx); if (el) requestAnimationFrame(() => setTimeout(() => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -150); }, 30)); }
   }
-  pintaVuelve(vis);
+  pintaVuelve(vis); document.body.classList.toggle('en-ses', vis && Ses.on());
 }
 /* Recuerda el ejercicio que se está viendo para volver a él */
 window.addEventListener('scroll', () => { if (!S.sesion || !$('#ses-pasos')) return; const c = [...document.querySelectorAll('#ses-pasos .ex[id^="ex-"]')].find(x => x.getBoundingClientRect().bottom > 170); if (c) S.sesion.ultEx = c.id; }, { passive: true });
@@ -3108,6 +3115,7 @@ async function toggleSerie(b) {
   const sigTxt = (() => { try { const nf = `${es}-${n + 1}`, kg = document.getElementById(`kg-${nf}-0`), rp = document.getElementById(`rp-${nf}-0`);
     if (rp) { const v = i => i ? (i.value.trim() || i.dataset.plan || i.placeholder || '') : ''; const k = v(kg), r = v(rp); return `Siguiente: serie ${n + 1}${k ? ' · ' + k + ' kg' : ''}${r ? ' × ' + r : ''}`; }
     const L = (S.dia.bloques_sesion || []).flatMap(x => x.ejercicios_sesion || []), i = L.findIndex(x => x.id === es), sg = i >= 0 ? L[i + 1] : null; return sg ? 'Siguiente: ' + (ejDe(sg).nombre || 'siguiente ejercicio') : 'Último ejercicio'; } catch (er) { return ''; } })();
+  z.ult = [es, n]; if (!z.editar) Ses.lleva(es, n, T);
   if (z.editar) { } else if (d > 0) startTimer(d, 'Descanso · ' + b.dataset.lbl, sigTxt); else toast('Sin descanso: sigue con el siguiente');
   const sig = siguienteFila(es, n); if (sig) irAFila(sig[0], sig[1]);
   try {
@@ -3219,6 +3227,7 @@ function terminar() {
   reanudarEnt();
   const min = S.sesion?.inicio ? Math.max(1, Math.round((Date.now() - S.sesion.inicio) / 60000)) : null;
   const escala = (id, txt, ext) => `<div class="stack" style="gap:6px"><span class="small"><b>${txt}</b></span><div class="escala" role="group" id="${id}">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-act="escala" data-g="${id}" data-v="${n}" aria-pressed="false">${n}</button>`).join('')}</div><div class="row small muted"><span class="grow">${ext[0]}</span><span>${ext[1]}</span></div></div>`;
+  if (Ses.on()) return abrirSheet(Ses.fin(min));
   const el = S.obj ? 'se ha sentido' : 'te has sentido';
   abrirSheet(`<div class="stack"><h2>Sesión terminada</h2>${min ? `<p class="small">${S.obj ? 'Ha' : 'Has'} entrenado <b>${min} minutos</b>.</p>` : ''}
     ${Consultas.vFinEntreno(null, !!S.obj)}
@@ -5171,7 +5180,7 @@ function vSemanaEnCurso(f, a) {
 }
 function vBloqueActual(f, a) {
   const pr = semanaFija(f.srv) ? progActual(f) : patronSemana(f, lunesDe(hoyISO())).pr, P = proceso(f.srv), nom = (a.nombre || '').split(' ')[0], esCtx = !!pr?.contexto_desde;   /* el bloque, no la copia de esta semana */
-  const cab = P && !P.antes && !P.fuera ? `${esc(nomCiclo(P.cc))} · semana ${P.semCiclo} de ${P.cc.sem}` : 'Programa activo';
+  const cab = P && !P.antes && !P.fuera ? `${esc(nomCiclo(P.cc))} · semana ${P.vC} de ${P.vCs}` : 'Programa activo';
   return `<section class="section"><div class="section-head"><h2>Bloque de entrenamiento actual</h2>${esCtx || (pr && !semanaFija(f.srv)) ? `<button class="btn sm ghost" data-act="abrirProg" data-id="${pr.id}">✎ Editar</button>` : `<button class="btn sm ghost" data-act="editarPrograma" data-id="${a.id}">${pr ? '✎ Editar' : 'Crear programa'}</button>`}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="asignarPlantilla" data-al="${a.id}">＋ Asignar plantilla</button><button class="btn sm ghost" data-act="editarBloques">✎ Semanas de los bloques</button>${pr ? `<button class="btn sm ghost" data-act="guardarPlantilla" data-id="${pr.id}">Guardar como plantilla</button>` : ''}</div>
     ${pr ? `<div class="card stack"><div><span class="eyebrow">${cab}</span><h3>${esc(pr.contexto_nombre || pr.nombre)}</h3><div class="small muted">${esCtx ? esc(fCtx(pr)) + ' · ' : ''}${pr.dias.length} ${pr.dias.length === 1 ? 'entrenamiento' : 'entrenamientos'}${pr.dias_semana ? ` · ${pr.dias_semana} días por semana` : ''}</div></div>
@@ -7673,7 +7682,7 @@ function vFichaBase() {
     ${srv ? `<div class="chips" style="gap:6px"><span class="pill blue">${esc(modalidadDe(a.id))}</span>${srv.meses ? `<span class="pill">${srv.meses} meses</span>` : ''}${FRECUENCIAS[srv.pt_frecuencia] ? `<span class="pill">Personales: ${esc(FRECUENCIAS[srv.pt_frecuencia].toLowerCase())}</span>` : ''}<span class="pill ${conSeguimiento(srv) ? 'ok' : ''}">${conSeguimiento(srv) ? 'Con seguimiento' : 'Sin seguimiento'}</span>${!srv.modalidad ? '<button class="linkbtn small" data-act="editarServicio">Elegir tipo de programa ›</button>' : ''}</div>` : ''}
     <button class="plan-b" data-act="fichaSub" data-s="plan"><div class="grow"><h3>${esc(srv?.producto || 'Sin plan asignado')} <span style="color:var(--blue-text)">›</span></h3><div class="small" style="color:var(--blue-text)">Ver toda su planificación${(() => { const m = [(srv?.modulo_entreno ?? true) && 'entrenamiento', srv?.modulo_nutricion && 'alimentación', srv?.modulo_habitos && 'hábitos'].filter(Boolean); return m.length ? ': ' + m.join(', ').replace(/, ([^,]*)$/, ' y $1') : ''; })()}</div></div></button>
     <div class="row"><div class="grow"><div class="small muted">${[f.prog && `${esc(f.prog.nombre)}${dpw ? ` · ${dpw} días por semana` : ''}`, srv?.modulo_nutricion && 'con nutrición', (srv?.modulo_presencial || srv?.sesiones_incluidas) && `${srv.sesiones_incluidas || ''} presenciales`.trim()].filter(Boolean).join(' · ') || 'Sin programa'}</div></div>${P && !P.sinFin ? `<b class="num" style="font-family:var(--display);font-size:24px">${P.pctTotal} %</b>` : ''}</div>
-    ${P ? `<div class="track gordo"><i style="width:${P.pctTotal}%"></i></div><div class="row small muted"><span class="grow">${P.antes ? 'Empieza' : 'Inicio'} ${esc(fF(srv.inicio))}${!P.antes && !P.fuera ? ` · semana ${P.semana}${P.sinFin ? '' : ' de ' + P.total}` : ''}</span>${P.sinFin ? '' : `<span>Final ${esc(fF(P.ciclos[P.ciclos.length - 1].fin))}</span>`}</div>` : '<p class="small muted">Pon la fecha de inicio y la duración en "Editar".</p>'}
+    ${P ? `<div class="track gordo"><i style="width:${P.pctTotal}%"></i></div><div class="row small muted"><span class="grow">${P.antes ? 'Empieza' : 'Inicio'} ${esc(fF(srv.inicio))}${!P.antes && !P.fuera ? ` · semana ${P.vS}${P.sinFin ? '' : ' de ' + P.vT}` : ''}</span>${P.sinFin ? '' : `<span>Final ${esc(fF(P.ciclos[P.ciclos.length - 1].fin))}</span>`}</div>` : '<p class="small muted">Pon la fecha de inicio y la duración en "Editar".</p>'}
     ${(() => { const dur = durContratada(srv), bl = srv?._bloques || [], fb = bl.length ? Math.max(...bl.map(b => b.semana_fin)) : 0; if (!dur || !bl.length || fb === dur) return '';
       return `<div class="aprox small row" style="flex-wrap:wrap;gap:8px"><span class="grow">Su servicio dice <b>${dur} semanas</b>${srv.duracion_semanas ? '' : ` (${srv.meses} meses)`}, pero sus bloques terminan en la semana <b>${fb}</b>. ${fb < dur ? 'La fecha de fin sale con la duración contratada; las semanas que faltan quedan «sin planificar».' : 'La fecha de fin sale con los bloques.'}</span><button class="btn sm" data-act="ajBloques">Ajustar bloques a ${dur} semanas</button></div>`; })()}
     ${extensionesDe(srv).length ? `<div class="small row" style="flex-wrap:wrap;gap:6px">${extensionesDe(srv).map((x, i) => `<button class="pill gold" data-act="extEditar" data-i="${i}" title="Editar ampliación">${esc(x.nombre || 'Extensión')} · ${x.tipo === 'bono' || x.tipo === 'regalo' ? `${x.sesiones} sesiones${x.tipo === 'regalo' ? ' de regalo' : ''} · ${esc(fCorta(x.fecha))}` : `${x.semanas} sem${x.sesiones ? ` · ${x.sesiones} personales` : ''} · desde ${esc(fCorta(x.desde))}`} ✎</button>`).join('')}</div>` : ''}
@@ -7708,7 +7717,7 @@ function vFichaBase() {
   const escr = true;   // la ficha tranquila se usa en el ordenador y en el móvil (el CSS la adapta)
   return `${escr ? '' : `<section class="fh"><button class="btn sm ghost" data-act="cerrarFicha" style="align-self:flex-start">← Alumnos</button>
     <div class="fh-top">${avatarDe(a, 72)}<div class="grow" style="min-width:0"><span class="eyebrow">Ficha del alumno</span><h1 style="margin:2px 0 4px">${esc(a.nombre)}</h1>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><span class="pill ${e.nivel}">${nivTxt}</span>${srv?.producto ? `<span class="pill blue">${esc(srv.producto)}</span>` : ''}${P && !P.antes && !P.fuera ? `<span class="pill">Semana ${P.semana}${P.sinFin ? '' : ' de ' + P.total}</span>` : ''}${a.acceso_pausado ? '<span class="pill bad">Acceso pausado</span>' : ''}</div></div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><span class="pill ${e.nivel}">${nivTxt}</span>${srv?.producto ? `<span class="pill blue">${esc(srv.producto)}</span>` : ''}${P && !P.antes && !P.fuera ? `<span class="pill">Semana ${P.vS}${P.sinFin ? '' : ' de ' + P.vT}</span>` : ''}${a.acceso_pausado ? '<span class="pill bad">Acceso pausado</span>' : ''}</div></div></div>
     <div class="fh-kpis"><div><b class="num">${dpw ? `${cur.entrenos}/${dpw}` : cur.entrenos}</b><small>entrenos semana</small></div><div><b class="num">${pasos7 != null ? fmtNum(pasos7, 0) : '—'}</b><small>pasos · 7 días</small></div><div><b class="num">${!srv?.modulo_nutricion ? '—' : !midoCoach(a.id) ? '—' : ing7.pct != null ? ing7.pct + ' %' : ing7.dias ? ing7.dias + '/7 d' : '—'}</b><small>${!srv?.modulo_nutricion ? 'sin nutrición' : !midoCoach(a.id) ? esc((Nutricion.FASES[Nutricion.faseCoach(a.id)]?.[0] || '').toLowerCase()) : ing7.pct != null ? 'alimentación · 7 días' : 'días registrados'}</small></div><div><b class="num">${ultM?.peso != null ? fmtNum(ultM.peso, 1) : '—'}</b><small>kg · ${ultM ? esc(fCorta(ultM.fecha)) : 'sin medir'}</small></div></div>
     <div class="row fh-acc" style="flex-wrap:wrap;gap:8px"><button class="btn sm gold" data-act="entrenarAhora" data-id="${a.id}">▶ Entrenar con ${esc(nom)}</button><button class="btn sm" data-act="verComoAlumno" data-id="${a.id}">👁 Ver como ${esc(nom)}</button><button class="btn sm" data-act="abrirReporte" data-id="${a.id}">📋 Reporting</button>${(() => { const fo = Foco.de(a.id), t = fo?.tipo ? ((fo.tipo === 'libre' || fo.tipo === 'registro') ? (fo.texto || 'Foco') : Foco.titulo(fo)) : ''; return `<button class="btn sm ghost" data-act="focoForm" data-id="${a.id}" title="${esc(t || 'Ponerle un foco')}">🎯 ${t ? 'Foco ✓' : 'Poner foco'}</button>`; })()}</div>
     <details class="fh-mas"><summary class="small">Más acciones · ${esc(a.email || '')} · alta ${esc(fCorta(a.fecha_alta))}</summary><div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${botonFoto(a.id, !!a.foto_url)}<button class="btn sm ghost" data-act="datosAlumno" data-id="${a.id}">✎ Datos del alumno</button>${srvDe(a.id) ? `<button class="btn sm ghost" data-act="terminarProc">🏁 Terminar proceso</button><button class="btn sm ghost" data-act="pdfCierre" data-id="${a.id}">📄 Resumen PDF</button>` : ''}<button class="btn sm ghost" data-act="accesoAl" data-id="${a.id}">🔑 Acceso y contraseña</button>${(S.c.servicios || []).find(x => x.alumno_id === a.id)?.modulo_futbol ? `<button class="btn sm ghost" data-act="clubAl" data-id="${a.id}">🛡️ Su club y escudo</button>` : ''}${a.activo === false ? `<button class="btn sm gold" data-act="reactivarAlumno" data-id="${a.id}">Reactivar</button>` : `<button class="btn sm ghost" data-act="archivarAlumno" data-id="${a.id}">Pasar a antiguos alumnos</button>`}<button class="btn sm ghost" data-act="pausarAcceso" data-id="${a.id}" data-on="${a.acceso_pausado ? 0 : 1}">${a.acceso_pausado ? '🔓 Devolver el acceso' : '🔒 Quitar el acceso (conserva el perfil)'}</button></div></details>
@@ -7719,7 +7728,7 @@ function vFichaBase() {
       ['resumen', 1, '🔔', 'Notas y tareas · próximos y avisos', resumen1, fb1, 'Avisos'],
       srv?.oposicion && ['oposicion', '👮', '🎯', 'Oposición · pruebas físicas', Oposicion.resumen(true), Oposicion.tarjeta(true), 'Oposición'],
       ['checkins', 2, '✅', 'Check-ins y revisiones', `${dpw ? `${cur.entrenos}/${dpw} entrenos` : ''}${chks[0] ? ` · último check-in ${esc(fCorta(chks[0].semana_inicio))}` : ''}`, fb2, 'Check-ins'],
-      ['plan', 3, '📑', 'Plan contratado y bloques', `${esc(srv?.producto || 'Sin plan')}${P && !P.antes && !P.fuera ? ` · semana ${P.semana}${P.sinFin ? '' : ' de ' + P.total}` : ''}`, fb3 + `<h2 style="margin:18px 0 8px">Pagos</h2>` + fb9, 'Plan'],
+      ['plan', 3, '📑', 'Plan contratado y bloques', `${esc(srv?.producto || 'Sin plan')}${P && !P.antes && !P.fuera ? ` · semana ${P.vS}${P.sinFin ? '' : ' de ' + P.vT}` : ''}`, fb3 + `<h2 style="margin:18px 0 8px">Pagos</h2>` + fb9, 'Plan'],
       modE && ['entreno', 4, '🏋️', 'Entrenamiento · bloque actual', `${esc(((patronSemana(f, lunesDe(hoyISO())).pr || f.prog)?.contexto_nombre || (patronSemana(f, lunesDe(hoyISO())).pr || f.prog)?.nombre || 'Sin programa').replace(/^Bloque · /, ''))}${dpw ? ` · ${cur.entrenos}/${dpw} esta semana` : ''}`, fb4, 'Entreno'],
       srv?.modulo_nutricion && ['nutri', 5, '🥗', 'Nutrición', !midoCoach(a.id) ? esc(Nutricion.FASES[Nutricion.faseCoach(a.id)]?.[0] || 'Plan de alimentación') : ing7.pct != null ? `${ing7.pct} % de ingestas bien · ${ing7.dias} días registrados` : `${ing7.dias} de 7 días registrados`, fb5, 'Nutrición'],
       (srv?.modulo_habitos || (!srv?.modulo_futbol && Temperamento.tieneDatos(a))) && ['habitos',   /* solo con Hábitos activado (o si ya tiene un cuestionario de temperamento, para no perderlo) */ 6, '🧭', 'Hábitos y temperamento', pasos7 != null ? `${fmtNum(pasos7, 0)} pasos de media · objetivo ${fmtNum(obj, 0)}` : '', fb6, 'Hábitos'],
@@ -7737,7 +7746,7 @@ function vFichaBase() {
       ${citaHoyRev(a.id) ? `<div class="aprox small" style="margin:6px 0;border-left:4px solid var(--gold,#b8901e)"><b>${esc(citaHoyRev(a.id).txt)}</b></div>` : ''}
       <div class="fx-est"><span class="fx-dot ${e.nivel}"></span>${nivTxt}${pend.length ? ` · ${pend.length} aviso${pend.length > 1 ? 's' : ''}` : ''}</div>
       <div class="fx-acc fx-acc-mov"><button class="btn sm" data-act="entrenarAhora" data-id="${a.id}">▶ Entrenar</button><button class="btn sm ghost" data-act="verComoAlumno" data-id="${a.id}">👁 Ver como</button><button class="btn sm ghost" data-act="abrirReporte" data-id="${a.id}">📋 Reporting</button>${(() => { const fo = Foco.de(a.id), t = fo?.tipo ? ((fo.tipo === 'libre' || fo.tipo === 'registro') ? (fo.texto || 'Foco') : Foco.titulo(fo)) : ''; return `<button class="btn sm ghost" data-act="focoForm" data-id="${a.id}" title="${esc(t || 'Ponerle un foco')}">🎯 ${t ? 'Foco ✓' : 'Poner foco'}</button>`; })()}</div>
-      <div class="fx-datos">${filaP('Plan', esc(srv?.producto || 'Sin plan'))}${waNum(a.id) ? filaP('WhatsApp', `<a href="https://wa.me/${waNum(a.id)}" target="_blank" rel="noopener">+${waNum(a.id)}</a>`) : ''}${srv ? filaP('Tipo', esc(modalidadDe(a.id)) + (conSeguimiento(srv) ? '' : ' · sin seguimiento')) : ''}${filaP('Bloque', P && !P.antes && !P.fuera ? esc(nomCiclo(P.cc)) : '')}${filaP('Semana', P && !P.antes && !P.fuera ? `${P.semana}${P.sinFin ? '' : ' de ' + P.total}` : P?.antes ? 'Empieza ' + esc(fCorta(srv.inicio)) : '')}${filaP('Programa', f.prog ? esc(f.prog.nombre) : '')}${filaP('Alta', esc(fF(a.fecha_alta || srv?.inicio || hoy)))}${filaP('Email', esc(a.email || ''))}<button class="fx-dato fx-pago" data-act="fTab" data-t="pagos"><span>Pagos</span><b style="${pagV.length ? 'color:var(--bad)' : ''}">${pagaPor(a.id) ? `Con ${esc((S.c.perfiles.find(x => x.id === pagaPor(a.id))?.nombre || '').split(' ')[0])}` : pagV.length ? `${pagV.length} vencida${pagV.length === 1 ? '' : 's'}` : pagP.length ? `Próxima ${esc(fCorta(pagP.slice().sort((x, y) => x.vence.localeCompare(y.vence))[0].vence))}` : pagos.length ? 'Al día' : 'Sin cuotas'} ›</b></button></div>
+      <div class="fx-datos">${filaP('Plan', esc(srv?.producto || 'Sin plan'))}${waNum(a.id) ? filaP('WhatsApp', `<a href="https://wa.me/${waNum(a.id)}" target="_blank" rel="noopener">+${waNum(a.id)}</a>`) : ''}${srv ? filaP('Tipo', esc(modalidadDe(a.id)) + (conSeguimiento(srv) ? '' : ' · sin seguimiento')) : ''}${filaP('Bloque', P && !P.antes && !P.fuera ? esc(nomCiclo(P.cc)) : '')}${filaP('Semana', P && !P.antes && !P.fuera ? `${P.vS}${P.sinFin ? '' : ' de ' + P.vT}` : P?.antes ? 'Empieza ' + esc(fCorta(srv.inicio)) : '')}${filaP('Programa', f.prog ? esc(f.prog.nombre) : '')}${filaP('Alta', esc(fF(a.fecha_alta || srv?.inicio || hoy)))}${filaP('Email', esc(a.email || ''))}<button class="fx-dato fx-pago" data-act="fTab" data-t="pagos"><span>Pagos</span><b style="${pagV.length ? 'color:var(--bad)' : ''}">${pagaPor(a.id) ? `Con ${esc((S.c.perfiles.find(x => x.id === pagaPor(a.id))?.nombre || '').split(' ')[0])}` : pagV.length ? `${pagV.length} vencida${pagV.length === 1 ? '' : 's'}` : pagP.length ? `Próxima ${esc(fCorta(pagP.slice().sort((x, y) => x.vence.localeCompare(y.vence))[0].vence))}` : pagos.length ? 'Al día' : 'Sin cuotas'} ›</b></button></div>
       <div class="fx-acc"><button class="btn sm" data-act="entrenarAhora" data-id="${a.id}">▶ Entrenar con ${esc(nom)}</button><button class="btn sm ghost" data-act="verComoAlumno" data-id="${a.id}">👁 Ver como ${esc(nom)}</button><button class="btn sm ghost" data-act="abrirReporte" data-id="${a.id}">📋 Reporting</button>${(() => { const fo = Foco.de(a.id), t = fo?.tipo ? ((fo.tipo === 'libre' || fo.tipo === 'registro') ? (fo.texto || 'Foco') : Foco.titulo(fo)) : ''; return `<button class="btn sm ghost" data-act="focoForm" data-id="${a.id}" title="${esc(t || 'Ponerle un foco')}">🎯 ${t ? 'Foco ✓' : 'Poner foco'}</button>`; })()}</div>
       <details class="fx-mas" ${S.fxMas === a.id && innerWidth >= 900 ? 'open' : ''}><summary>Más acciones</summary><div class="stack" style="gap:6px;margin-top:8px"><button class="btn sm ghost" data-act="ctAsignar">🧭 Check-in temporal</button>${botonFoto(a.id, !!a.foto_url)}<button class="btn sm ghost" data-act="datosAlumno" data-id="${a.id}">✎ Datos del alumno</button>${srvDe(a.id) ? `<button class="btn sm ghost" data-act="terminarProc">🏁 Terminar proceso</button><button class="btn sm ghost" data-act="pdfCierre" data-id="${a.id}">📄 Resumen PDF</button>` : ''}<button class="btn sm ghost" data-act="accesoAl" data-id="${a.id}">🔑 Acceso y contraseña</button>${(S.c.servicios || []).find(x => x.alumno_id === a.id)?.modulo_futbol ? `<button class="btn sm ghost" data-act="clubAl" data-id="${a.id}">🛡️ Su club y escudo</button>` : ''}${a.activo === false ? `<button class="btn sm gold" data-act="reactivarAlumno" data-id="${a.id}">Reactivar</button>` : `<button class="btn sm ghost" data-act="archivarAlumno" data-id="${a.id}">Pasar a antiguos alumnos</button>`}<button class="btn sm ghost" data-act="pausarAcceso" data-id="${a.id}" data-on="${a.acceso_pausado ? 0 : 1}">${a.acceso_pausado ? '🔓 Devolver el acceso' : '🔒 Quitar el acceso'}</button></div></details>
       ${a.activo === false ? '<p class="small muted" style="margin:0">Antiguo alumno: no genera avisos.</p>' : ''}</aside>`;
@@ -7825,7 +7834,7 @@ function vFichaBase() {
       const iH = fb9.indexOf('<section class="section"><div class="section-head"><h2>Histórico de pagos</h2>'), pagosB = iH >= 0 ? fb9.slice(0, iH) : fb9, histB = iH >= 0 ? fb9.slice(iH) : '';
       const ab = S.fBan; S.fBan = null;
       const ban = (k, ic, t, sub, html) => `<details class="card fx-ban" id="fban-${k}"${ab === k ? ' open' : ''}><summary><span class="fx-ban-ic">${ic}</span><span class="grow"><b>${t}</b>${sub ? `<span class="small muted"> · ${sub}</span>` : ''}</span></summary><div class="fx-ban-in">${html}</div></details>`;
-      cuerpo += `<div class="stack" style="gap:10px;margin-top:14px">${ban('plan', '📑', 'Plan contratado y bloques', `${esc(srv?.producto || 'Sin plan')}${P && !P.antes && !P.fuera ? ` · semana ${P.semana}${P.sinFin ? '' : ' de ' + P.total}` : ''}`, Acomp.vResumen(f, a) + fb3)}
+      cuerpo += `<div class="stack" style="gap:10px;margin-top:14px">${ban('plan', '📑', 'Plan contratado y bloques', `${esc(srv?.producto || 'Sin plan')}${P && !P.antes && !P.fuera ? ` · semana ${P.vS}${P.sinFin ? '' : ' de ' + P.vT}` : ''}`, Acomp.vResumen(f, a) + fb3)}
         ${ban('pagos', '💳', 'Pagos y cuotas', pagV.length ? `<span style="color:var(--bad)">${pagV.length} vencida${pagV.length > 1 ? 's' : ''}</span>` : pagP.length ? `próxima ${esc(fCorta(pagP.slice().sort((x, y) => x.vence.localeCompare(y.vence))[0].vence))}` : 'al día', pagosB)}
         ${histB ? ban('hist', '📚', 'Histórico de pagos', '', histB) : ''}</div>`;
       if (ab) setTimeout(() => document.getElementById('fban-' + ab)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
@@ -8274,6 +8283,17 @@ const durContratada = srv => {
   const fe = srv?.inicio ? finExtMax(srv) : null; if (!fe) return base;
   const w = Math.max(1, Math.ceil((diasEfectivos(srv, fe) + 1) / 7)); return base ? Math.max(base, w) : w;
 };
+/* Semana cero (Jesús, 30 dic): la primera semana de un alumno nuevo es de aterrizaje. Va dentro del programa y del primer bloque (no mueve fechas ni pagos):
+   solo se numera como 0 y no cuenta para objetivos ni porcentajes. Solo primeros contratos desde esta fecha; no afecta a futbolistas ni a quien ya estaba. */
+const CERO_DESDE = '2026-12-31';
+/* Alumno nuevo: su alta es de cuando empezó este programa (con alta antigua es una renovación: ya aterrizó en su día) */
+function alumnoNuevo(srv) {
+  if (!srv?.inicio) return false; const p = S.perfil?.id === srv.alumno_id ? S.perfil : (S.c?.perfiles || []).find(x => x.id === srv.alumno_id), alta = String(p?.fecha_alta || '').slice(0, 10);
+  return !!alta && alta >= sumaDias(srv.inicio, -21);
+}
+const conSemCero = srv => !!srv?.inicio && srv.inicio >= CERO_DESDE && !srv.modulo_futbol && alumnoNuevo(srv);
+const semCero = (srv, f = hoyISO()) => conSemCero(srv) && f >= lunesDe(srv.inicio) && f <= sumaDias(lunesDe(srv.inicio), 6);
+const srvDeAl = aid => S.d?.uid === aid && S.d.servicio ? S.d.servicio : S.ficha?.id === aid && S.ficha.srv ? S.ficha.srv : (S.c?.servicios || []).find(x => x.alumno_id === aid);
 function proceso(srv, f = hoyISO()) {
   if (!srv?.inicio) return null;
   const dias = diasEfectivos(srv, f), semana = Math.floor(dias / 7) + 1;
@@ -8300,7 +8320,8 @@ function proceso(srv, f = hoyISO()) {
   const semCiclo = antes ? 0 : Math.max(1, Math.min(Math.max(cc.sem, Math.round((fecha(cc.fin) - fecha(lunesDe(cc.ini))) / 6048e5)), Math.floor((fecha(lunesDe(f)) - fecha(lunesDe(cc.ini))) / 6048e5) + 1));
   const pctCiclo = antes ? 0 : Math.min(100, Math.round((dias - (cc.s0 - 1) * 7 + 1) / (cc.sem * 7) * 100));
   const pctTotal = antes ? 0 : Math.min(100, Math.round((dias + 1) / (total * 7) * 100));
-  return { semana, total, ciclos, ciclo, semCiclo, cc, pctCiclo, pctTotal, antes, fuera, finManual, sinFin: !durContratada(srv) && !bl.length };
+  const k0 = conSemCero(srv) ? 1 : 0, k1 = ciclo === 1 ? k0 : 0;   /* v…: lo que se enseña (con semana cero, todo va una menos) */
+  return { vS: k0 ? Math.min(total - 1, Math.round((fecha(lunesDe(f)) - fecha(lunesDe(srv.inicio))) / 6048e5)) : semana, vT: total - k0, vC: semCiclo - k1, vCs: cc.sem - k1, cero: semCero(srv, f) && !antes, semana, total, ciclos, ciclo, semCiclo, cc, pctCiclo, pctTotal, antes, fuera, finManual, sinFin: !durContratada(srv) && !bl.length };
 }
 /* Fin del proceso, extensiones y aviso cuando queda un mes */
 const finProceso = P => P && !P.sinFin ? (P.finManual || P.ciclos[P.ciclos.length - 1].fin) : null;
@@ -8318,7 +8339,8 @@ function avisoFin(srv) {
 /* Nº de entreno dentro del ciclo (contando la sesión de esa fecha) */
 function numEntreno(sesiones, srv, f, sesId, dpw, aid) {
   const P = proceso(srv, f); if (!P || P.antes) return null;
-  const enCiclo = sesiones.filter(x => x.fecha >= P.cc.ini && x.fecha <= P.cc.fin);
+  if (semCero(srv, f)) return { ...P, n: 0, previstos: null };
+  const enCiclo = sesiones.filter(x => x.fecha >= P.cc.ini && x.fecha <= P.cc.fin && !semCero(srv, x.fecha));
   let n = enCiclo.filter(x => x.fecha < f).length;
   const mismoDia = enCiclo.filter(x => x.fecha === f).sort((a, b) => (a.id || 0) - (b.id || 0));
   const i = sesId ? mismoDia.findIndex(x => x.id === sesId) : -1;
@@ -8326,7 +8348,7 @@ function numEntreno(sesiones, srv, f, sesId, dpw, aid) {
   return { ...P, n, previstos: dpw ? (aid ? previstosCiclo(P.cc, aid, dpw) : dpw * P.cc.sem) : null };
 }
 const nomCiclo = c => c.nombre || `Ciclo ${c.n}`;
-const txtCiclo = x => x ? `${nomCiclo(x.cc)} · Semana ${x.semCiclo} de ${x.cc.sem}${x.n ? ` · Entreno ${x.n}${x.previstos ? ' de ' + x.previstos : ''}` : ''}` : '';
+const txtCiclo = x => x ? `${nomCiclo(x.cc)} · Semana ${x.vC} de ${x.vCs}${x.n ? ` · Entreno ${x.n}${x.previstos ? ' de ' + x.previstos : ''}` : ''}` : '';
 function vLineaTiempo(srv, titulo = 'Tu proceso', coach = false, prog = null) {
   const P = proceso(srv);
   if (!P) return coach ? `<section class="section"><div class="card stack"><span class="eyebrow">${esc(titulo)}</span><p class="small muted">Pon la fecha de inicio en "Servicio → Editar" para ver la línea temporal.</p><button class="btn sm" data-act="editarBloques" style="align-self:flex-start">✎ Editar bloques</button></div></section>` : '';
@@ -8339,7 +8361,7 @@ function vLineaTiempo(srv, titulo = 'Tu proceso', coach = false, prog = null) {
     const cab = `<div class="row"><span class="tl-dot ${hecho ? 'ok' : act ? 'now' : ''}"></span><div class="grow"><b>${esc(nomCiclo(c))}</b>${esExtension(c) ? ' <span class="pill gold">Extensión</span>' : ''} <span class="small muted">· ${c.sem} semanas</span><div class="small muted">${fF(c.ini)} → ${fF(c.fin)}</div>${c.objetivo ? `<div class="small">🎯 ${esc(c.objetivo)}</div>` : ''}</div><span class="small ${act ? '' : 'muted'}">${hecho ? 'Completado' : act ? `<b>${P.pctCiclo} %</b>` : 'Empieza ' + fF(c.ini)}</span></div>
       <div class="track" style="margin:6px 0 0 22px"><i style="width:${pc}%;background:${hecho ? 'var(--gold)' : 'var(--blue)'}"></i></div>`;
     return sesiones ? `<details class="tl-row ${act ? 'now' : ''}"><summary>${cab}<div class="small" style="margin:6px 0 0 22px;color:var(--blue-text)">Toca para ver ${coach ? 'los' : 'tus'} entrenamientos de este bloque ›</div></summary>${sesiones}</details>` : `<div class="tl-row ${act ? 'now' : ''}">${cab}</div>`; }).join('');
-  const cab = P.antes ? `Empieza el ${fF(srv.inicio)}` : P.fuera ? 'Proceso completado' : `${esc(nomCiclo(P.cc))} (${P.ciclo} de ${P.ciclos.length}) · Semana ${P.semCiclo} de ${P.cc.sem}`;
+  const cab = P.antes ? `Empieza el ${fF(srv.inicio)}` : P.fuera ? 'Proceso completado' : `${esc(nomCiclo(P.cc))} (${P.ciclo} de ${P.ciclos.length}) · Semana ${P.vC} de ${P.vCs}`;
   return `<section class="section"><div class="card stack">
     <div class="row"><div class="grow"><span class="eyebrow">${esc(titulo)}</span><h3>${cab}</h3></div>${P.sinFin ? '' : `<div style="text-align:right"><b class="num" style="font-family:var(--display);font-size:22px">${P.pctTotal} %</b><div class="small muted">del tiempo del proceso</div></div>`}</div>
     <div class="tl">${segs}</div>
@@ -9568,7 +9590,7 @@ function vDestacaSemana(a, R, d) {
 function vReporteAlumno(a, R, detalle) {
   const d = datosReporte(a, R), w = d.w;
   const caja = (t, v, sub, niv) => `<div class="kpi rep ${niv}"><div class="l">${t}</div><b class="num">${v}</b><div class="small muted">${sub}</div></div>`;
-  const semTxt = d.P && !d.P.antes ? `Semana ${d.P.semana} del proceso · ${esc(nomCiclo(d.P.cc))}, semana ${d.P.semCiclo} de ${d.P.cc.sem}` : 'Sin fecha de inicio';
+  const semTxt = d.P && !d.P.antes ? `Semana ${d.P.vS} del proceso · ${esc(nomCiclo(d.P.cc))}, semana ${d.P.vC} de ${d.P.vCs}` : 'Sin fecha de inicio';
   const com = detalle ? d.coment : d.coment.slice(0, 4);
   return `<div class="card stack"><div class="row"><div class="grow"><h3>${esc(a.nombre)}</h3><div class="small muted">${semTxt}</div></div>${detalle ? '' : `<button class="btn sm ghost" data-act="abrirReporte" data-id="${a.id}">Ver</button>`}</div>
     <div class="row rep-cont" style="gap:8px;flex-wrap:wrap"><button type="button" class="rep-chat" data-act="cq" data-q="hilo" data-v="${a.id}"><span class="rep-chat-ic">L</span>Chat</button>${waNum(a.id) ? `<a class="rep-wa" href="https://wa.me/${waNum(a.id)}" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="#25D366" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8 8 0 1 1 12 20Zm4.4-5.9c-.2-.1-1.4-.7-1.6-.8s-.4-.1-.5.1-.6.8-.7.9-.3.2-.5 0a6.5 6.5 0 0 1-3.2-2.8c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.7-1.7c-.2-.4-.4-.4-.5-.4h-.5a.9.9 0 0 0-.7.3 2.8 2.8 0 0 0-.9 2.1 4.9 4.9 0 0 0 1 2.6 11.2 11.2 0 0 0 4.3 3.8c1.6.7 2.2.7 3 .6a2.5 2.5 0 0 0 1.7-1.2 2 2 0 0 0 .1-1.2c-.1-.1-.2-.2-.4-.3Z"/></svg>WhatsApp</a>` : ''}</div>
@@ -12470,7 +12492,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v724';
+const APP_VER = 'v725';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12568,7 +12590,8 @@ function avisoSW(on) {
   try { navigator.serviceWorker?.ready.then(r => r.active?.postMessage(on ? { t: 'descanso', ms: Math.max(0, T.end - Date.now()), body: T.lbl.replace(/^Descanso · /, '') || 'Fin del descanso' } : { t: 'descanso-cancelar' })); } catch (e) { }
 }
 async function startTimer(sec, lbl, sig) {
-  audio(); pararAlarma(); clearInterval(T.iv); T.total = sec * 1000; T.end = Date.now() + T.total; T.fin = false; T.lbl = lbl; T.pausa = null;
+  audio(); if (Ses.descanso(lbl)) return stopTimer();   /* ya no queda nada: no hay nada que descansar */
+  pararAlarma(); clearInterval(T.iv); T.total = sec * 1000; T.end = Date.now() + T.total; T.fin = false; T.lbl = lbl; T.pausa = null;
   const el = $('#timer'); el.hidden = false; el.classList.remove('done', 'pausa'); el.classList.toggle('mini', !!S.tmMini); document.body.classList.toggle('tm-grande', !S.tmMini);
   $('#t-lbl').textContent = lbl; $('#t-sig').textContent = sig || ''; $('#t-de').textContent = 'de ' + fmtT(T.total); $('#t-pausa').textContent = '❚❚';
   try { if (navigator.wakeLock && !T.lock) T.lock = await navigator.wakeLock.request('screen'); } catch (e) { }
@@ -12657,7 +12680,7 @@ function isoCerrar(apuntar) {
 /* ---------- Eventos ---------- */
 document.addEventListener('click', async e => {
   if (e.target.closest('[data-silenciar]')) { const b = e.target.closest('[data-silenciar]'); callar(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Silenciada'; return; }
-  if (e.target.closest('[data-alarma]')) { stopTimer(); return; }
+  if (e.target.closest('[data-alarma]')) { stopTimer(); Ses.tras(); return; }
   const tm = e.target.closest('[data-tm]');
   if (tm) {
     const el = $('#timer'), q = tm.dataset.tm;
@@ -12671,7 +12694,7 @@ document.addEventListener('click', async e => {
       T.end = q === 'plus' ? T.end + dlt : Math.max(Date.now() + 1000, T.end + dlt); if (q === 'plus') T.total += dlt; $('#t-de').textContent = 'de ' + fmtT(T.total); avisoSW(true);
       if (el.classList.contains('done') && q === 'plus') { el.classList.remove('done'); T.fin = false; silencioVivo(true); clearInterval(T.iv); T.iv = setInterval(tick, 250); }
       tick(); return; }
-    stopTimer();
+    stopTimer(); Ses.tras();
     return;
   }
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -12695,6 +12718,8 @@ document.addEventListener('click', async e => {
     case 'ctab': S.alFoco = null; if (S.obj) await aparcarOSalir(); S.iaCoach = false; S.reporte = null; S.factura = null; S.ctab = b.dataset.t; S.ficha = null; S.editor = null; render(); window.scrollTo(0, 0); break;
     case 'modo': if (S.obj) await aparcarOSalir(); S.iaCoach = false; S.ia = false; S.modo = b.dataset.v; S.ficha = null; S.editor = null; S.fichaSub = null; if (S.modo === 'coach') await cargarCoach(); else if (S.perfil?.rol === 'coach' && !S.prueba && !S.vista) await cargarAlumno(S.user.id); render(); window.scrollTo(0, 0); break;
     case 'abrirDia': await abrirDia(+b.dataset.id); break;
+    case 'sesSalir': Ses.salir(); break;
+    case 'sesSig': await Ses.sig(); break;
     case 'entEmpezar': await Portada.empezar(+b.dataset.id); break;
     case 'entOtro': Portada.otro(+b.dataset.id); break;
     case 'calIr': await calIr(+b.dataset.dia, +b.dataset.k); break;
