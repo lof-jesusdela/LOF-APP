@@ -1411,7 +1411,7 @@ async function refrescarPush() {
 function vAvisosHoy() {
   const av = (S.d?.avisos || []).filter(x => x.tipo !== 'semana')[0], push = S.push;   /* «tu semana está lista» ya va como mensaje de Jesús en el chat */
   let h = '';
-  if (av) h += `<section class="section"><div class="card ctx-aviso"><span class="pill gold">${esc(av.titulo || 'Aviso')}</span><div class="grow"><b>${esc(av.cuerpo || '')}</b></div><button class="btn sm" data-act="avisoVisto" data-id="${av.id}" data-t="${av.tipo === 'semana' ? 'entreno' : 'hoy'}">${av.tipo === 'semana' ? 'Ver mi semana ›' : 'Entendido'}</button></div></section>`;
+  if (av) h += `<section class="section"><div class="card ctx-aviso"><span class="pill gold">${esc(av.titulo || 'Aviso')}</span><div class="grow"><b>${esc(txtAviso(av))}</b></div><button class="btn sm" data-act="avisoVisto" data-id="${av.id}" data-t="${av.tipo === 'semana' ? 'entreno' : 'hoy'}">${av.tipo === 'semana' ? 'Ver mi semana ›' : 'Entendido'}</button></div></section>`;
   if (push === 'falta') h += `<section class="section"><div class="card row" style="gap:10px;flex-wrap:wrap"><div class="grow small"><b>🔔 Activa los avisos</b><div class="muted">Para que te llegue al móvil cuando Jesús te escriba.</div></div><button class="btn sm" data-act="activarPush">Activar</button></div></section>`;
   else if (push === 'instalar') h += `<section class="section"><div class="card small"><b>🔔 Para recibir avisos en el iPhone</b><div class="muted">Abre la app desde Safari, pulsa Compartir → «Añadir a pantalla de inicio» y ábrela desde el icono. Después podrás activar los avisos.</div></div></section>`;
   return h;
@@ -3535,6 +3535,28 @@ const agendaDef = () => { let g = {}; try { g = JSON.parse(S.c?.fiscal?.agenda_d
 /* Una cita puede ser varias cosas a la vez: el título lleva «+ Revisión mensual» / «+ Valoración» (sin columnas nuevas) */
 const SUF_CITA = / \+ (Revisión mensual|Valoración)/g, sinSuf = t => { const x = String(t || '').trim(); return /^(Revisión mensual|Valoración)( \+ |$)/.test(x) ? '' : x.replace(SUF_CITA, '').trim(); };   /* «Revisión mensual» a secas = entreno sin título con la revisión marcada */
 const conSuf = (base, rev, val) => { const b = sinSuf(base) || (rev || val ? 'Entrenamiento' : ''), p = [b]; if (rev && !/revisi/i.test(b)) p.push('Revisión mensual'); if (val && !/valora/i.test(b)) p.push('Valoración'); return p.filter(Boolean).join(' + ') || null; };
+/* Cómo se nombra una cita al alumno: por lo que es, nunca «entrenamiento» por defecto si es una revisión, valoración o entrevista (Jesús, 30 dic) */
+const nomCita = p => { const t = String(p?.tipo || ''), b = sinSuf(t); if (/revisi[oó]n/i.test(b)) return esOnline(b) ? 'revisión por videollamada' : 'revisión'; if (/valoraci|^pti|primera|entrevista|reuni[oó]n|^tarea/i.test(b)) return /^pti/i.test(b) ? b : b.charAt(0).toLowerCase() + b.slice(1);
+  const x = [/revisi[oó]n mensual/i.test(t) && 'revisión mensual', /\+ Valoraci|^Valoraci/i.test(t) && 'valoración'].filter(Boolean); return 'entrenamiento' + (x.length ? ' con ' + x.join(' y ') : ''); };
+const NomCita = p => { const n = nomCita(p); return n.charAt(0).toUpperCase() + n.slice(1); };
+const txtMovida = (p, f, h) => `Tu ${nomCita(p)} pasa al ${fLarga(f)} a las ${h}.`;
+/* El aviso se escribe al mover la cita; si luego corriges qué es, el alumno lee lo que es ahora */
+const txtAviso = av => { if (av?.tipo !== 'cita') return av?.cuerpo || ''; const p = (S.d?.presenciales || []).find(x => x.fecha && x.hora && x.estado !== 'cancelada' && String(av.cuerpo || '').includes(`pasa al ${fLarga(x.fecha)} a las ${hhmm(x.hora)}`)); return p ? txtMovida(p, p.fecha, hhmm(p.hora)) : av.cuerpo || ''; };
+/* Con un alumno online lo normal es una revisión por videollamada, no un entreno */
+const esAlOnline = aid => !!aid && modalidadDe(aid) === 'Online';
+const citasDudosas = () => (S.c?.presenciales || []).filter(p => p.alumno_id && p.estado === 'programada' && p.fecha >= hoyISO() && !p.sesion_id && !p.dia_id && ['', 'Entrenamiento'].includes(sinSuf(p.tipo)) && !/\+ |^Revisi|^Valoraci/.test(p.tipo || '') && (esAlOnline(p.alumno_id) || /revisi[oó]n/i.test(p.titulo || ''))).sort(ordPres);
+function formDudosas() {
+  const L = citasDudosas(); if (!L.length) { toast('No queda ninguna por revisar'); return verAgenda(); }
+  abrirSheet(`<form class="stack" id="f-dud"><h2>¿Son revisiones?</h2><p class="small muted" style="margin:0">Están guardadas como entrenamiento, pero son de alumnos online o su título dice «revisión». Desmarca las que sí sean entrenos.</p>
+    <div class="stack" style="gap:0">${L.map(p => `<label class="row small" style="gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><input type="checkbox" value="${p.id}" checked style="width:22px;height:22px;flex:none"><span class="grow"><b>${esc((S.c.perfiles || []).find(x => x.id === p.alumno_id)?.nombre || 'Alumno')}</b><br><span class="muted">${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}${p.titulo ? ' · ' + esc(p.titulo) : ''}</span></span></label>`).join('')}</div>
+    <p class="err" id="dud-err"></p><button class="btn full" type="submit">Pasarlas a revisión</button><button class="btn ghost full" type="button" id="dud-no">Volver a la agenda</button></form>`);
+  $('#dud-no').onclick = () => verAgenda();
+  $('#f-dud').addEventListener('submit', async e => { e.preventDefault(); const ids = [...document.querySelectorAll('#f-dud input:checked')].map(x => +x.value); if (!ids.length) return $('#dud-err').textContent = 'Marca al menos una.';
+    const bt = e.target.querySelector('[type=submit]'); bt.disabled = true; bt.textContent = 'Guardando…';
+    for (const [t, l] of [['Revisión (videollamada)', ids.filter(i => esAlOnline(L.find(p => p.id === i)?.alumno_id))], ['Revisión presencial', ids.filter(i => !esAlOnline(L.find(p => p.id === i)?.alumno_id))]]) { if (!l.length) continue;
+      const { error } = await sb.from('presenciales').update({ tipo: t }).in('id', l); if (error) { bt.disabled = false; bt.textContent = 'Pasarlas a revisión'; return $('#dud-err').textContent = errCita(error); } }
+    gcalSync(ids, [], false); await cargarPresCoach(); if (S.ficha) await cargarPres(); toast(ids.length === 1 ? 'Ya es una revisión' : `${ids.length} citas pasadas a revisión`); verAgenda(); });
+}
 const citaHoyRev = aid => { const h = hoyISO(), m = sumaDias(h, 1), hecha = (S.c?.revisiones || []).some(r => r.alumno_id === aid && r.fecha >= h && r.estado !== 'borrador'); if (hecha) return null; const p = (S.c?.presenciales || []).filter(x => x.alumno_id === aid && x.estado === 'programada' && (x.fecha === h || x.fecha === m) && /revisi|valora/i.test(x.tipo || '')).sort((x, y) => (x.fecha + (x.hora || '')).localeCompare(y.fecha + (y.hora || '')))[0];
   if (!p) return null; const q = [/revisi/i.test(p.tipo) ? 'revisión mensual' : '', /valora/i.test(p.tipo) ? 'valoración' : ''].filter(Boolean).join(' y ');
   return { p, txt: `📋 ${p.fecha === h ? 'Hoy' : 'Mañana'} toca ${q}${p.hora ? ' en su cita de las ' + hhmm(p.hora) : ''}` }; };
@@ -3644,7 +3666,12 @@ function formProgramar(aid, fechaIni, horaIni, pid) {
     gcalSync([], gcalIdsDe(l), false, l.map(x => x.alumno_id)); await cargarPresCoach(); if (S.ficha) await cargarPres(); toast(modo === 'todas' ? 'Toda la serie eliminada' : 'Serie eliminada desde esta fecha'); verAgenda(); });
   $('#pg-mas-b').addEventListener('click', () => masAlumno());
   bono(); $('#pg-a').addEventListener('change', bono); $('#pg-f').addEventListener('change', bono);
-  $('#pg-t').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; tipo = b.dataset.t; document.querySelectorAll('#pg-t .pill').forEach(x => x.classList.toggle('blue', x === b)); ponDef(); bono(); });
+  /* Qué es la cita, sin que tengas que acordarte: online → revisión por videollamada; si el título dice «revisión» o «valoración», eso. En cuanto lo eliges tú, no se toca */
+  let tipoTuyo = !!P0; const sugiere = () => { if (tipoTuyo || ext()) return; const a = $('#pg-a').value, on = a !== '__otro' && esAlOnline(a), tt = $('#pg-tt').value;
+    const t = /valoraci/i.test(tt) ? (/final/i.test(tt) ? 'Valoración final' : 'Valoración inicial') : on ? 'Revisión (videollamada)' : /revisi/i.test(tt) ? 'Revisión presencial' : 'Entrenamiento'; if (t === tipo) return;
+    tipo = t; document.querySelectorAll('#pg-t .pill').forEach(x => x.classList.toggle('blue', x.dataset.t === t)); ponDef(); bono(); };
+  $('#pg-a').addEventListener('change', sugiere); $('#pg-tt').addEventListener('input', sugiere); sugiere();
+  $('#pg-t').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; tipoTuyo = true; tipo = b.dataset.t; document.querySelectorAll('#pg-t .pill').forEach(x => x.classList.toggle('blue', x === b)); ponDef(); bono(); });
   $('#f-prog').addEventListener('submit', async e => {
     e.preventDefault(); const X = ext() || otro(), id = X ? null : $('#pg-a').value, quien = $('#pg-q').value.trim();
     if (!X && !id) return $('#pg-err').textContent = 'Elige el alumno'; if (X && !quien) return $('#pg-err').textContent = otro() ? 'Escribe el nombre del alumno' : tipo === 'Tarea' ? 'Escribe qué tienes que hacer' : 'Escribe con quién es';
@@ -3775,6 +3802,7 @@ function verAgenda(desplaza = 0) {
   abrirSheet(`<div class="stack"><div class="row"><h2 class="grow">Agenda</h2><button class="btn sm" data-act="programarSes">＋ Programar</button></div>
     <div class="seg ag-vistas">${AG_VISTAS.map(([k, t]) => `<button class="${k === vista ? 'on' : ''}" data-act="agendaVista" data-v="${k}">${t}</button>`).join('')}</div>
     <div class="row" style="gap:6px"><button class="btn sm ghost" data-act="agendaMover" data-d="-1" aria-label="Anterior">‹</button><b class="small grow" style="text-align:center">${esc(rango)}</b>${ini <= hoy && hoy <= fin ? '' : '<button class="btn sm ghost" data-act="agendaHoy">Hoy</button>'}<button class="btn sm ghost" data-act="agendaMover" data-d="1" aria-label="Siguiente">›</button></div>
+    ${(() => { const n = citasDudosas().length; return n && !S.proponer ? `<button type="button" class="aprox row small" data-act="citasDud" style="gap:8px;width:100%;text-align:left;cursor:pointer"><span class="grow"><b>${n === 1 ? '1 cita guardada como entrenamiento parece una revisión' : `${n} citas guardadas como entrenamiento parecen revisiones`}</b></span><span>Revisar ›</span></button>` : ''; })()}
     ${cuerpo}
     <div class="card stack" style="gap:6px"><b class="small">📲 Tus sesiones en Google Calendar</b><span class="small muted">${S.c.fiscal?.agenda_token ? 'Ya tienes tu enlace de suscripción.' : 'Suscríbete una vez y te llegan solas todas las sesiones (las tuyas y las de Calendly).'}</span><button class="btn sm ghost" data-act="agendaSuscribir" style="align-self:flex-start">${S.c.fiscal?.agenda_token ? 'Ver enlace y pasos' : 'Configurar'}</button>${gcalOn() ? '<button class="btn sm" data-act="invitarTodosGcal" style="align-self:flex-start">✉️ Invitar a los alumnos a sus sesiones (desde mañana)</button>' : ''}
       <label class="row small" style="gap:8px;margin-top:6px"><input type="checkbox" data-act="gcalToggle" ${gcalOn() ? 'checked' : ''} style="width:20px;height:20px"> <span><b>Sincronizar al instante con mi Google Calendar</b> (crear, mover y borrar se ve en segundos; necesita la función gcal-sync)</span></label>${gcalOn() ? (() => { const n = gcalFaltan().length; return `<button type="button" class="btn sm ghost" data-act="gcalPend" style="margin-top:6px">↻ Subir a Google Calendar lo que falte${n ? ` (${n})` : ''}</button>`; })() : ''}</div></div>`);
@@ -3883,7 +3911,7 @@ function confirmarMover(pid, f, h) {
   $('#mv-no').onclick = () => verAgenda();
   $('#mv-ok').onclick = async () => { const bt = $('#mv-ok'); bt.disabled = true;
     for (const r of grp) { const { error } = await sb.from('presenciales').update({ fecha: f, hora: h }).eq('id', r.id); if (error) { bt.disabled = false; return fallo(error, 'No se ha podido mover.'); } }
-    if ($('#mv-av')?.checked) { const cuerpo = `Tu ${(p.tipo || 'entrenamiento').toLowerCase()} pasa al ${fLarga(f)} a las ${h}.`;
+    if ($('#mv-av')?.checked) { const cuerpo = txtMovida(p, f, h);
       for (const a of als) { await sb.from('avisos').insert({ alumno_id: a.id, tipo: 'cita', titulo: 'Cambio de cita', cuerpo }).then(() => {}, () => {}); await sb.functions.invoke('enviar-aviso-enviar-aviso', { body: { alumno_ids: [a.id], titulo: 'Cambio de cita', cuerpo, url: './' } }).catch(() => {}); } }
     gcalSync(grp.map(r => r.id), [], !!$('#mv-av')?.checked); await cargarPresCoach(); toast('Cita movida' + ($('#mv-av')?.checked ? ' y alumno avisado' : '')); verAgenda(); };
 }
@@ -6396,7 +6424,7 @@ function vCalSemana({ w, p, ses = [], pres = [], todos, DP, H, PS, PB, lunes, ai
     (EX || []).forEach((e, j) => { if (+e.k !== i) return; const x = dDe(+e.dia); if (!x || ses.some(z => z.fecha === d && z.dia_id === x.id && !z.previa)) return;
       const c = chip('#c2410c', '💪 ' + (alumno ? 'Tu sesión' : 'LOF'), esc(lab(x)) + ' · repetición' + (d < hoy ? ' · no hecho' : ''), true, x.id);
       sitio(x).push(!alumno && aid ? `<div class="cal-drag" data-copia="${j}" data-dia="${x.id}" data-al="${aid}" data-l="${lunes}" title="Mantén pulsado y arrástrala a otro día">${c}</div>` : c); });
-    pres.filter(x => x.fecha === d && x.estado !== 'cancelada').forEach(x => out.push(chip('#7c3aed', alumno ? '📍 Con Jesús' : '📍 Contigo', esc([hhmm(x.hora), x.tipo].filter(Boolean).join(' · ')), x.estado === 'programada' && fut)));
+    pres.filter(x => x.fecha === d && x.estado !== 'cancelada').forEach(x => out.push(chip('#7c3aed', (esOnline(x.tipo) ? '🎥' : '📍') + (alumno ? ' Con Jesús' : ' Contigo'), esc([hhmm(x.hora), noCuentaPres(x) ? NomCita(x) : x.tipo].filter(Boolean).join(' · ')), x.estado === 'programada' && fut)));
     return `<div class="stack" data-dk="${i}" style="gap:5px;min-width:0;padding:6px;border-radius:10px;background:${d === hoy ? 'var(--surface-2, #eef3ff)' : 'transparent'};border:1px solid var(--line)">
       ${banChk(d)}<div style="text-align:center"><b class="small">${L[i]} ${+d.slice(8)}</b>${fut && M.md ? `<div class="small" style="font-weight:700;color:${M.md === 'MD' ? '#0f766e' : 'var(--muted)'}">${M.md}</div>` : ''}</div>${[...antes, ...out, ...despues].join('') || '<span class="small muted" style="text-align:center">—</span>'}</div>`; }).join('');
   const nav = k => `data-act="${alumno ? 'futSemA' : 'futSem'}" data-l="${sumaDias(lunes, k)}"`;
@@ -7539,7 +7567,7 @@ function vFichaBase() {
         const cm = Compromisos.deAlumno(a.id).filter(x => x.tipo !== 'cobro' && x.tipo !== 'fin');
         cm.forEach(x => add(Compromisos.T[x.tipo].ico, `${Compromisos.T[x.tipo].uno}${x.estado === 'programado' ? ' (programada)' : ''}`, x.para || x.vence || hoy, '', destComp(x)));
         if (!cm.some(x => x.tipo === 'rev') && conSeguimiento(srv) && !avisoFin(srv)?.terminado) { const nx = controlesMensuales(srv, sumaDias(hoy, 70)).find(c => c.fecha > hoy); if (nx) add('🗓', `Revisión mensual ${nx.n}`, nx.fecha, '', `guiada|${nx.n}`); }
-        if (presP) add('🏋️', 'Sesión presencial', presP.fecha, presP.hora ? ' · ' + hhmm(presP.hora) : '', `pres|${presP.id}`);
+        if (presP) add(noCuentaPres(presP) ? '📋' : '🏋️', noCuentaPres(presP) ? NomCita(presP) : 'Sesión presencial', presP.fecha, presP.hora ? ' · ' + hhmm(presP.hora) : '', `pres|${presP.id}`);
         if (pagV.length) l.push(['💳', `${pagV.length} cuota${pagV.length > 1 ? 's' : ''} vencida${pagV.length > 1 ? 's' : ''}`, 'Revisar', '0000', 'tab|pagos']);
         else if (pagP.length) add('💳', 'Próxima cuota', pagP.slice().sort((x, y) => x.vence.localeCompare(y.vence))[0].vence, '', 'tab|pagos');
         if (P && !P.sinFin && !P.fuera) add('🏁', 'Fin del proceso', P.ciclos[P.ciclos.length - 1].fin, '', 'tab|plan');
@@ -9890,9 +9918,9 @@ function verPres(id) {
   const bNg = coach && p.estado !== 'cancelada' && !esCitaPres(p) ? `<div class="card stack" style="gap:6px"><b class="small">¿Gasta de su bono?</b><div class="row" style="gap:6px;flex-wrap:wrap">${[['', 'Sí, cuenta'], ['regalo', '🎁 Regalo'], ['pagada', '💶 Pagada aparte']].map(([v, t]) => `<button class="btn sm ${ng === v ? '' : 'ghost'}" data-act="presNoGasta" data-id="${p.id}" data-v="${v}">${t}</button>`).join('')}</div></div>` : '';
   const srvP = coach ? S.ficha.srv : S.d.servicio, TR = D.tramos || null, enT = TR && TR.T.find(t => t.l.includes(p)), numT = enT ? enT.l.indexOf(p) + 1 : 0;
   const bTr = coach && TR && (D.hechas.includes(p) || D.prox.includes(p)) ? `<div class="card stack" style="gap:6px"><b class="small">Pertenece a</b><div class="row" style="gap:6px;flex-wrap:wrap">${TR.T.map(t => `<button class="btn sm ${enT === t ? '' : 'ghost'}" data-act="presTramo" data-id="${p.id}" data-k="${esc(t.k)}">${esc(t.nom)}</button>`).join('')}${TR.man[p.id] ? `<button class="btn sm ghost" data-act="presTramo" data-id="${p.id}" data-k="">↺ Automático</button>` : ''}</div>${TR.man[p.id] ? '<span class="small muted">Asignada a mano.</span>' : ''}</div>` : '';
-  abrirSheet(`<div class="stack"><span class="eyebrow">Sesión presencial ${enT ? `${numT} · ${esc(enT.nom)}` : num || ''}</span><h2>${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</h2>${vNg}
+  abrirSheet(`<div class="stack"><span class="eyebrow">${noCuentaPres(p) ? esc(NomCita(p)) : `Sesión presencial ${enT ? `${numT} · ${esc(enT.nom)}` : num || ''}`}</span><h2>${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</h2>${vNg}
     <span class="pill ${p.estado === 'tarde' ? 'bad' : p.estado === 'dada' ? 'ok' : ''}" style="align-self:flex-start">${esc(PRES_EST[p.estado] || p.estado)}</span>
-    ${dia ? `<div class="card stack"><span class="eyebrow">Qué entrenamos</span><b>${esc(nomDia(dia))} · ${esc(dia.foco || '')}</b>${ses.registros_series ? `<div class="small muted">${nSeriesReg(ses.registros_series)} series registradas</div>` : ''}${ses.duracion_min ? `<div class="small muted">${ses.duracion_min} minutos</div>` : ''}</div>` : `<p class="small muted">${p.estado === 'tarde' ? 'No se entrenó: se avisó con menos de 24 horas.' : 'Sin entrenamiento registrado en la app.'}</p>`}
+    ${dia ? `<div class="card stack"><span class="eyebrow">Qué entrenamos</span><b>${esc(nomDia(dia))} · ${esc(dia.foco || '')}</b>${ses.registros_series ? `<div class="small muted">${nSeriesReg(ses.registros_series)} series registradas</div>` : ''}${ses.duracion_min ? `<div class="small muted">${ses.duracion_min} minutos</div>` : ''}</div>` : esCitaPres(p) ? '' : `<p class="small muted">${p.estado === 'tarde' ? 'No se entrenó: se avisó con menos de 24 horas.' : 'Sin entrenamiento registrado en la app.'}</p>`}
     ${vLugar(p)}${p.nota ? `<div class="small" style="white-space:pre-line"><span class="muted">Mensaje:</span> ${esc(p.nota)}</div>` : ''}
     ${coach && p.estado === 'programada' && p.fecha && p.fecha <= hoyISO() ? `<div class="card stack" style="gap:6px"><b class="small">¿Qué pasó con esta sesión?</b><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="presEst" data-id="${p.id}" data-v="dada">✓ Vino</button><button class="btn sm ghost" data-act="presEst" data-id="${p.id}" data-v="tarde" style="color:var(--bad)">✗ No vino sin avisar · cuenta</button><button class="btn sm ghost" data-act="presEst" data-id="${p.id}" data-v="cancelada">Avisó a tiempo · no cuenta</button></div></div>` : ''}
     ${bNg}${bTr}
@@ -9982,10 +10010,10 @@ function vCalendarioPres() {
   l.forEach(p => (porDia[p.fecha] ||= []).push(p));
   const celda = d => { const ps = porDia[d], pas = d < hoyISO(); return `<${ps ? `button data-act="verPres" data-id="${ps[0].id}"` : 'div'} class="cal-d ${ps ? 'con' : ''} ${d === hoyISO() ? 'hoy' : ''} ${pas ? 'pas' : ''}"><b>${fecha(d).getDate()}</b>${ps ? `<span>${hhmm(ps[0].hora) || '●'}</span>` : ''}</${ps ? 'button' : 'div'}>`; };
   const mes = fecha(ini).toLocaleDateString('es-ES', { month: 'long' }), mes2 = fecha(dias[27]).toLocaleDateString('es-ES', { month: 'long' });
-  return `<section class="section"><div class="section-head"><h2>Tus entrenamientos presenciales con Jesús</h2><span class="small muted">${esc(mes === mes2 ? mes : mes + ' – ' + mes2)}</span></div><div class="card stack">
+  return `<section class="section"><div class="section-head"><h2>${l.some(noCuentaPres) ? 'Tus citas con Jesús' : 'Tus entrenamientos presenciales con Jesús'}</h2><span class="small muted">${esc(mes === mes2 ? mes : mes + ' – ' + mes2)}</span></div><div class="card stack">
     ${srv?.sesiones_incluidas ? vBonoActual(srv, datosPres(srv, S.d.presenciales || [])) : ''}
     <div class="cal">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(x => `<span class="cal-h">${x}</span>`).join('')}${dias.map(celda).join('')}</div>
-    ${l.length ? l.map(p => `<div class="line" data-act="verPres" data-id="${p.id}" style="cursor:pointer"><div class="ico">${svg('cal')}</div><div class="grow"><b class="small">${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</b><div class="small muted">${esc(p.tipo || 'Entrenamiento presencial con Jesús')}</div></div><span class="small" style="color:var(--blue-text)">›</span></div>`).join('') : '<p class="small muted">No tienes sesiones reservadas.</p>'}
+    ${l.length ? l.map(p => `<div class="line" data-act="verPres" data-id="${p.id}" style="cursor:pointer"><div class="ico">${svg('cal')}</div><div class="grow"><b class="small">${esc(fLargaP(p))}${p.hora ? ' · ' + hhmm(p.hora) : ''}</b><div class="small muted">${esc(noCuentaPres(p) ? NomCita(p) + ' con Jesús' : p.tipo || 'Entrenamiento presencial con Jesús')}</div></div><span class="small" style="color:var(--blue-text)">›</span></div>`).join('') : '<p class="small muted">No tienes sesiones reservadas.</p>'}
     <div class="row" style="gap:8px;flex-wrap:wrap">${S.obj ? '' : '<button class="btn sm" data-act="reservarPres">Reservar sesión</button>'}${srv?.sesiones_incluidas || (S.d.presenciales || []).some(cuentaPres) ? '<button class="btn sm ghost" data-act="historicoPres">📋 Histórico de entrenamientos</button>' : ''}</div>
   </div></section>`;
 }
@@ -10002,6 +10030,7 @@ function motivoPres(err) {
 }
 async function formPres(id) {
   const p = id ? S.ficha.pres.find(x => x.id === id) : null, alF = S.c?.perfiles?.find(x => x.id === S.ficha.id);
+  if (!p && !S.presVal && esAlOnline(S.ficha.id)) S.presVal = 'Revisión (videollamada)';
   const tipo0 = TIPOS_CITA.some(x => x[0] === sinSuf(p?.tipo || S.presVal)) ? sinSuf(p?.tipo || S.presVal) : 'Entrenamiento', d0 = p ? {} : agendaDef()[tipo0] || {};
   const otros = p?.grupo ? ((await sb.from('presenciales').select('id,alumno_id').eq('grupo', p.grupo)).data || []).filter(x => x.alumno_id && x.alumno_id !== S.ficha.id).map(x => x.alumno_id) : [];
   const sesDia = f => S.ficha.ses.filter(s => s.fecha === f);
@@ -12257,7 +12286,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v721';
+const APP_VER = 'v722';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12633,6 +12662,7 @@ document.addEventListener('click', async e => {
     case 'tdSem': { const d = +b.dataset.d; S.tdIni = d ? sumaDias(S.tdIni || lunesDe(hoyISO()), 7 * d) : null; render(); break; }
     case 'agendaMover': S.agTd = false; verAgenda(+b.dataset.d); break;
     case 'agendaVista': { const v = b.dataset.v; try { localStorage.setItem('lof-ag-vista', v); } catch (e) { } S.agIni = v === '3dias' ? hoyISO() : lunesDe(S.agIni || hoyISO()); verAgenda(); break; }
+    case 'citasDud': formDudosas(); break;
     case 'agendaHoy': S.agIni = null; verAgenda(); break;
     case 'agendaSuscribir': await agendaSuscribir(); break;
     case 'agendaIr': { S.agTd = !!b.closest('.td-cal'); if (Date.now() - (S._agNoClick || 0) < 600) break; if (+b.dataset.p && (S.c.presenciales || []).some(x => x.id === +b.dataset.p)) { agendaEvento(+b.dataset.p); break; } const id = b.dataset.id, pid = +b.dataset.p; await irA(id, { tab: 'calendario', fn: pid ? () => { if ((S.ficha.pres || []).some(x => x.id === pid)) formPres(pid); } : null }); break; }
