@@ -51,11 +51,13 @@ const seg = s => s >= 60 ? (s % 60 ? `${Math.floor(s / 60)}' ${s % 60}''` : `${s
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 2600); }
 /* ---------- Hojas (formularios): salida visible, Escape, cambios sin guardar y estado del guardado ---------- */
 function abrirSheet(html) {
+  Lado.antesDeAbrir();
   $('#sheet-in').classList.remove('chat', 'ancho', 'fca'); $('#sheet-in').innerHTML = `<div class="sheet-top"><span class="sheet-est" id="sheet-est" aria-live="polite"></span><button type="button" class="sheet-x" data-act="cerrarSheetPide" aria-label="Cerrar">Cerrar ✕</button></div>` + html;
   $('#sheet').hidden = false; S.sheetSucio = false; $('#sheet-in').scrollTop = 0; if (Sitio.hoja) setTimeout(() => Sitio.reponerHoja(), 0);
 }
-function cerrarSheet() { if (S.editor?.enSes) { S.edSesPend = true; S.editor = null; } $('#sheet').hidden = true; $('#sheet-in').classList.remove('chat', 'ancho', 'fca'); $('#sheet-in').innerHTML = ''; S.sheetSucio = false; }
+function cerrarSheet() { S.sheetAuto?.guardar(); S.sheetAuto = null; if (S.editor?.enSes) { S.edSesPend = true; S.editor = null; } $('#sheet').hidden = true; $('#sheet-in').classList.remove('chat', 'ancho', 'fca'); $('#sheet-in').innerHTML = ''; S.sheetSucio = false; }
 function pedirCerrarSheet() {
+  if (S.sheetAuto) return cerrarSheet();   /* se guarda solo */
   if (!S.sheetSucio) return cerrarSheet();
   if ($('#sheet-aviso')) return;
   $('#sheet-in').querySelector('.sheet-top').insertAdjacentHTML('afterend', `<div class="aprox small row" id="sheet-aviso" role="alert" style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><b class="grow">Tienes cambios sin guardar.</b><button type="button" class="btn sm" data-act="sheetSeguir">Seguir editando</button><button type="button" class="btn sm ghost" data-act="sheetDescartar" style="color:var(--bad)">Descartar cambios</button></div>`);
@@ -64,8 +66,48 @@ function pedirCerrarSheet() {
 const estadoSheet = (t, cls) => { const el = $('#sheet-est'); if (el) { el.textContent = t || ''; el.className = 'sheet-est ' + (cls || ''); } };
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') pedirCerrarSheet(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) { e.preventDefault(); pedirCerrarSheet(); } });
-const marcaSucio = e => { if (!e.target.closest?.('#sheet-in') || e.target.closest('#sheet-aviso')) return; if (!S.sheetSucio) { S.sheetSucio = true; estadoSheet('Cambios sin guardar', 'pend'); } };
+const marcaSucio = e => { if (!e.target.closest?.('#sheet-in') || e.target.closest('#sheet-aviso,[data-auto]')) return; if (!S.sheetSucio) { S.sheetSucio = true; estadoSheet('Cambios sin guardar', 'pend'); } };
 document.addEventListener('input', marcaSucio, true); document.addEventListener('change', marcaSucio, true);
+/* ---------- Escribir con la información delante (Jesús, 30 dic) ----------
+   En el panel del coach y en pantalla ancha (iPad, ordenador), los formularios de un alumno no tapan la pantalla: se abren a la derecha
+   y a la izquierda sigue su ficha, que se puede recorrer mientras escribes. Vale para todos (programa, bloques, focos, avisos, check-ins, notas,
+   chat…) porque es el mismo abrirSheet. En el móvil, en «Ver como» y entrenando a un alumno siguen como ventana. */
+const Lado = {
+  mq: matchMedia('(min-width: 1000px)'), ctx: '', fuera: false,
+  vale() { return S.modo === 'coach' && this.mq.matches && !S.vista && !S.prueba && !S.obj && !Doble.PANEL && !!(S.ficha || S.editor || S.reporte); },
+  clave: () => [S.modo, S.ctab, S.ficha?.id || '', S.editor ? 'ed' + (S.editor.progId || '') : '', S.reporte ? 'r' + (S.reporte.alumno || '') : ''].join('|'),
+  on: () => document.body.classList.contains('lado-p'),
+  poner() {
+    const h = $('#sheet'), on = !h.hidden && this.vale() && !$('#sheet-in').classList.contains('ancho'), mesa = S.modo === 'coach' && !!S.ficha && S.fichaSub === 'mesa7' && this.mq.matches;
+    if (document.body.classList.contains('mesa-p') !== mesa) document.body.classList.toggle('mesa-p', mesa);
+    if (on === this.on()) return;
+    /* La ficha se estrecha o se ensancha: lo que estabas mirando se queda a la misma altura */
+    const m = $('#main'), r = m?.getBoundingClientRect(), el = r && window.scrollY > 40 && document.elementFromPoint(r.left + Math.min(200, r.width / 3), 260), y = el && m.contains(el) ? el.getBoundingClientRect().top : null;
+    document.body.classList.toggle('lado-p', on); if (!on) $('#visor')?.remove();
+    if (y != null && el.isConnected) window.scrollBy(0, el.getBoundingClientRect().top - y);
+  },
+  /* Tocas en la ficha algo que abre otro formulario con uno a medias: lo escrito se guarda y reaparece al volver a abrirlo */
+  antesDeAbrir() { if (S.sheetAuto) { S.sheetAuto.guardar(); S.sheetAuto = null; } else if (this.on() && S.sheetSucio && this.fuera) this.apartar(); this.ctx = this.clave(); },
+  apartar() {
+    const r = $('#sheet-in'), l = Sitio.campos(r), tit = r.querySelector('h2')?.textContent || ''; if (!l.length) return;
+    Sitio.hoja = { tit, f: r.querySelector('form')?.id || '', aid: this.ctx.split('|')[2] || S.ficha?.id || S.obj?.id || '', l }; toast(`«${tit || 'Formulario'}» a medias: vuelve a abrirlo y sigue lo que escribiste`);
+  },
+  /* Tras cada repintado: si has cambiado de alumno o de pantalla, el formulario del anterior no se queda abierto */
+  tras() {
+    const c = document.querySelector('header.top'); document.documentElement.style.setProperty('--hcab', (c ? c.offsetHeight : 0) + 'px');
+    if (this.on() && this.ctx !== this.clave()) { if (S.sheetSucio && !/\brun\b/.test($('#sheet-est')?.className || '')) this.apartar(); cerrarSheet(); }
+    this.poner();
+  },
+  foto(us) {
+    $('#visor')?.remove(); if (!us.length) return; const v = document.createElement('div'); v.id = 'visor'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', 'Imagen ampliada');
+    v.innerHTML = `<div class="vs-c"><a class="btn sm ghost" href="${esc(us[0])}" target="_blank" rel="noopener">Abrir para guardar</a><button type="button" class="btn sm" data-vs="x">Cerrar ✕</button></div><div class="vs-i">${us.map(u => `<img src="${esc(u)}" alt="">`).join('')}</div>`;
+    v.addEventListener('click', e => { if (!e.target.closest('a,img')) v.remove(); }); document.body.append(v);
+  }
+};
+document.addEventListener('click', e => { Lado.fuera = !!e.target.closest?.('#main'); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#visor')) { e.stopImmediatePropagation(); $('#visor').remove(); } }, true);
+new MutationObserver(() => Lado.poner()).observe($('#sheet'), { attributes: true, subtree: true, attributeFilter: ['hidden', 'class'] });
+Lado.mq.addEventListener?.('change', () => Lado.poner());
 /* Peticiones en curso: el botón dice «Guardando…» y, si la hoja sigue abierta al terminar, vuelve a su texto */
 let EN_CURSO = 0;
 { const f0 = window.fetch.bind(window); window.fetch = async (...a) => { EN_CURSO++; try { return await f0(...a); } finally { EN_CURSO--; } }; }
@@ -565,7 +607,7 @@ function seguro(fn) {
 const nChat = () => S.modo !== 'coach' && typeof Consultas !== 'undefined' ? Consultas.sinLeer().length : 0;
 function globoApp() { try { if (S.modo === 'coach' || S.vista || !navigator.setAppBadge) return; const n = nChat(); n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (e) { } }
 function render() {
-  const bor = borradorDia(); const t0 = performance.now(); try { return render0(); } finally { S.tRender = Math.round(performance.now() - t0); reponerBorrador(bor); if (Sitio.cam) Sitio.reponerCampos(); clearTimeout(Sitio.tm); Sitio.tm = setTimeout(() => Sitio.guardar(), 800); }
+  const bor = borradorDia(); const t0 = performance.now(); try { return render0(); } finally { Lado.tras(); S.tRender = Math.round(performance.now() - t0); reponerBorrador(bor); if (Sitio.cam) Sitio.reponerCampos(); clearTimeout(Sitio.tm); Sitio.tm = setTimeout(() => Sitio.guardar(), 800); }
 }
 /* «Marca tu día»: lo que el alumno ha escrito y aún no ha guardado (pasos, nota, tipo de día, check-in temporal) no se pierde
    cuando toca otro botón de la tarjeta (foco Hecho/No, ingestas…) y la pantalla se repinta. Si cambia de día, no se arrastra. */
@@ -6476,6 +6518,10 @@ function formCopiarCal(d, nom, pid) {
 }
 /* Confirmar dentro de la app, tras terminar el gesto */
 function confirmarApp(txt, si = 'Sí, cambiar') {
+  /* Con un formulario abierto a la derecha, la pregunta sale encima: no se lleva lo que estás escribiendo */
+  if (S.sheetAuto || Lado.on() && Lado.fuera) return new Promise(res => { $('#cf-capa')?.remove(); const d = document.createElement('div'); d.id = 'cf-capa'; d.setAttribute('role', 'alertdialog');
+    d.innerHTML = `<div class="stack"><h2 style="margin:0">${esc(txt)}</h2><button type="button" class="btn full" id="cf-si">${esc(si)}</button><button type="button" class="btn ghost full" id="cf-no">Cancelar</button></div>`; document.body.append(d);
+    d.addEventListener('click', e => { const ok = !!e.target.closest('#cf-si'); if (ok || e.target.closest('#cf-no') || e.target === d) { e.stopPropagation(); d.remove(); res(ok); } }); d.querySelector('#cf-si').focus(); });
   return new Promise(res => setTimeout(() => {
     abrirSheet(`<div class="stack"><h2 style="margin:0">${esc(txt)}</h2><button type="button" class="btn full" id="cf-si">${esc(si)}</button><button type="button" class="btn ghost full" id="cf-no">Cancelar</button></div>`);
     $('#cf-si').addEventListener('click', () => { cerrarSheet(); res(true); }); $('#cf-no').addEventListener('click', () => { cerrarSheet(); res(false); });
@@ -7603,6 +7649,7 @@ function vFichaSub(f, a) {
     ${vRevision(f)}
     <section class="section"><div class="section-head"><h2>Todos los entrenamientos</h2><button class="btn sm ghost" data-act="entrenoManual">＋ Apuntar entreno hecho</button></div>${(() => { const sin = sinRegistrar(f); return sin.length ? `<div class="aprox small row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><span class="grow">⚠️ Entrenaste con ${esc((S.c.perfiles.find(p => p.id === f.id)?.nombre || '').split(' ')[0])} el <b>${sin.map(p => esc(fCorta(p.fecha))).join(', ')}</b> y no está apuntado en la app.</span><button class="btn sm" data-act="entrenoManual" data-f="${sin[0].fecha}">Apuntarlo</button></div>` : ''; })()}<div class="card">${f.previas ? `<div class="line"><span class="pill gold">✓ ${f.previas}</span><div class="grow small">entrenos hechos antes de la app (marcados en Plan → Editar)</div></div>` : ''}${f.ses.map(linea).join('') || (f.previas ? '' : '<div class="empty">Sin entrenamientos registrados.</div>')}</div></section>`;
   }
+  if (sub === 'mesa7') return Nutricion.vMesa7(f, a);
   if (sub === 'temperamento') return cab('Perfil de temperamento') + Temperamento.vSub(f, a);
   if (sub === 'plan') return cab('Planificación') + vPlanificacion(f, a);
   if (sub === 'nutriPrev') return cab('Su pestaña Nutrición') + `<p class="note section">Así ve ${esc(nom)} su pestaña (su diario de comidas lo tienes en Alimentación). Para cambiar algo, edítalo en «Su plan de alimentación».</p>` + (f.plan ? Nutricion.vista(Nutricion.datosPrevia(f), true) : '<div class="empty">Cargando…</div>');
@@ -12204,7 +12251,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v717';
+const APP_VER = 'v718';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12779,8 +12826,8 @@ document.addEventListener('click', async e => {
     case 'previaEmpezar': S.previa = null; render(); window.scrollTo(0, 0); empezarCrono(); break;
     case 'previaVer': S.previa = null; render(); window.scrollTo(0, 0); break;
     case 'previaRepetir': { const z = S.sesion; Object.entries(z.valores || {}).forEach(([k, r]) => { z.ultimos[k] = r; }); Object.assign(z, { id: null, regs: {}, valores: {}, finMin: null, inicio: null, retomada: false, omitidos: [], comentarios: [] }); S.previa = null; S.paso = null; render(); window.scrollTo(0, 0); empezarCrono(); toast('Nueva sesión: tienes de referencia lo que hiciste'); break; }
-    case 'verImagenes': abrirSheet(`<div class="stack">${b.dataset.s.split('|').map(u => `<img src="${esc(u)}" alt="" style="width:100%;border-radius:12px;background:var(--surface-2)">`).join('')}</div>`); break;
-    case 'verImagen': abrirSheet(`<div class="stack"><img src="${esc(b.dataset.src)}" alt="" style="width:100%;border-radius:12px;background:var(--surface-2)"><a class="btn ghost full" href="${esc(b.dataset.src)}" target="_blank" rel="noopener">Abrir para guardar o imprimir</a><button class="btn ghost full" data-act="cerrarSheet">Cerrar</button></div>`); break;
+    case 'verImagenes': if (Lado.vale()) { Lado.foto(b.dataset.s.split('|')); break; } abrirSheet(`<div class="stack">${b.dataset.s.split('|').map(u => `<img src="${esc(u)}" alt="" style="width:100%;border-radius:12px;background:var(--surface-2)">`).join('')}</div>`); break;
+    case 'verImagen': if (Lado.vale()) { Lado.foto([b.dataset.src]); break; } abrirSheet(`<div class="stack"><img src="${esc(b.dataset.src)}" alt="" style="width:100%;border-radius:12px;background:var(--surface-2)"><a class="btn ghost full" href="${esc(b.dataset.src)}" target="_blank" rel="noopener">Abrir para guardar o imprimir</a><button class="btn ghost full" data-act="cerrarSheet">Cerrar</button></div>`); break;
     case 'importarImagenes': await importarImagenes(); break;
     case 'asignarLaminas': asignarLaminas(); break;
     case 'editarPrograma': await abrirEditor(b.dataset.id); break;
