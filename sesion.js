@@ -9,7 +9,7 @@ const Ses = {
   mmss: d => !d ? '' : d >= 60 ? `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')} min` : `${d} segundos`,
 
   /* ---------- Arriba: salir, por dónde va y el tiempo ---------- */
-  barra(der) { return `<button type="button" class="se-x" data-act="sesSalir" aria-label="Salir del entreno">${this.X}</button><span class="se-seg" id="se-seg" aria-hidden="true"></span>${der}`; },
+  barra(der) { return `<button type="button" class="se-x" data-act="sesSalir" aria-label="Salir del entreno">${this.X}</button><span class="se-seg" id="se-seg"></span>${der}`; },
   crono() { return this.barra(`<span class="se-t num" id="crono-t">${fmtCrono(msEnt())}</span>`); },
   vista(d, cont, como = '') {
     const z = S.sesion, guia = Guia.activo(), pt = conPartido(d) ? (S.d.partidos || []).find(x => x.fecha === z.fecha) || partidoDelDia(d, S.d.partidos) : null;
@@ -64,13 +64,19 @@ const Ses = {
   com: (es, t) => t ? `<div class="ex-com small"><span>${esc(t)}</span><button class="linkbtn small" data-act="comentarEj" data-es="${es}">Editar</button></div><p class="se-lee">Jesús lo leerá en tu revisión semanal. Si algo te ha dolido, márcalo al terminar el entreno.</p>`
     : `<button type="button" class="se-esc" data-act="comentarEj" data-es="${es}">Escríbele a Jesús</button>`,
   /* Calentamiento, cardio, movilidad…: mismo encabezado que los ejercicios */
-  bloque(b) { const n = { cardio: 'Cardio', movilidad: 'Movilidad', invisible: 'Entrenamiento invisible', test: 'Test' }[b.tipo] || 'Bloque', t = b.nombre || b.maquina || n; return this.tit(norm(t) === norm(n) ? (b.duracion ? esc(b.duracion) : 'Bloque') : n, t); },
+  bloque(b) { const n = { cardio: 'Cardio', movilidad: 'Movilidad', invisible: 'Entrenamiento invisible', test: 'Test' }[b.tipo] || 'Bloque', t = b.nombre || b.maquina || n; const il = (() => { try { const sx = Portada.sexo(); return imgTema(temaDe({ bloques_sesion: [b] }, sx), sx); } catch (e) { return ''; } })(); return this.tit(norm(t) === norm(n) ? (b.duracion ? esc(b.duracion) : 'Bloque') : n, t, il ? `<span class="se-ilu" aria-hidden="true"><img src="${esc(il)}" alt="" onerror="this.parentNode.remove()"></span>` : ''); },
 
   /* ---------- Estado: progreso por pasos, oro de la figura y botón de abajo ---------- */
   avance(el) { const c = [...el.querySelectorAll('.chk[data-act="serie"], .rp-serie')]; return c.length ? c.filter(x => x.classList.contains('on')).length / c.length : null; },
+  /* Cuánto lleva de cada ejercicio (0 a 1; el que se ha saltado con motivo cuenta como resuelto) */
+  partes(P = Guia.pasos()) { const X = [...document.querySelectorAll('#ses-pasos .se-ex')].map(x => x.classList.contains('omitido') ? 1 : this.avance(x) || 0); return X.length ? X : P.map((_, i) => i < (S.paso || 0) || S.sesion.finMin ? 1 : 0); },
+  /* ¿Está hecho de verdad? Con ejercicios, todos sus registros; sin ellos (correr, movilidad), solo si lo termina en el último paso. Salir por la ✕ nunca lo da por hecho */
+  entero() { const X = document.querySelectorAll('#ses-pasos .se-ex'); return X.length ? this.partes().every(q => q === 1) : !S.sesion?._salida; },
   pintar(P) {
     if (!this.on()) return; const seg = document.getElementById('se-seg'), A = P.map(x => this.avance(x));
-    if (seg) seg.innerHTML = P.map((x, i) => `<i class="${i === S.paso && Guia.activo() ? 'ya' : ''}"><u style="width:${Math.round((A[i] ?? (i < S.paso || S.sesion.finMin ? 1 : 0)) * 100)}%"></u></i>`).join('');
+    if (seg) { /* una rayita por ejercicio (se cuentan de un vistazo), que se llena con sus series, y el total: 8/12. Sin ejercicios de fuerza, una por bloque */
+      const v = this.partes(P), ok = v.filter(q => q === 1).length, est = P[S.paso || 0]?.querySelector?.('.se-ex') || (P[S.paso || 0]?.matches?.('.se-ex') ? P[S.paso || 0] : null), k = est ? [...document.querySelectorAll('#ses-pasos .se-ex')].indexOf(est) : -1;
+      seg.innerHTML = `<span class="se-ray${v.length > 9 ? ' m' : ''}">${v.map((q, i) => `<i class="${Guia.activo() && i === k ? 'ya' : ''}"><u style="width:${Math.round(q * 100)}%"></u></i>`).join('')}</span><b>${ok}/${v.length}</b>`; seg.setAttribute('role', 'img'); seg.setAttribute('aria-label', `${ok} de ${v.length} ${this.ejs().length ? 'ejercicios' : 'bloques'} hechos`); }
     document.querySelectorAll('#ses-pasos .se-ex').forEach(x => { const a = this.avance(x) || 0; x.style.setProperty('--o', a); x.classList.toggle('hecho', a === 1); });
     const ant = document.getElementById('se-ant'), b = document.getElementById('se-sig'); if (!b) return; const i = S.paso || 0, fin = i >= P.length - 1, hecho = A[i] == null || A[i] === 1;
     ant.hidden = i === 0; b.textContent = fin ? (S.sesion.finMin ? 'Volver a mi semana' : 'Terminar entreno') : `Siguiente: ${P[i + 1].dataset.pasoT || 'siguiente'}`; b.classList.toggle('suave', !hecho);
@@ -80,10 +86,11 @@ const Ses = {
     const c = conteoSeries(S.dia, S.sesion); c.total && c.hechas < c.total ? pedirTerminar() : terminar(); },
   salir() {
     const z = S.sesion; if (!enCurso()) { S.dia = null; S.sesion = null; S.entVer = false; render(); window.scrollTo(0, 0); return; }
-    const c = conteoSeries(S.dia, z), f = (at, ic, t, s) => obraFila(at, ic, t, s), v = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+    const c = conteoSeries(S.dia, z), ent = this.entero(), f = (at, ic, t, s) => obraFila(at, ic, t, s), v = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
     abrirSheet(`<div class="stack en-sh"><h2>¿Lo dejas aquí?</h2><button type="button" class="btn full" data-act="cerrarSheet">Seguir entrenando</button><div class="ob-fs">
-      ${f('data-act="terminarYa"', v('M5 12.500l4.500 4.500L19 7.500'), 'Terminar y guardar', c.total ? `Llevas ${c.hechas} de ${c.total} series` : 'Se guarda lo que has hecho')}
       ${f('data-act="cerrarDia"', v('M9 5v14M15 5v14'), 'Salir un momento', 'El tiempo sigue y vuelves cuando quieras')}
+      ${f('data-act="terminarYa" data-sal="1"', v('M5 12.500l4.500 4.500L19 7.500'), c.total && ent ? 'Terminar y guardar' : 'Dejarlo a medias', c.total && ent ? 'Lo has hecho entero' : `${c.total ? `Se guardan tus ${c.hechas} de ${c.total} series. ` : ''}No cuenta como hecho`)}
+      ${f('data-act="sesAlarma"', v('M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4'), 'Probar la alarma', 'Escucha cómo suena al acabar el descanso')}
       ${f('data-act="descartarEntreno"', v('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'), 'Borrar este entreno', 'No se guarda nada de lo apuntado')}</div></div>`);
     document.querySelector('.en-sh')?.addEventListener('click', e => { if (e.target.closest('[data-act=cerrarDia],[data-act=descartarEntreno]')) cerrarSheet(); });
   },
@@ -142,10 +149,10 @@ const Ses = {
     return m?.e ? m : null;
   },
   fin(min) {
-    const d = S.dia, c = conteoSeries(d, S.sesion), todo = !c.total || c.hechas >= c.total, hechos = this.ejs().filter(e => Object.keys(S.sesion.regs || {}).some(k => k.startsWith(e.id + '-'))), zs = Portada.zonas(hechos.length ? { bloques_sesion: [{ tipo: 'fuerza', ejercicios_sesion: hechos }] } : d), m = this.mejora();
+    const d = S.dia, c = conteoSeries(d, S.sesion), todo = (!c.total || c.hechas >= c.total) && this.entero(), hechos = this.ejs().filter(e => Object.keys(S.sesion.regs || {}).some(k => k.startsWith(e.id + '-'))), zs = Portada.zonas(hechos.length ? { bloques_sesion: [{ tipo: 'fuerza', ejercicios_sesion: hechos }] } : d), m = this.mejora();
     const L = Portada.semana(), nOk = L.filter(o => o.x || (o.d.id === d.id && todo)).length, sg = L.find(o => !o.x && o.d.id !== d.id), i = hoyIdx(), f = x => `${fmtNum(x.kg, 2)} kg × ${x.repeticiones}`;
     const dat = [min && [min, min === 1 ? 'minuto' : 'minutos'], c.total && [todo ? c.total : `${c.hechas} de ${c.total}`, 'series'], L.length && [`${nOk} de ${L.length}`, 'esta semana']].filter(Boolean);
-    return `<div class="se-fin"><div class="se-fin-top">${Portada.figura(zs, 'oro')}<div class="en-tit"><span>${esc(nomDia(d) || 'Entreno')}</span><h2>Esto ya es tuyo</h2><div class="en-dat">${dat.map(([a, b]) => `<span><b>${esc(a)}</b>${b}</span>`).join('')}</div></div></div>
+    return `<div class="se-fin"><div class="se-fin-top">${hechos.length ? Portada.figura(zs, 'oro') : Portada.imagen(d, 'oro')}<div class="en-tit"><span>${esc(nomDia(d) || 'Entreno')}</span><h2>${todo ? 'Esto ya es tuyo' : 'Lo dejas a medias'}</h2><div class="en-dat">${dat.map(([a, b]) => `<span><b>${esc(a)}</b>${b}</span>`).join('')}</div></div></div>
       ${m ? `<div class="se-mej">${ejDe(m.e).imagen_url ? `<img src="${esc(ejDe(m.e).imagen_url)}" alt="" onerror="this.remove()">` : ''}<span class="grow"><b>Más que la última vez</b><span>${esc(ejDe(m.e).nombre || '')}: ${f(m.v)}. Antes, ${f(m.u)}</span></span></div>` : ''}
       <div class="se-q">${Consultas.vFinEntreno(null, false)}</div><button class="btn full" data-act="guardarSesion">Guardar y salir</button>
       ${sg ? `<p class="se-sg">Lo próximo: ${esc(Portada.nom(sg.d))}${sg.k != null && sg.k > i ? `, ${sg.k === i + 1 ? 'mañana' : 'el ' + DSEM_L[sg.k]}` : ''}</p>` : ''}</div>`;
