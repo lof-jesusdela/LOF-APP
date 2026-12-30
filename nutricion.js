@@ -643,7 +643,7 @@ const Nutricion = (() => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act;
     if (['tab', 'ctab', 'modo', 'cerrarSub', 'fichaSub', 'cerrarFicha'].includes(a)) { S.nDoc = null; return; }
-    if (!a.startsWith('nu')) return;
+    if (!/^(nu|nb|s1)/.test(a)) return;   /* nu… = Nutrición · nb… = bloques de foco · s1… = primeros 14 días */
     switch (a) {
       case 'nuDoc': S.nDoc = b.dataset.k; render(); window.scrollTo(0, 0); break;
       case 'nuCerrar': S.nDoc = null; render(); window.scrollTo(0, 0); break;

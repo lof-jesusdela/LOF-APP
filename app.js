@@ -12257,7 +12257,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v720';
+const APP_VER = 'v721';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12914,7 +12914,7 @@ document.addEventListener('click', async e => {
     case 'agEstrella': await Negocio.estrella(b.dataset.k); break;
     case 'agItem': Negocio.formItem(b.dataset.k); break;
     case 'agTarea': Negocio.formTarea(); break;
-    case 'agAnt': await Negocio.decidirAnterior(+b.dataset.id, b.dataset.q); break;
+    case 'agAnt': case 'agAnterior': await Negocio.decidirAnterior(+b.dataset.id, b.dataset.q || b.dataset.v); break;
     case 'agCapacidad': Negocio.formCapacidad(); break;
     case 'agCierre': Negocio.formCierre(); break;
     case 'mjNueva': await Negocio.nuevaMejora(); break;
