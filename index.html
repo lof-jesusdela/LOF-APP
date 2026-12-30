@@ -1515,7 +1515,9 @@ body.panel .timer{bottom:calc(8px + env(safe-area-inset-bottom,0px))}
   .fx-volver{align-self:center;min-height:36px}.fx-av{margin:0}.fx-av>*{width:44px!important;height:44px!important;font-size:18px}
   .fx-perfil>.aprox{margin:0!important;padding:6px 10px}
   .fx-acc{order:3;width:auto;flex-direction:row;margin:0 0 0 auto}.fx-acc .btn{width:auto}
-  .fx-mas{order:4;width:auto;position:relative}.fx-mas>summary{padding:8px 4px}.fx-mas>.stack{position:absolute;right:0;top:100%;z-index:8;width:260px;max-height:60vh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 12px 32px rgba(12,13,16,.18)}
+  .fx-mas{order:4;width:auto;position:relative}.fx-mas>summary{padding:8px 4px}.fx-mas>.stack{position:absolute;right:0;top:100%;z-index:8;width:280px;max-height:calc(100dvh - 260px);overflow:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 12px 32px rgba(12,13,16,.18)}
+  /* Las tarjetas (.card) son su propia capa: la cabecera va por encima de pestañas y contenido para que su menú no quede tapado */
+  body.modo-coach header.top{z-index:6}.fx-perfil{position:relative;z-index:5}.fx-mas>.stack .btn{width:100%;justify-content:flex-start;text-align:left}
   .fx-datos{order:5;flex-flow:row wrap;gap:2px 20px;margin:0;padding-top:8px}.fx-dato{justify-content:flex-start;gap:6px;font-size:12.5px;width:auto}.fx-dato b{max-width:230px}
   .fx-tabs{top:var(--hcab,0px);z-index:4}
   .ft-cuerpo>.nt{grid-column:1/-1}
