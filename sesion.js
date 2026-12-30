@@ -35,7 +35,7 @@ const Ses = {
     return `<span class="se-ult">La última vez: <b>${l.map(u => esc(u.kg != null && u.repeticiones != null ? `${fmtNum(u.kg, 2)} kg × ${u.repeticiones}` : u.kg != null ? `${fmtNum(u.kg, 2)} kg` : `${u.repeticiones}`)).join(', ')}</b></span>`;
   },
   /* El maniquí señala el músculo objetivo que Jesús puso en el ejercicio (su lámina): azul = lo que trabajas; se vuelve oro con cada serie.
-     [figura, capas, altura del foco en la imagen]. Lo que la figura no puede enseñar (p. ej. la espalda de ella) sale con su propia lámina en círculo. Al tocarlo se ve la lámina en grande */
+     [figura, capas, altura del foco en la imagen]. Lo que la figura no puede enseñar (cadena lateral o una imagen propia) sale con su lámina en círculo. Al tocarlo se ve la lámina en grande */
   EL: { gluteo: ['esp', 'gluteo', 372], isquios: ['esp', 'isquios', 512], gemelos: ['esp', 'gemelos', 672], lumbares: ['esp', 'lumbar', 280], dorsales: ['esp', 'dorsal', 250], escapular: ['esp', 'escapular', 190], 'hombro-posterior': ['esp', 'hombro', 185], triceps: ['esp', 'brazo', 235], cuadriceps: ['fre', 'cuadriceps', 480], aductores: ['fre', 'aductor', 460], abdominales: ['fre', 'abdomen', 300], oblicuos: ['fre', 'oblicuo', 285], pectoral: ['fre', 'pecho', 200], 'hombro-anterior': ['fre', 'hombro', 190], 'hombro-medio': ['fre', 'hombro', 190], biceps: ['fre', 'brazo', 245], antebrazo: ['fre', 'antebrazo', 320],
     'cadena-posterior': ['esp', 'espalda gluteo isquios gemelos', 0], 'cadena-anterior': ['fre', 'pecho abdomen cuadriceps tibial', 0], 'tren-inferior': ['fre', 'cuadriceps aductor tibial', 0], 'tren-superior': ['fre', 'pecho hombro brazo antebrazo abdomen', 0], 'cuerpo-completo': ['fre', 'pecho hombro brazo abdomen cuadriceps tibial', 0] },
   ELLA: { gemelos: ['gemelos', 610], cuadriceps: ['piernas', 440], aductores: ['aductor', 430], abdominales: ['abdomen', 290], oblicuos: ['oblicuo', 285], pectoral: ['pecho', 190], 'hombro-anterior': ['hombro', 185], 'hombro-medio': ['hombro', 185], biceps: ['biceps', 245], antebrazo: ['antebrazo', 315], 'cadena-anterior': ['pecho abdomen piernas gemelos', 0], 'tren-inferior': ['piernas gemelos', 0], 'tren-superior': ['pecho hombro brazo abdomen', 0], 'cuerpo-completo': ['pecho hombro brazo abdomen piernas gemelos', 0] },
@@ -44,7 +44,7 @@ const Ses = {
   musculo(e) {
     const ej = ejDe(e), propia = ej.musculo_img_url || ''; let k = laminaDe(propia); if (!k && propia) return { img: propia, nom: ej.musculo || '' };
     if (!k) try { k = laminaSugerida(ej.nombre || '', ej.musculo || ''); } catch (er) { } if (!k) return null;
-    const f = Portada.sexo() === 'm' ? this.ELLA[k] && ['muj', ...this.ELLA[k]] : this.EL[k]; return { k, nom: laminaNombre(k), img: propia || laminaUrl(k), f: f || null };
+    const f = Portada.sexo() === 'm' && this.ELLA[k] ? ['muj', ...this.ELLA[k]] : this.EL[k];   /* de espaldas no hay figura de mujer: se usa la del hombre (Jesús, 30 dic) */ return { k, nom: laminaNombre(k), img: propia || laminaUrl(k), f: f || null };
   },
   /* cerca = recortado y centrado en el músculo (junto al título); si no, la figura entera (descanso) */
   maniqui(m, cerca) {

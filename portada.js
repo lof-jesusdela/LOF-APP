@@ -5,7 +5,7 @@ const Portada = {
   /* Zona → figura donde se ve (esp = de espaldas, fre = de frente) y cómo se nombra */
   Z: { gluteo: ['esp', 'glúteo'], isquios: ['esp', 'isquios'], gemelos: ['esp', 'gemelos'], dorsal: ['esp', 'dorsal'], espalda: ['esp', 'espalda alta'], cuadriceps: ['fre', 'cuádriceps'], abdomen: ['fre', 'abdomen'], pecho: ['fre', 'pecho'], hombro: ['', 'hombro'], brazo: ['', 'brazo'] },
   GR: { gluteo: ['gluteo'], isquios: ['isquios'], gemelos: ['gemelo'], dorsal: ['dorsal'], espalda: ['escap', 'lumbar'], cuadriceps: ['cuadriceps'], abdomen: ['core', 'abdomen'], pecho: ['pecho'], hombro: ['hombro'], brazo: ['biceps', 'triceps'] },
-  ELLA: { gluteo: 'piernas', isquios: 'piernas', cuadriceps: 'piernas', gemelos: 'gemelos', abdomen: 'abdomen', pecho: 'pecho', hombro: 'hombro', brazo: 'brazo' },
+  ELLA: { cuadriceps: 'piernas', gemelos: 'gemelos', abdomen: 'abdomen', pecho: 'pecho', hombro: 'hombro', brazo: 'brazo' },
   TEMA: { completo: ['pecho', 'abdomen', 'cuadriceps', 'hombro'], core: ['abdomen'], pierna_cadera: ['gluteo', 'isquios'], pierna_rodilla: ['cuadriceps'], pierna_gluteo: ['gluteo', 'isquios'], pierna_delante: ['cuadriceps'], pierna_detras: ['gluteo', 'isquios', 'gemelos'], sup_completo: ['pecho', 'hombro', 'brazo'], pierna_completo: ['cuadriceps', 'gluteo'], sup_pecho: ['pecho'], sup_brazos: ['brazo'], sup_hombros: ['hombro'], sup_espalda: ['dorsal'], sup_espalda_alta: ['espalda'] },
   sexo: () => sexoDe(S.d?.uid || S.obj?.id || S.user?.id),
   /* Zonas que trabaja un día, de más a menos series. Manda lo que hay en sus ejercicios; sin ejercicios, la temática del día */
@@ -20,8 +20,10 @@ const Portada = {
   /* La figura: piedra, con las zonas en azul (hoy) u oro (hecho) */
   figura(zs, tono) {
     const ella = this.sexo() === 'm'; let fig = 'muj', capas = [];
-    if (ella) capas = [...new Set(zs.map(z => this.ELLA[z]).filter(Boolean))];
-    else { const c = f => zs.reduce((t, z, i) => t + (this.Z[z][0] === f ? 10 - i : 0), 0); fig = c('esp') > c('fre') ? 'esp' : 'fre'; capas = zs.filter(z => !this.Z[z][0] || this.Z[z][0] === fig); }
+    const c = f => zs.reduce((t, z, i) => t + (this.Z[z][0] === f ? 10 - i : 0), 0), detras = c('esp') > c('fre');
+    /* Ella: de frente, la suya; si el día es de espalda o glúteo, la del hombre de espaldas (no hay figura de mujer de espaldas) */
+    if (ella && !detras) capas = [...new Set(zs.map(z => this.ELLA[z]).filter(Boolean))];
+    else { fig = detras ? 'esp' : 'fre'; capas = zs.filter(z => !this.Z[z][0] || this.Z[z][0] === fig); }
     const im = (n, c = '') => `<img src="img/entreno/${fig}_${n}.webp" alt=""${c ? ` class="${c}"` : ''}>`;
     return `<span class="en-fig ${fig}" aria-hidden="true">${im('base')}${capas.map(z => im(z, tono)).join('')}</span>`;
   },
