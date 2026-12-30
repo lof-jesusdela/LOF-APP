@@ -501,7 +501,10 @@ async function cargarAlumno(uid) {
   if (S.d.servicio) S.d.servicio._bloques = bloquesDe(S.d.ruta);
   if (S.d.servicio?.modulo_futbol) await cargarFutbol(uid, S.d);
   { const pg = await sb.from('pagos').select('id,concepto,importe,vence,pagado_at').eq('alumno_id', uid).is('pagado_at', null).order('vence'); S.d.pagosPend = pg.error ? [] : (pg.data || []); }
-  { const [r, tq] = await Promise.all([sb.from('revisiones').select('*').eq('alumno_id', uid).order('fecha', { ascending: false }), sb.from('temperamentos').select('*').eq('alumno_id', uid).order('fecha', { ascending: false }).order('id', { ascending: false })]);
+  { const mT = muroTramo(S.d.servicio), mAnt = mT && !S.d.servicio.modulo_futbol && mT.ini < desde, antes = t => sb.from(t).select('*').eq('alumno_id', uid).gte('fecha', mT.ini).lt('fecha', desde);
+    const [r, tq, mD, mS] = await Promise.all([sb.from('revisiones').select('*').eq('alumno_id', uid).order('fecha', { ascending: false }), sb.from('temperamentos').select('*').eq('alumno_id', uid).order('fecha', { ascending: false }).order('id', { ascending: false }),
+      mAnt ? antes('registro_diario') : null, mAnt ? antes('sesiones_hechas') : null]);
+    S.d.muro = { diario: mD?.data || [], sesiones: mS?.data || [] };   /* su muro cubre un trimestre: lo anterior a los 60 días de siempre va aparte para no cambiar otros cálculos */
     S.d.revisiones = (r.data || []).filter(x => S.modo === 'coach' && !S.vista ? true : x.estado !== 'borrador'); S.d.revisionesErr = !!r.error; S.d.temperamentos = tq.data || []; S.d.tempErr = !!tq.error; }
   await CTmp.cargarAl(uid, S.d);
   await Habitos.cargar(uid, S.d);
@@ -1334,11 +1337,18 @@ function lineasPend(s) {
   return lineas.map((l, i) => [l, i]).sort((a, b) => pr(a[0]) - pr(b[0]) || a[1] - b[1]).map(x => x[0]).slice(0, PEND_MAX);
 }
 const PEND_MAX = 3;
-function vPendientesHoy(s) {
-  const lineas = lineasPend(s).filter(l => !(l[0] === '🎯' && ['libre', 'registro'].includes(s.foco?.tipo) && focoArriba(s)));   /* ese foco ya está arriba, con sus botones */
+function vPendientesHoy(s, modo) {
+  let lineas = lineasPend(s).filter(l => !(l[0] === '🎯' && ['libre', 'registro'].includes(s.foco?.tipo) && focoArriba(s)));   /* ese foco ya está arriba, con sus botones */
+  if (modo) {   /* el faro: lo que ya manda arriba (check-in semanal, foco, check-in del futbolista) no se repite */
+    lineas = lineas.filter(l => !(l[0] === '✅' && chkAtras()) && l[0] !== '🎯' && !(s.modulo_futbol && /data-act="wellness"/.test(l[3])));
+    const c = cuotaPend(), urg = lineas.find(l => l[5] || (l[0] === '💳' && c && c.x[0].vence <= hoyISO()));
+    if (modo === 'urgente') return urg ? `<section class="section"><div class="card ob-urg"><div class="grow"><b>${urg[1]}</b><small>${urg[2]}</small></div>${urg[6] || (urg[4] ? `<button class="btn sm" ${urg[3]}>${urg[4]}</button>` : '')}</div></section>` : '';
+    if (modo === 'resto') lineas = lineas.filter(l => l !== urg);
+    S._nResto = lineas.length;
+  }
   /* Fotos y testimonio solo si queda hueco dentro de los 3 */
   let hueco = PEND_MAX - lineas.length; const bajo = h => { if (!h || !h.trim() || hueco <= 0) return ''; hueco--; return h; };
-  const tarjetas = [Acomp.tarjetaDevolucionHoy(), Nutricion.tarjetaTemporal(), (avisoAl('casos') ? bajo(Casos.lineaHoy()) : ''), (avisoAl('fotos') ? bajo(Casos.tarjetaHoy(true)) : ''), Bienvenida.tarjeta()].join('');
+  const tarjetas = [modo ? '' : Acomp.tarjetaDevolucionHoy(), Nutricion.tarjetaTemporal(), (avisoAl('casos') ? bajo(Casos.lineaHoy()) : ''), (avisoAl('fotos') ? bajo(Casos.tarjetaHoy(true)) : ''), Bienvenida.tarjeta()].join('');
   S._huecoPend = hueco;
   if (!lineas.length && !tarjetas.trim()) return '';
   /* La alerta roja solo cuando algo va de verdad tarde (check-in de la semana pasada a partir del miércoles, 4+ días sin registrar o último día para completar la semana) */
@@ -1369,6 +1379,7 @@ function vCheckinTarjeta() {
   if (new Date().getDay() !== 0 || S.vista || Acomp.estado(S.d.servicio).k === 'pausado') return '';
   const lunes = lunesDe(hoyISO()), c = S.d.checkins.find(x => x.semana_inicio === lunes), dom = sumaDias(lunes, 6);
   const est = c ? `<span class="pill ok">✓ Enviado el ${esc(fCorta((c.created_at || c.actualizado_at || lunes).slice(0, 10)))}</span>` : '<span class="pill gold">Toca ahora</span>';
+  if (!c && obraOn(S.d.servicio)) return '';   /* ya va arriba, en su obra: «Cuéntame tu semana» */
   return `<section class="section" id="checkin"><div class="card row" style="gap:10px;align-items:center"><div class="ico ${c ? '' : 'gold'}">${svg('checkin')}</div><div class="grow stack" style="gap:4px"><b class="small">Check-in semanal · semana del ${esc(fCorta(lunes))}</b><div>${est}</div><div class="small muted">${c ? 'Puedes modificarlo hasta esta noche.' : `Se abre hoy, domingo ${esc(fCorta(dom))}. Si no lo envías, mañana pasará a Pendiente. Lo que registras cada día se rellena solo.`}</div></div><button class="btn sm ${c ? 'ghost' : ''}" data-act="abrirCheckin">${c ? 'Modificar' : 'Rellenar'}</button></div></section>`;
 }
 /* ---------- Avisos al móvil (push) y «Tu semana está lista» ---------- */
@@ -1429,7 +1440,172 @@ function esWeekCard() {
 /* «Hoy» del alumno, rediseño (Jesús, 29 dic): arriba, su foco en grande. El entreno del día NO va aquí (decisión del 27 nov): su foto y su botón viven en la pestaña Entreno.
    Futbolistas: siguen con sus check-ins primero y el saludo de siempre. */
 const focoArriba = s => !s.modulo_futbol && !!vFocoHoy(s, null, true);
+/* ---------- «La Obra» (Jesús, 30 dic): el Hoy del alumno es su muro. Cada día pone una piedra y nunca se cae nada ----------
+   Sale solo de lo que ya se guarda (foco del día, entrenos y registro diario): no pide ningún dato nuevo.
+   o = oro: cumplió su foco o entrenó · a = azul: lo apuntó aunque no saliera · g = hueco: su foco lo pedía y no lo apuntó
+   n = neutra: ese día no tenía nada que apuntar (también los días de antes de existir el foco diario) · h = hoy, por poner · d = hoy, sin nada que poner · f = por venir · x = antes de empezar */
+const MURO_SEM = 13;
+function muroTramo(s, hoy = hoyISO()) {
+  if (!s?.inicio) return null; const P = proceso(s, hoy); if (!P) return null;
+  const sem = f => Math.round((fecha(lunesDe(f)) - fecha(lunesDe(s.inicio))) / 6048e5), k = Math.max(0, sem(hoy));
+  const tot = P.sinFin ? null : Math.max(1, sem(P.ciclos[P.ciclos.length - 1].fin) + 1);
+  /* Un muro por trimestre; si al final sobran 3 semanas o menos, se suman al último */
+  let a = 0, n; if (tot != null && k >= tot) { for (a = tot, n = MURO_SEM; k >= a + n;) a += n; }   /* pasó su fecha y sigue activo: empieza otro muro */
+  else for (;;) { n = tot == null ? MURO_SEM : tot - a > MURO_SEM + 3 ? MURO_SEM : tot - a; if (k < a + n || (tot != null && a + n >= tot)) break; a += n; }
+  return { ini: sumaDias(lunesDe(s.inicio), a * 7), n, P };
+}
+/* ¿Hay hoy algo que ponga piedra? Si no (descanso sin foco), la de hoy queda tranquila, sin brillar */
+function hoyToca(s, hoy) { if (focoVigente(s, hoy) || (s.modulo_nutricion && NuBloques.actual(s, hoy)) || hoy < sumaDias(s.inicio, 14)) return true; try { const e = (s.modulo_entreno ?? true) && entrenoDeHoy(); return !!e && !e.hecho; } catch (e) { return false; } }
+function muroDias(s, T, hoy = hoyISO()) {
+  if (s.modulo_futbol) return muroDiasFut(s, T, hoy);
+  const D = S.d, R = new Map(); [...(D.muro?.diario || []), ...(D.diario || [])].forEach(r => R.set(r.fecha, r));
+  const E = new Set([...(D.muro?.sesiones || []), ...(D.sesiones || [])].filter(x => !x.previa && x.estado !== 'omitida').map(x => x.fecha));
+  const f = s.foco?.tipo ? s.foco : null, fi = f ? f.desde || hoy : null, ff = f ? sumaDias(fi, (+f.dias || CADUCA_FOCO) - 1) : null;
+  const s14 = sumaDias(s.inicio, 14), com = new Set((D.nutri?.comidas || []).map(c => String(c.fecha || '').slice(0, 10)));
+  const seMarca = f && ['libre', 'foto_comida', 'registro'].includes(f.tipo), pausa = (() => { try { return Acomp.estado(s).k === 'pausado'; } catch (e) { return false; } })();
+  return [...Array(T.n * 7)].map((_, i) => {
+    const d = sumaDias(T.ini, i), r = R.get(d), en = f && d >= fi && d <= ff;
+    let t; if (d > hoy) t = 'f'; else if (d < s.inicio) t = 'x';
+    else { const v = r?.foco_ok ?? (en ? focoDiaOk(f, D, D.uid, d, r) : null) ?? (r && s.modulo_nutricion ? NuBloques.val(r) : null);
+      t = E.has(d) || v === true || (d < s14 && com.has(d)) ? 'o' : v === false || com.has(d) || (r && (r.pasos != null || r.ingestas != null || r.comidas_hechas != null || !!r.observacion)) ? 'a' : d === hoy ? (pausa ? 'n' : hoyToca(s, hoy) ? 'h' : 'd') : en && seMarca && !pausa ? 'g' : 'n'; }
+    return { d, t };
+  });
+}
+/* La piedra que se acaba de poner cae a su sitio una sola vez */
+function ponPiedra(f) { S._piedra = f; navigator.vibrate?.(12); setTimeout(() => { S._piedra = null; }, 1200); }
+const tramoDe = s => s?.modulo_futbol ? muroTramoFut(s) : muroTramo(s);
+const obraOn = s => !!s && !(s.modulo_futbol && S.d?.futbolErr) && !!tramoDe(s);
+/* Futbolistas: su muro es su bloque (7 semanas + descarga) y cada fila, el camino al partido. Sin bloque con fechas útiles, 8 semanas */
+function muroTramoFut(s, hoy = hoyISO()) {
+  if (!s?.inicio) return null; const P = proceso(s, hoy); if (!P) return null;
+  const sem = (a, b) => Math.round((fecha(lunesDe(b)) - fecha(lunesDe(a))) / 6048e5), cc = P.cc, n = sem(cc.ini, cc.fin) + 1, bien = hoy <= cc.fin && n >= 3 && n <= 16;
+  const a = bien ? 0 : Math.floor(Math.max(0, sem(s.inicio, hoy)) / 8) * 8, ini = bien ? lunesDe(cc.ini) : sumaDias(lunesDe(s.inicio), a * 7), N = bien ? n : 8;
+  return { ini, n: N, P, fut: true, sem: Math.max(1, sem(ini, hoy) + 1) };
+}
+function muroDiasFut(s, T, hoy) {
+  const D = S.d, w = D.wellness || [], W = new Set(w.filter(x => ['diario', 'lunes', 'partido'].includes(x.tipo)).map(x => x.fecha)), E = new Set((D.sesiones || []).filter(x => !x.previa && x.estado !== 'omitida').map(x => x.fecha));
+  const PT = new Set((D.partidos || []).filter(p => !/no juega/i.test(p.competicion || '')).map(p => p.fecha)), corte = corteChk(s);
+  const ent = (() => { try { const e = entrenoDeHoy(); return !!e && !e.hecho; } catch (e) { return false; } })();
+  return [...Array(T.n * 7)].map((_, i) => { const d = sumaDias(T.ini, i), toca = d >= corte ? chkToca(d, D.partidos) : null;
+    return { d, pt: PT.has(d), t: d > hoy ? 'f' : d < s.inicio ? 'x' : W.has(d) || E.has(d) ? 'o' : d === hoy ? (toca || ent ? 'h' : 'd') : toca ? 'g' : 'n' }; });
+}
+const MURO_POS = { o: 0, a: 50, n: 100, d: 100 };
+function vMuro(D, T) {
+  const cae = S._piedra, filas = [...Array(T.n)].map((_, k) => D.slice(k * 7, k * 7 + 7));
+  const put = D.filter(x => x.t === 'o' || x.t === 'a').length;
+  const espera = D.some(x => x.t === 'h');   /* el faro: mientras falta la de hoy, el muro está en penumbra; al ponerla, se enciende entero */
+  return `<button type="button" class="obm${espera ? ' espera' : ''}${cae ? ' prende' : ''}" data-act="muroVer" style="--mf:${Math.min(T.fut ? 30 : 24, Math.floor(312 / T.n))}px" aria-label="Tu obra: ${put} ${put === 1 ? 'piedra puesta' : 'piedras puestas'}. Toca para ver qué significa cada una">${filas.map(F => {
+    const llena = cae && F.some(x => x.d === cae) && F.every(x => 'oan'.includes(x.t));
+    return `<span class="obm-f${llena ? ' brilla' : ''}">${F.map(x => { const k = +x.d.slice(8) * 7 + +x.d.slice(5, 7) * 3; return `<i class="p-${x.t}${x.d === cae && 'oa'.includes(x.t) ? ' cae' : ''}${x.pt ? ' pt' : ''}"${MURO_POS[x.t] != null ? ` style="background-position:${(k % 3) * 50}% ${MURO_POS[x.t]}%;--b:${(.92 + (k % 7) / 45).toFixed(2)}"` : ''}></i>`; }).join('')}</span>`; }).join('')}</button>`;
+}
+const muroLeyenda = fut => `<div class="obm-ley"><b>${fut ? 'Cada día pones una piedra hacia el partido' : 'Cada día pones una piedra'}</b>${(fut ? [['o', 'Check-in rellenado o sesión hecha'], ['f pt', 'Día de partido'], ['g', 'Un check-in sin rellenar'], ['n', 'Un día sin nada que rellenar']]
+  : [['o', 'Has cumplido tu foco o has entrenado'], ['a', 'Ese día no salió, pero lo contaste'], ['g', 'Un día sin apuntar. No se cae nada'], ['n', 'Un día sin nada que apuntar']]).map(([t, x]) => `<span><i class="p-${t}"${MURO_POS[t] == null ? '' : ` style="background-position:0 ${MURO_POS[t]}%"`}></i>${x}</span>`).join('')}</div>`;
+/* La leyenda se enseña sola los 3 primeros días que ve su muro en ese móvil; después, tocando el muro */
+function muroEstrena() { if (S._muroLey != null) return S._muroLey; let v = false; try { const k = 'lof_muro_dias', L = JSON.parse(localStorage.getItem(k) || '[]'), h = hoyISO(); if (!L.includes(h) && L.length < 3) { L.push(h); localStorage.setItem(k, JSON.stringify(L)); } v = L.includes(h); } catch (e) { } return S._muroLey = v; }
+function muroVer() {
+  const s = S.d.servicio, T = tramoDe(s); if (!T) return; const D = muroDias(s, T), n = t => D.filter(x => x.t === t).length, o = n('o'), a = n('a');
+  abrirSheet(`<div class="stack"><h2 style="margin:0">Tu obra</h2><p style="margin:0">${o + a ? `Llevas <b>${o + a} ${o + a === 1 ? 'piedra' : 'piedras'}</b>${a ? `: ${o} de oro y ${a} ${a === 1 ? 'azul' : 'azules'}` : ''}.` : 'Hoy puedes poner la primera piedra.'} Cada fila es una semana, de lunes a domingo${s.modulo_futbol ? ', y el muro es tu bloque' : ''}.</p>${muroLeyenda(s.modulo_futbol)}<button class="btn full" data-act="cerrarSheet">Cerrar</button></div>`);
+}
+const OB_FL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+const vObraMarco = o => `<section class="ob"><div class="ob-cab"><b>${o.izq}</b>${o.der || ''}</div>
+  <div class="ob-tit"><span>${o.ey}</span><h1 class="${o.largo ? 'largo' : /^¿/.test(o.tit) ? 'preg' : ''}">${o.tit}</h1></div>${o.muro}
+  <div class="ob-hoja">${o.hoja}</div></section>`;
+const obraFila = (at, ic, t, sub) => `<button type="button" class="ob-fila" ${at}><span class="ob-ic">${ic}</span><span class="grow"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span>${OB_FL}</button>`;
+/* Revisión de hoy ya agendada (deja de anunciarse hora y media después) */
+function citaRevHoy() {
+  const h = hoyISO(), m = new Date().getHours() * 60 + new Date().getMinutes();
+  return (S.d?.presenciales || []).find(p => p.fecha === h && p.estado === 'programada' && /revisi[oó]n/i.test(p.tipo || '') && (!p.hora || +String(p.hora).slice(0, 2) * 60 + +String(p.hora).slice(3, 5) + 90 >= m)) || null;
+}
+const chkAtras = () => { if (S.vista || S.chkAbierto || S.d.servicio?.modulo_futbol || Acomp.estado(S.d.servicio).k === 'pausado' || !avisoAl('checkin')) return null; const l = checkinPend(); return l && new Date().getDay() !== 0 ? l : null; };
+const domingoPend = () => new Date().getDay() === 0 && !S.vista && !S.chkAbierto && Acomp.estado(S.d.servicio).k !== 'pausado' && !(S.d.checkins || []).some(x => x.semana_inicio === lunesDe(hoyISO()));
+function vObraHoy(s) {
+  const T = muroTramo(s), D = muroDias(s, T), P = T.P, hoy = hoyISO(), nom = esc((S.perfil.nombre || '').split(' ')[0]), frase = S.perfil.frase_motivacion || '';
+  const NB = s.modulo_nutricion && !focoVigente(s, hoy) ? NuBloques.actual(s, hoy) : null, nbv = NB ? NuBloques.val((S.d.diario || []).find(x => x.fecha === hoy)) : null;   /* sin otro foco, manda el de alimentación de su bloque */
+  const F = vFocoHoy(s, null, true), fo = s.foco, e = F ? focoEstado(fo, S.d, S.d.uid) : null, pieH = D.find(x => x.d === hoy)?.t, puestas = D.filter(x => 'oa'.includes(x.t));
+  const r = (S.d.diario || []).find(x => x.fecha === hoy), sm = ['libre', 'foto_comida'].includes(fo?.tipo);
+  /* Una frase corta con cómo va su foco */
+  let linea = '', sub = '', botones = F?.btn || '';
+  if (F) {
+    const c = e.conDato, n = e.hechos, cta = c >= 3 ? `Llevas ${n} de ${c} días` : n ? `Llevas ${n} ${n === 1 ? 'día' : 'días'}` : '', q = e.N && !e.acabado ? Math.round((fecha(e.fin) - fecha(hoy)) / 864e5) : null;
+    linea = e.acabado || !sm ? F.sub : r?.foco_ok === true ? `Hecho${cta ? '. ' + cta : ''}` : r?.foco_ok === false ? (pieH === 'o' ? 'Apuntado. Tu piedra de hoy ya la pusiste entrenando' : 'Apuntado. Mañana seguimos') : cta ? `${cta}. ¿Y hoy?` : '¿Lo has hecho hoy?';
+    if (sm && q === 0) sub = 'Hoy es el último día de este foco';
+    if (!e.acabado && ['pasos', 'alimentacion'].includes(fo.tipo) && e.hoyOk == null) botones = `<button type="button" class="btn full" data-act="masHoyIr" data-ir="${fo.tipo === 'pasos' ? 'r-pasos' : 'registro'}">${fo.tipo === 'pasos' ? 'Apuntar mis pasos de hoy' : 'Apuntar mi día'}</button>`;
+  } else if (NB) {
+    linea = nbv === true ? 'Hecho. Mañana, otra' : nbv === false ? 'Apuntado. Mañana seguimos' : NB.d || '¿Lo has hecho hoy?';
+    botones = `<div class="hy-sn"><button type="button" class="hy-btn" data-act="nuBlq" data-v="1" data-f="${hoy}" data-b="${esc(NB.id)}" aria-pressed="${nbv === true}">${nbv === true ? '✓ Hecho hoy' : 'Hecho hoy'}</button><button type="button" class="hy-btn sec" data-act="nuBlq" data-v="0" data-f="${hoy}" data-b="${esc(NB.id)}" aria-pressed="${nbv === false}">${nbv === false ? '✓ Hoy no' : 'Hoy no'}</button></div>`;
+  }
+  const ult = puestas.length ? puestas[puestas.length - 1].d : null, cita = citaRevHoy(), dom = domingoPend(), atras = dom ? null : chkAtras();
+  const titF = F ? F.tit : NB ? NB.t : '';
+  let ey = 'Tu foco', tit = esc(titF), largo = titF.length > 60, propio = false;   /* propio: el titular no es el foco, así que el foco va escrito debajo */
+  if (F && e.acabado) { ey = 'Foco terminado'; linea = fo.tipo === 'entrenos' ? `Has hecho ${e.txt}` : e.conDato ? `Lo has cumplido ${e.hechos} de ${e.conDato} días` : 'Se acabó su plazo'; sub = 'El siguiente lo decidís Jesús y tú'; }
+  if (P.antes) { ey = `Hola, ${nom}`; tit = `Empezamos el ${esc(fecha(s.inicio).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }))}`; propio = true; }
+  else if (cita) { ey = cita.hora ? `Hoy, a las ${esc(hhmm(cita.hora))}` : 'Hoy'; tit = 'Revisión con&nbsp;Jesús'; propio = true; }
+  else if (!puestas.length && hoy <= sumaDias(s.inicio, 7)) { ey = `Hola, ${nom}`; tit = 'Hoy pones la primera&nbsp;piedra'; propio = true; }
+  else if (F && !e.acabado && ult && ult <= sumaDias(hoy, -5) && pieH === 'h') { ey = `Qué bien verte, ${nom}`; tit = 'Tu obra sigue&nbsp;en&nbsp;pie'; propio = true; }
+  else if (dom) { ey = 'Hoy cierras la fila'; tit = 'Termina tu&nbsp;semana'; propio = true; }
+  else if (!titF) { ey = 'Tu obra'; tit = `Hola, ${nom}`; }
+  if (propio) largo = false;
+  const nut = s.modulo_nutricion && typeof Nutricion !== 'undefined' ? Nutricion.prioridad(S.d) : null, ent = (s.modulo_entreno ?? true) && !P.antes ? entrenoDeHoy() : null;
+  const min = ent ? estimaDia(ent.d).min : null;
+  /* El entreno, solo una línea y solo mientras está por hacer. El punto B vive en «Semana X de Y ›»: Hoy es el presente */
+  const filas = ent && !ent.hecho ? obraFila('data-act="tab" data-t="entreno"', svg('entreno'), `Hoy, ${esc(ent.d.titulo || ent.d.foco || nomDia(ent.d))}`, min ? `${min} minutos` : 'Ver tu entreno') : '';
+  const s1 = !!Nutricion.semana1Activa?.();
+  const hoja = `${titF ? `${propio ? `<p class="ob-mi">Tu foco: ${esc(titF)}</p>` : ''}<p class="ob-li${propio ? ' s' : ''}">${esc(linea)}</p>${sub && !propio ? `<p class="ob-su">${esc(sub)}</p>` : ''}${botones ? `<div class="ob-bt">${botones}</div>` : ''}` : P.antes ? '' : `<p class="ob-li">${s1 ? 'Tus primeros 14 días: lo de ahora está aquí debajo' : ent ? (ent.hecho ? 'Lo de hoy, hecho' : 'Tu piedra de hoy es tu entreno') : pieH === 'd' ? 'Hoy toca descansar. También construye' : 'Lo de hoy, hecho'}</p>`}
+    ${cita && esEnlace(cita.lugar) ? `<a class="ob-video" href="${esc(cita.lugar)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11v10H4zM15 11l5-3v8l-5-3"/></svg>Entrar en la videollamada</a>` : ''}
+    ${dom || atras ? `<button type="button" class="ob-dom" data-act="abrirCheckin"${atras ? ` data-l="${atras}"` : ''}><span class="grow"><b>Cuéntame tu semana</b><small>${atras ? 'Falta la semana pasada. Son 2 minutos' : '2 minutos, y dejas lista la próxima'}</small></span>${OB_FL}</button>` : ''}
+    ${titF ? `<div class="ob-ac">${nut?.de === 'foco' ? '<button type="button" data-act="tab" data-t="nutri">Ver ideas</button>' : ''}<button type="button" data-act="tab" data-t="coach">Tengo una duda</button></div>` : ''}
+    ${muroEstrena() ? muroLeyenda() : ''}
+    ${frase ? `<div class="ob-je"><img src="icons/coach.jpg" alt="Jesús"><p>${esc(frase)}</p></div>` : ''}
+    ${filas ? `<div class="ob-fs">${filas}</div>` : ''}`;
+  return vObraMarco({ izq: fechaCorta(hoy), der: P.antes ? '' : `<button type="button" data-act="tab" data-t="proceso">Semana ${P.semana}${P.sinFin || P.semana > P.total ? '' : ` de ${P.total}`}${OB_FL}</button>`, ey, tit, largo, muro: vMuro(D, T), hoja });
+}
+/* ---------- El faro (Jesús, 30 dic): en Hoy solo se ve lo prioritario ----------
+   Arriba, su piedra de hoy. Debajo, como mucho UNA luz más (lo que no puede esperar). Todo lo demás sigue estando, recogido en «Lo demás» */
+function luzHoy(s, sigue) {
+  const L = [() => Acomp.tarjetaEstadoHoy(), () => sigue, () => Acomp.tarjetaDevolucionHoy(), () => Consultas.vAvisoHoy(), () => vPendientesHoy(s, 'urgente'), () => (S.d?.avisos || []).some(x => x.tipo !== 'semana') ? vAvisosHoy() : ''];
+  for (let i = 0; i < L.length; i++) { const h = L[i]() || ''; if (h.trim()) return { i, h, resto: L.slice(i + 1).map((f, k) => k + i + 1 === 4 ? '' : f()).join('') }; }
+  return { i: -1, h: '', resto: '' };
+}
+const chkAbiertoHoy = () => S.chkAbierto ? vCheckinTarjeta() : '';
+function vFaro(s, toca) {
+  const fut = !!s.modulo_futbol, pil = !fut && typeof Seg !== 'undefined' && Seg.enPilotoAl(), ac = pil ? Seg.acuerdo(s, S.d.revisiones, null) : null;
+  const sg = (() => { const m = /<div class="line aprox"[^]*?Continuar donde lo dejaste[^]*?<\/button><\/div><\/div>/.exec(toca || ''); return m ? `<section class="section"><div class="card">${m[0]}</div></section>` : ''; })();
+  const s1H = Nutricion.vSemana1Hoy?.() || '', luz = luzHoy(s, sg);
+  const pend = vPendientesHoy(s, luz.i === 4 ? 'resto' : 'todo'), n = S._nResto || 0;
+  const dentro = [luz.resto, pend, fut ? vFocoHoy(s) + esWeekCard() + vFutbolHoy() : pil ? Seg.tarjetaHoy() + (Seg.avisoOpcional('registro', ac) ? vRegistroDia(s) : '') : vRegistroDia(s) + vEsferasSemana(s),
+    vAvisoContexto(), luz.i === 5 || /avisoVisto|activarPush|Para recibir avisos/.test(luz.resto) ? '' : vAvisosHoy(), pil ? '' : Acomp.ultimaIndicacion() + (fut ? '' : vProximamente(s)) + MenuSemana.tarjeta() + (avisoAl('fotos') && (S._huecoPend ?? 1) > 0 ? Casos.tarjetaHoy(false) : '') + (fut && !s.modulo_habitos ? '' : Temperamento.tarjetaHoy()),
+    S.chkAbierto ? '' : vCheckinTarjeta()].join('');
+  return `${vSaludoHoy(s)}${chkAbiertoHoy()}${s1H}${luz.h}${s.oposicion ? Oposicion.tarjeta(false) : ''}
+  ${dentro.trim() ? `<section class="section span ob-mas"><details id="mas-hoy"${S.masHoy ? ' open' : ''}><summary><span class="grow"><b>Lo demás</b><small>${n ? `${n} ${n === 1 ? 'cosa' : 'cosas'} más, cuando puedas` : fut ? 'Tus partidos y tus check-ins' : 'Tu registro, tu semana y tus avisos'}</small></span>${OB_FL}</summary><div class="mas-in">${dentro}</div></details></section>` : ''}`;
+}
+function masHoyIr(id) { S.masHoy = true; const d = document.getElementById('mas-hoy'); if (d) d.open = true; setTimeout(() => { const x = document.getElementById(id); (x || d)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (x?.matches?.('input')) x.focus({ preventScroll: true }); }, 60); }
+document.addEventListener('toggle', e => { if (e.target?.id === 'mas-hoy') S.masHoy = e.target.open; }, true);
+/* Futbolistas: su luz del día es primero el check-in, después el entreno; el partido es la meta de cada fila */
+function vObraFutbol(s, obliga) {   /* obliga = check-in que bloquea la app hasta rellenarlo (post-partido o cierre) */
+  const T = muroTramoFut(s), D = muroDias(s, T), hoy = hoyISO(), nom = esc((S.perfil.nombre || '').split(' ')[0]), frase = S.perfil.frase_motivacion || '', M = mdDe(S.d.partidos || []), pend = pendientesFutbol(), cita = citaRevHoy();
+  const pH = (S.d.partidos || []).find(p => p.fecha === hoy && !/no juega/i.test(p.competicion || '')), ahora = new Date().getHours() * 60 + new Date().getMinutes(), hP = pH?.hora ? +String(pH.hora).slice(0, 2) * 60 + +String(pH.hora).slice(3, 5) : null, jugado = pH && hP != null && ahora >= hP + 100;
+  const q = obliga || pend.find(x => x.t === 'partido' && (x.f < hoy || jugado)) || pend.find(x => !x.atr && x.t !== 'partido') || pend.find(x => x.atr && x.t !== 'partido'), rival = p => p?.rival ? `contra ${esc(p.rival)}` : '';
+  const ent = (s.modulo_entreno ?? true) ? (() => { try { return entrenoDeHoy(); } catch (e) { return null; } })() : null, min = ent ? estimaDia(ent.d).min : null;
+  const md = M.prox && M.md !== 'MD' ? `${M.txt}` : M.txt, bt = (p, t) => `<button type="button" class="btn full" data-act="wellness" data-t="${p.t}" data-f="${p.f}">${t}</button>`;
+  let ey = esc(md), tit = '', linea = '', boton = '', fila = '', cartel = false;
+  if (T.P.antes) { ey = `Hola, ${nom}`; tit = `Empezamos el ${esc(fecha(s.inicio).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }))}`; }
+  else if (q?.t === 'partido') { const p = (S.d.partidos || []).find(x => x.fecha === q.f); ey = `Partido ${rival(p)}`; tit = '¿Cómo fue el&nbsp;partido?'; linea = 'Antes, durante y después. 2 minutos'; boton = bt(q, 'Contárselo a Jesús'); }
+  else if (pH && !jugado) { ey = pH.hora ? `Hoy, a las ${esc(hhmm(pH.hora))}` : 'Día de partido'; tit = 'Hoy juegas'; linea = 'Al terminar, vuelve y cuéntalo'; cartel = true; const x = pend.find(z => z.t === 'partido' && z.f === hoy); if (x && hP == null) boton = `<button type="button" class="btn ghost full" data-act="wellness" data-t="partido" data-f="${hoy}">Ya he jugado</button>`; }
+  else if (q?.t === 'lunes') { tit = 'Cierra tu&nbsp;semana'; linea = 'Tu fatiga y tu semana con el equipo. 2 minutos'; boton = bt(q, 'Rellenar mi cierre'); }
+  else if (q) { tit = q.f === hoy ? '¿Cómo te has&nbsp;levantado?' : 'Te falta el&nbsp;de&nbsp;ayer'; linea = q.f === hoy ? 'Tu check-in, 30 segundos. Después, a entrenar' : 'Tu check-in de ayer, 30 segundos'; boton = bt(q, 'Hacer mi check-in'); }
+  else if (cita) { ey = cita.hora ? `Hoy, a las ${esc(hhmm(cita.hora))}` : 'Hoy'; tit = 'Revisión con&nbsp;Jesús'; }
+  else if (ent && !ent.hecho) { tit = esc(ent.d.titulo || ent.d.foco || nomDia(ent.d)); linea = `Tu entreno de hoy${min ? `, ${min} minutos` : ''}`; boton = '<button type="button" class="btn full" data-act="tab" data-t="entreno">Ir a mi entreno</button>'; }
+  else if (M.prox) { const n = Math.round((fecha(M.prox.fecha) - fecha(hoy)) / 864e5); ey = `Partido ${rival(M.prox)}`; tit = n === 1 ? 'Mañana, partido' : `Faltan ${n}&nbsp;días`; linea = 'Lo de hoy, al día. Descansa'; cartel = n <= 2; }
+  else { ey = 'Semana sin partido'; tit = `Hola, ${nom}`; linea = 'Lo de hoy, al día'; boton = '<button type="button" class="btn ghost full" data-act="partido">Añadir mi próximo partido</button>'; }
+  const hoja = `${linea ? `<p class="ob-li">${linea}</p>` : ''}${cartel ? `<div class="ob-pt">${vPartidoXL(pH || M.prox, s)}</div>` : ''}${boton ? `<div class="ob-bt">${boton}</div>` : ''}
+    ${obliga ? `<p class="ob-su" style="margin-top:12px;text-align:center">Al enviarlo se abre el resto de la app.${obliga.t === 'partido' ? ' ¿No se jugó o se aplazó? Díselo a Jesús en el chat y lo quita.' : ''}</p>` : ''}
+    ${!obliga && cita && esEnlace(cita.lugar) ? `<a class="ob-video" href="${esc(cita.lugar)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11v10H4zM15 11l5-3v8l-5-3"/></svg>Entrar en la videollamada</a>` : ''}
+    ${muroEstrena() ? muroLeyenda(true) : ''}${frase ? `<div class="ob-je"><img src="icons/coach.jpg" alt="Jesús"><p>${esc(frase)}</p></div>` : ''}`;
+  return vObraMarco({ izq: fechaCorta(hoy), der: T.P.antes ? '' : `<button type="button" data-act="tab" data-t="proceso">Semana ${T.sem} de ${T.n}${OB_FL}</button>`, ey, tit, largo: false, muro: vMuro(D, T), hoja });
+}
+const fechaCorta = h => esc(fecha(h).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'long' }).replace(/^./, c => c.toUpperCase()));
 function vSaludoHoy(s) {
+  if (obraOn(s)) return s.modulo_futbol ? vObraFutbol(s) : vObraHoy(s);
   const nom = esc((S.perfil.nombre || '').split(' ')[0]), frase = esc(S.perfil.frase_motivacion || FRASE_DEF), fch = esc(fLarga(hoyISO())), F = s.modulo_futbol ? null : vFocoHoy(s, null, true);
   if (s.modulo_futbol) return `<section class="card hero stack">
     <span class="eyebrow">${fch}</span>
@@ -1457,7 +1633,7 @@ function vHeroEntreno({ d, hecho }, k, n) {
 }
 /* La foto sube hasta debajo de la cabecera solo en el móvil y sin barras de aviso en medio (Ver como, prueba, «Yo») */
 function ajustaHeroHoy() {
-  const h = document.querySelector('#main>.hy-hero:first-child'), c = document.querySelector('header.top'), on = !!h && !!c && !ANCHO.matches && c.nextElementSibling?.id === 'main';
+  const h = document.querySelector('#main>.hy-hero:first-child,#main>.ob:first-child'), c = document.querySelector('header.top'), on = !!h && !!c && !ANCHO.matches && c.nextElementSibling?.id === 'main';
   document.body.classList.toggle('hoy-foto', on); if (on) h.style.setProperty('--hy-cab', c.offsetHeight + 'px');
 }
 function vHoy() {
@@ -1481,6 +1657,7 @@ function vHoy() {
     if (rt && dr) toca = `<div class="line aprox" style="margin-bottom:8px"><div class="ico gold">${svg('entreno')}</div><div class="grow"><h3>Continuar donde lo dejaste</h3><div class="small muted">${esc(nomDia(dr))} · ${rt.fecha === hoyISO() ? 'hoy' : esc(fLarga(rt.fecha))} · ${rt.series_hechas || 0} de ${rt.series_total || '—'} series</div></div><div class="row" style="gap:6px"><button class="btn sm rojo" data-act="salirParcial" data-id="${rt.id}">Salir</button><button class="btn sm gold" data-act="retomar" data-id="${rt.id}">Continuar</button></div></div>` + toca; }
   const _ali = s.modulo_nutricion ? `<div class="stack" style="gap:8px"><span class="small muted">¿Cómo ha ido hoy la alimentación?</span><div class="choice" role="group">${[['si', 'Cumplido'], ['no', 'No cumplido']].map(([v, l]) => `<button data-act="ali" data-v="${v}" aria-pressed="${r.alimentacion === v}">${l}</button>`).join('')}</div></div>` : '';
   const dur = s.duracion_semanas, semN = s.inicio ? Math.floor((fecha(hoy) - fecha(s.inicio)) / 6048e5) + 1 : null;
+  if (obraOn(s)) return vFaro(s, toca);   /* todo lo de abajo queda para quien aún no tiene fecha de inicio */
   if (typeof Seg !== 'undefined' && Seg.enPilotoAl()) return vHoyPiloto(s, toca);
   const s1H = typeof Nutricion !== 'undefined' ? Nutricion.vSemana1Hoy?.() || '' : '';   /* sus 14 primeros días de nutrición: después de su saludo y lo de siempre (Jesús, 17 dic) */
   const pend = vPendientesHoy(s);   /* primero: calcula el hueco de los avisos */
@@ -4116,18 +4293,22 @@ function focoVigente(s, hoy = hoyISO()) {
 }
 /* Un foco de texto libre tiene que decir qué hacer: «Cenas» no basta */
 const focoVago = f => (f?.tipo === 'libre' || (f?.tipo === 'foto_comida' && f.texto)) && String(f.texto || '').trim().split(/\s+/).filter(Boolean).length < 3;
+/* ¿Cumplió ese foco ese día? true / false / null (sin respuesta). r = su registro diario de ese día */
+function focoDiaOk(f, src, aid, d, r) {
+  const meta = Number(f.meta) || 0;
+  if (f.tipo === 'pasos') return r?.pasos != null ? r.pasos >= meta * .95 : null;
+  if (f.tipo === 'entrenos') return (src?.sesiones || []).some(x => (!x.alumno_id || x.alumno_id === aid) && x.fecha === d) ? true : null;
+  if (f.tipo === 'foto_comida' || f.tipo === 'libre') return r?.foco_ok ? true : r?.foco_ok === false ? false : null;
+  if (f.tipo === 'registro') return (src?.focoReg || S.c?.focoReg || []).some(x => (!x.alumno_id || x.alumno_id === aid) && x.fecha === d) || r?.foco_ok ? true : null;
+  if (f.tipo === 'alimentacion') { if (r?.ingestas == null) return null; const prev = Math.max(1, r.comidas_hechas || 3); return Math.min(prev, r.ingestas) / prev * 100 >= (meta || 80) * .95; }
+  if (f.tipo === 'sueno') { const w = (src?.wellness || []).find(x => (!x.alumno_id || x.alumno_id === aid) && x.tipo === 'diario' && x.fecha === d && x.datos?.dormir && x.datos?.levantar), h = w ? horasSueno(w.datos.dormir, w.datos.levantar) : null; return h == null ? null : h >= meta * .95; }
+  return null;
+}
 function focoEstado(f, src, aid, hoyRef) {
   if (!f?.tipo) return null;
   const hoy = hoyRef || hoyISO(), meta = Number(f.meta) || 0, N = +f.dias || 0, ini = N ? (f.desde || hoy) : sumaDias(hoy, -6), fin = N ? sumaDias(ini, N - 1) : hoy, total = N || 7;
   const reg = (src?.diario || []).filter(r => !r.alumno_id || r.alumno_id === aid);
-  const diaOk = d => { const r = reg.find(x => x.fecha === d);
-    if (f.tipo === 'pasos') return r?.pasos != null ? r.pasos >= meta * .95 : null;
-    if (f.tipo === 'entrenos') return (src?.sesiones || []).some(x => (!x.alumno_id || x.alumno_id === aid) && x.fecha === d) ? true : null;
-    if (f.tipo === 'foto_comida' || f.tipo === 'libre') return r?.foco_ok ? true : r?.foco_ok === false ? false : null;
-    if (f.tipo === 'registro') return (src?.focoReg || S.c?.focoReg || []).some(x => (!x.alumno_id || x.alumno_id === aid) && x.fecha === d) || r?.foco_ok ? true : null;
-    if (f.tipo === 'alimentacion') { if (r?.ingestas == null) return null; const prev = Math.max(1, r.comidas_hechas || 3); return Math.min(prev, r.ingestas) / prev * 100 >= (meta || 80) * .95; }
-    if (f.tipo === 'sueno') { const w = (src?.wellness || []).find(x => (!x.alumno_id || x.alumno_id === aid) && x.tipo === 'diario' && x.fecha === d && x.datos?.dormir && x.datos?.levantar), h = w ? horasSueno(w.datos.dormir, w.datos.levantar) : null; return h == null ? null : h >= meta * .95; }
-    return null; };
+  const diaOk = d => focoDiaOk(f, src, aid, d, reg.find(x => x.fecha === d));
   const hasta = fin < hoy ? fin : hoy, dias = []; for (let d = ini; d <= hasta; d = sumaDias(d, 1)) dias.push({ f: d, ok: diaOk(d) });
   /* Fase 1 nutrición (28 dic): un día sin respuesta es información que falta, no un fallo. Solo se califica con datos suficientes.
      Un foco «sin fin» caduca a los CADUCA_FOCO días: deja de pedirse al alumno y el coach lo ve como «vencido, revísalo» */
@@ -4639,11 +4820,12 @@ async function archivarBonosCerrados() {
 function vCierreBono(c) {
   const nom = (S.perfil.nombre || '').split(' ')[0], wa = t => esc(waJesus(`Hola Jesús, soy ${nom}. He terminado mi ${c.bono ? 'bono' : 'proceso'} y ${t}`));
   const op = (ico, t, d, txt) => `<a class="line" href="${wa(txt)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><div class="ico gold">${ico}</div><div class="grow"><h3>${t}</h3><div class="small muted">${d}</div></div><span class="small" style="color:var(--blue-text)">Me interesa ›</span></a>`;
-  return `<section class="card hero stack">
+  const sv = S.d.servicio, mP = obraOn(sv) ? proceso(sv) : null, mF = mP && mP.ciclos[mP.ciclos.length - 1].fin, mT = mP ? muroTramo(sv, mF < hoyISO() ? mF : hoyISO()) : null, mD = mT ? muroDias(sv, mT) : [], conObra = mD.filter(x => 'oa'.includes(x.t)).length > 2;
+  return `${conObra ? vObraMarco({ izq: c.bono ? 'Bono completado' : 'Proceso completado', ey: 'De tu punto A a tu punto B', tit: 'Obra terminada', muro: vMuro(mD, mT), hoja: `<p class="ob-li">¡Enhorabuena, ${esc(nom)}!</p><p class="ob-su">${c.bono && c.total ? `Has completado tus ${c.total} sesiones.` : 'Has terminado tu proceso conmigo.'} Aquí tienes tu resumen: lo que has entrenado y cómo has progresado.</p><button class="btn gold full" style="margin-top:14px" data-act="pdfCierre">Descargar mi resumen (PDF)</button>` }) : `<section class="card hero stack">
     <span class="eyebrow">${c.bono ? 'Bono completado' : 'Proceso completado'}</span><h1 style="margin:0">¡Enhorabuena, ${esc(nom)}! 🎉</h1>
     <p class="frase-hoy">${c.bono && c.total ? `Has completado tus ${c.total} sesiones.` : 'Has terminado tu proceso conmigo.'} Aquí tienes tu resumen: lo que has entrenado y cómo has progresado.</p>
     <button class="btn gold full" data-act="pdfCierre">📄 Descargar mi resumen (PDF)</button>
-  </section>
+  </section>`}
   <section class="section"><h2>¿Cómo seguimos?</h2><div class="card">
     ${op('🧭', 'Ruta Integral', 'Entrenamiento, alimentación y seguimiento conmigo cada mes, con entrenamientos personales incluidos.', 'me interesa la Ruta Integral.')}
     ${op('📱', 'Entrenamiento online', 'Tu programa en la app, ajustado a ti, para entrenar por tu cuenta con mi supervisión.', 'me interesa el entrenamiento online.')}
@@ -5251,6 +5433,7 @@ function chkBloqueaApp() {
   }).sort((a, b) => a.f < b.f ? -1 : 1)[0] || null;
 }
 function vBloqueoChk(x) {
+  if (obraOn(S.d.servicio)) return vObraFutbol(S.d.servicio, x);
   const pt = x.t === 'partido' ? (S.d.partidos || []).find(p => p.fecha === x.f) : null, dl = fecha(x.f).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
   const tit = x.t === 'partido' ? `Check-in post-partido sin rellenar` : `Check-in de cierre de semana sin rellenar`;
   return `<section class="section"><div class="stack chk-bloq"><div class="chk-bloq-ic">⚠️</div><h2 style="margin:0;color:#A32D2D">${tit}</h2>
@@ -6005,7 +6188,7 @@ function vTuDia() {
 function abrirDesdeAviso(url) {
   let q; try { q = new URL(url || location.href, location.href).searchParams; } catch (e) { return; }
   const k = q.get('k'); if (/^\d{4}-\d{2}-\d{2}$/.test(k || '')) { let n = 0; const va = () => { if (S.user && S.d?.checkins && S.modo !== 'coach') { S.chkAbierto = true; S.chkSemana = k; S.chipsCargados = false; S.tab = 'hoy'; render(); setTimeout(() => document.getElementById('checkin')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); try { history.replaceState(null, '', location.pathname); } catch (e) { } } else if (++n < 20) setTimeout(va, 500); }; return va(); }
-  if (q.get('r') === '1') { let n = 0; const va = () => { if (S.user && S.d?.diario && S.modo !== 'coach') { S.tab = 'hoy'; render(); setTimeout(() => document.getElementById('registro')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); try { history.replaceState(null, '', location.pathname); } catch (e) { } } else if (++n < 20) setTimeout(va, 500); }; return va(); }
+  if (q.get('r') === '1') { let n = 0; const va = () => { if (S.user && S.d?.diario && S.modo !== 'coach') { S.tab = 'hoy'; S.masHoy = true; render(); setTimeout(() => document.getElementById('registro')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); try { history.replaceState(null, '', location.pathname); } catch (e) { } } else if (++n < 20) setTimeout(va, 500); }; return va(); }
   const w = q.get('w'); if (!/^(partido|lunes|diario)$/.test(w || '')) return;
   let n = 0; const intenta = () => { if (S.user && S.d?.partidos && S.modo !== 'coach') { formWellness(w, q.get('f') || hoyISO(), null); try { history.replaceState(null, '', location.pathname); } catch (e) { } } else if (++n < 20) setTimeout(intenta, 500); };
   intenta();
@@ -12286,7 +12469,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v722';
+const APP_VER = 'v723';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12558,7 +12741,9 @@ document.addEventListener('click', async e => {
     case 'focoForm': formFoco(b.dataset.id); break;
     case 'focoRegNuevo': FocoReg.formNuevo(); break;
     case 'focoRegVer': FocoReg.ver(b.dataset.id); break;
-    case 'focoHecho': { b.disabled = true; if (await marcarFoco(b.dataset.v === '1')) { toast(b.dataset.v === '1' ? '¡Hecho! Un día más 💪' : 'Desmarcado'); } render(); break; }
+    case 'muroVer': muroVer(); break;
+    case 'masHoyIr': masHoyIr(b.dataset.ir); break;
+    case 'focoHecho': { b.disabled = true; if (await marcarFoco(b.dataset.v === '1')) { if (b.dataset.v === '1') ponPiedra(hoyISO()); toast(b.dataset.v === '1' ? '¡Hecho! Un día más 💪' : 'Desmarcado'); } render(); break; }
     case 'fSemAl': { const act = lunesDe(hoyISO()), id = S.ficha?.id; if (!id) break; const m = (S.fSem ||= {}); m[id] = sumaDias(m[id] || act, +b.dataset.d); if (m[id] > act) m[id] = act; render(); break; }
     case 'semAl': { const act = lunesDe(hoyISO()); S.semAl = sumaDias(S.semAl || act, +b.dataset.d); if (S.semAl > act) S.semAl = act; render(); break; }
     case 'reporteSemana': await abrirReporte(S.reporte.alumno, sumaDias(S.reporte.lunes, +b.dataset.d)); break;
@@ -12715,8 +12900,8 @@ document.addEventListener('click', async e => {
     case 'retomar': { const x = S.d.sesiones.find(z => z.id === +b.dataset.id); if (x) await abrirDia(x.dia_id, { sesionId: x.id, fecha: x.fecha, dia: [S.d.programa, S.d.programaBase, ...(S.d.contextos || []), ...(S.d.alternativos || [])].filter(Boolean).flatMap(q => q.dias || []).find(z => z.id === x.dia_id) }); break; }
     case 'guardarSesion': await guardarSesion(); break;
     case 'guardarDiario': { const sc = $('#r-ctx'); if (sc && !sc.value) { toast('Elige qué tipo de día has tenido'); sc.closest('.md-it')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); break; } await guardarDiario(sc?.value ? { contexto: sc.value } : {}); break; }
-    case 'mdFoco': { const ok = b.dataset.v === '1', f = b.dataset.f, r = S.d.diario.find(x => x.fecha === f); await marcarFoco(r?.foco_ok === ok ? null : ok, f); render(); break; }
-    case 'nuBlq': { const ok = b.dataset.v === '1', f = b.dataset.f, r = (S.d.diario || []).find(x => x.fecha === f); await NuBloques.marcar(NuBloques.val(r) === ok ? null : ok, f, b.dataset.b); render(); break; }
+    case 'mdFoco': { const ok = b.dataset.v === '1', f = b.dataset.f, r = S.d.diario.find(x => x.fecha === f); const nv = r?.foco_ok === ok ? null : ok; if (await marcarFoco(nv, f) && nv != null) ponPiedra(f); render(); break; }
+    case 'nuBlq': { const ok = b.dataset.v === '1', f = b.dataset.f, r = (S.d.diario || []).find(x => x.fecha === f); const nv = NuBloques.val(r) === ok ? null : ok; await NuBloques.marcar(nv, f, b.dataset.b); if (nv != null) ponPiedra(f); render(); break; }
     case 'mdHab': await Habitos.marcar(+b.dataset.id || b.dataset.id, b.dataset.f, b.dataset.v === '1' ? 'hecho' : 'no'); break;
     case 'verNotaDia': abrirSheet(`<div class="stack"><span class="eyebrow">${esc(b.dataset.d)}</span><p style="white-space:pre-wrap;margin:0">${esc(b.dataset.t)}</p><button class="btn ghost" data-act="cerrarSheet">Cerrar</button></div>`); break;
     case 'ingestas': await guardarDiario({ ingestas: +b.dataset.v }); break;
@@ -12976,8 +13161,8 @@ document.addEventListener('click', async e => {
     case 'cerrarSheetPide': pedirCerrarSheet(); break;
     case 'abrirCheckin': S.chkAbierto = true; S.chkSemana = b.dataset.l || null; S.chipsCargados = false; if (S.tab !== 'hoy') S.tab = 'hoy'; render(); setTimeout(() => document.getElementById('checkin')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); break;
     case 'cerrarCheckin': S.chkAbierto = false; S.chkSemana = null; render(); break;
-    case 'irRegistroDia': S.regDia = b.dataset.f; render(); setTimeout(() => document.getElementById('registro')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100); break;
-    case 'irRegistro': document.getElementById('registro')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => $('#r-pasos')?.focus(), 400); break;
+    case 'irRegistroDia': S.masHoy = true; S.regDia = b.dataset.f; render(); setTimeout(() => document.getElementById('registro')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100); break;
+    case 'irRegistro': { const m = document.getElementById('mas-hoy'); if (m) m.open = true; } document.getElementById('registro')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => $('#r-pasos')?.focus(), 400); break;
     case 'sheetSeguir': $('#sheet-aviso')?.remove(); break;
     case 'sheetDescartar': cerrarSheet(); break;
     case 'aDiasN': await pasarADiasN(); break;
