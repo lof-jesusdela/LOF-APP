@@ -269,8 +269,10 @@ const Nutricion = (() => {
   function vPlanEnMarcha(n, d, docs, prev) {
     const abre = (k, tit, sub, html) => `<details class="card nu-pl" data-pl="${k}" ${S.nPl?.[k] ? 'open' : ''}><summary><span class="grow"><b>${tit}</b><small>${sub}</small></span><span class="nu-fl" aria-hidden="true">›</span></summary><div class="nu-pl-in">${html}</div></details>`;
     const adapta = vHoyCtx(n, d, true), sems = semanasDe(n);
-    return vPrioridad(d, prev) + (prev ? '' : tarjetaTemporal(d)) + vOpciones(n, d) + vMetab(n, 'ctx') +
-      `<section class="section" style="gap:8px">${abre('plato', 'Adaptar un plato', 'Elige alimentos y te calculo las cantidades', adapta)}
+    /* La calculadora, siempre a la vista (Jesús, 30 dic): plegada no se encontraba */
+    const calc = adapta ? `<section class="section" id="nu-calcu"><div class="card stack"><h2>${ICO_CALC} Calculadora de macros</h2><p class="small muted" style="margin:0">Elige alimentos y te calculo las cantidades para tu día.</p>${adapta}</div></section>` : '';
+    return vPrioridad(d, prev) + (prev ? '' : tarjetaTemporal(d)) + vOpciones(n, d) + vMetab(n, 'ctx') + calc +
+      `<section class="section" style="gap:8px">
       ${prev ? '' : `<button type="button" class="card nu-pl nu-pl-b" data-act="nuSemana"><span class="grow"><b>Mi semana y lista de la compra</b><small>Organiza qué comes cada día</small></span><span class="nu-fl" aria-hidden="true">›</span></button>`}
       ${abre('plan', 'Mi plan completo', 'Objetivo, documentos, menús y acuerdos', vMetab(n, 'obj') + vDocs(docs) + vIncAlumno(n, d) + vAcuerdoAlumno(n, d) + vFase(d))}
       ${abre('comidas', 'Mis comidas guardadas', 'Tu archivo, para repetir platos y coger ideas', vRegistroFoco(n, d) + vMisComidas(n, d, prev) + (prev ? '' : vDiario(n, d)))}</section>`;
@@ -1698,8 +1700,8 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
   function vMetabCoach(n, f, a) {
     const x = docDe(n, 'contextos'), m = x?.datos?.met || {}, cx = ctxDe(n).filter(c => +c.kcal), r = v => fmtNum(Math.round(v), 0), col = i => CTX_COL[i % CTX_COL.length];
     const tot = (+m.bmr || 0) + (+m.neat || 0) + (+m.ejer || 0), def = +m.def || 0, exc = m.exc == null ? 15 : +m.exc, obj = tot * (1 - def / 100);
-    const cabS = `<div class="section-head"><h2>Su metabolismo y contextos</h2>${x ? '<button class="btn sm ghost" data-act="editarApartado" data-sec="alimentacion" data-k="contextos">✎ Editar</button>' : ''}</div>`;
-    if (!tot && !cx.length) return `<section class="section">${cabS}<div class="card stack" style="gap:8px"><p class="small muted" style="margin:0">Aún no tiene metabolismo ni contextos: se preparan después de sus 14 días.</p><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="editarApartado" data-sec="alimentacion" data-k="contextos">＋ Crear sus contextos</button><button class="btn sm ghost" data-act="nuImportar">📥 Importar desde ChatGPT</button></div></div></section>`;
+    const cabS = `<div class="section-head"><h2>Su metabolismo y contextos</h2>${x ? '<button class="btn sm ghost" data-act="editarApartado" data-sec="alimentacion" data-k="contextos">🧮 Calculadora de macros</button>' : ''}</div>`;
+    if (!tot && !cx.length) return `<section class="section">${cabS}<div class="card stack" style="gap:8px"><p class="small muted" style="margin:0">Aún no tiene metabolismo ni contextos. Calcula aquí su gasto, su objetivo y los macros de cada tipo de día.</p><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="editarApartado" data-sec="alimentacion" data-k="contextos">🧮 Calculadora de macros</button><button class="btn sm ghost" data-act="nuImportar">📥 Importar desde ChatGPT</button></div></div></section>`;
     let h = '';
     if (tot) { const seg = [['Basal', +m.bmr || 0, '#3B7BD8'], ['NEAT', +m.neat || 0, '#3F8A3F'], ['Ejercicio', +m.ejer || 0, '#C98A2E']].filter(z => z[1] > 0);
       h += `<div class="card stack nt-met"><div class="row" style="align-items:flex-end;gap:12px;flex-wrap:wrap"><div class="grow"><span class="eyebrow">Su objetivo</span><div class="nu-gasto"><b class="num">${r(obj)}</b><small>kcal/día de media</small></div></div>
