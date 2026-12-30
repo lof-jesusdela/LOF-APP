@@ -1579,7 +1579,7 @@ function vFaro(s, toca) {
   ${dentro.trim() ? `<section class="section span ob-mas"><details id="mas-hoy"${S.masHoy ? ' open' : ''}><summary><span class="grow"><b>Lo demás</b><small>${n ? `${n} ${n === 1 ? 'cosa' : 'cosas'} más, cuando puedas` : fut ? 'Tus partidos y tus check-ins' : 'Tu registro, tu semana y tus avisos'}</small></span>${OB_FL}</summary><div class="mas-in">${dentro}</div></details></section>` : ''}`;
 }
 function masHoyIr(id) { S.masHoy = true; const d = document.getElementById('mas-hoy'); if (d) d.open = true; setTimeout(() => { const x = document.getElementById(id); (x || d)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (x?.matches?.('input')) x.focus({ preventScroll: true }); }, 60); }
-document.addEventListener('toggle', e => { if (e.target?.id === 'mas-hoy') S.masHoy = e.target.open; }, true);
+document.addEventListener('toggle', e => { if (e.target?.id === 'mas-hoy') S.masHoy = e.target.open; if (e.target?.id === 'mas-ent') S.masEnt = e.target.open; }, true);
 /* Futbolistas: su luz del día es primero el check-in, después el entreno; el partido es la meta de cada fila */
 function vObraFutbol(s, obliga) {   /* obliga = check-in que bloquea la app hasta rellenarlo (post-partido o cierre) */
   const T = muroTramoFut(s), D = muroDias(s, T), hoy = hoyISO(), nom = esc((S.perfil.nombre || '').split(' ')[0]), frase = S.perfil.frase_motivacion || '', M = mdDe(S.d.partidos || []), pend = pendientesFutbol(), cita = citaRevHoy();
@@ -1822,20 +1822,21 @@ async function guardarDiario(extra = {}) {
 /* ---------- Entreno ---------- */
 function vEntreno() {
   const p = S.d.programa;
-  if (!p) return '<div class="empty">Jesús está preparando tu programa.</div>';
+  if (!p) return S.d.servicio && !S.vista?.cal ? Portada.preparando() : '<div class="empty">Jesús está preparando tu programa.</div>';
   if (S.dia && !(S.entVer && enCurso())) return vSesion();
   const como = S.obj ? `<div class="cerrada" style="margin-bottom:10px"><span class="pill gold">Entrenando a</span><span class="small grow">${esc(S.obj.nombre)} · ${S.obj.fecha && S.obj.fecha !== hoyISO() ? esc(fLarga(S.obj.fecha)) + ' · ' : ''}${S.obj.presencial ? 'canjea 1 sesión presencial al terminar' : 'lo que apuntes se guarda en su ficha'}</span><button class="btn sm ghost" data-act="editarProgramaObj" style="background:#fff">✎ Programa</button><button class="btn sm ghost" data-act="salirComo" style="background:#fff">Salir</button></div>` : '';
   const lunes = lunesDe(hoyISO()), hoyN = norm(DIAS[new Date().getDay()]);
   const hechoSemana = id => { const l = S.d.sesiones.filter(s => s.dia_id === id && s.fecha >= lunes); return l.find(esCompleta) || l[l.length - 1] || null; };
   const P = proceso(S.d.servicio), Pn = P && !P.antes ? S.d.sesiones.filter(x => x.fecha >= P.cc.ini && x.fecha <= P.cc.fin).length : null;
-  return como + `<section class="stack"><span class="eyebrow">${esc(p.nombre)}</span><h1>Entreno</h1>${P && !P.antes && !P.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${P.ciclo}</span><span class="pill gold">Semana ${P.semCiclo} de ${P.cc.sem}</span><span class="pill">${Pn} ${(S.d.programaBase || p).dias_semana ? 'de ' + previstosCiclo(P.cc, S.d.uid, (S.d.programaBase || p).dias_semana) + ' ' : ''}entrenos del ciclo</span></div>` : ''}</section>
-  ${S.d.servicio?.modulo_futbol ? vCalFutAlumno() : vCalPlanAlumno()}${vEntrenoHoy()}${vAvisoContexto()}<section class="section"><h2>Tus entrenos</h2>${S.d.servicio?.modulo_futbol ? `<details class="card fx-ban"><summary><span class="fx-ban-ic">🏋️</span><span class="grow"><b>${p.dias.filter(d => !(d.tipo_dia === 'descanso' && !d.bloques_sesion.length)).length} entrenos</b><span class="small muted"> · toca para verlos</span></span></summary>` : ''}<div class="te-lista${S.d.servicio?.modulo_futbol ? ' fx-in' : ''}">${vTusEntrenos(p, hechoSemana, hoyN)}</div>${S.d.servicio?.modulo_futbol ? '</details>' : ''}</section>
-  ${vAlternativos(hechoSemana)}
+  /* v724: arriba, la portada (lo de hoy y su semana); lo de siempre, entero, recogido en «Todo tu plan» */
+  return como + `${Portada.ver()}${vAvisoContexto()}${vAlternativos(hechoSemana)}${S.obj ? '' : vCalendarioPres()}
+  <section class="section span ob-mas"><details id="mas-ent"${S.masEnt ? ' open' : ''}><summary><span class="grow"><b>Todo tu plan</b><small>Calendario, todos tus entrenos${vZonasFC() ? ', tus zonas' : ''} y tus ciclos</small></span>${OB_FL}</summary><div class="mas-in">
+  <section class="stack"><span class="eyebrow">${esc(p.nombre)}</span>${P && !P.antes && !P.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${P.ciclo}</span><span class="pill gold">Semana ${P.semCiclo} de ${P.cc.sem}</span><span class="pill">${Pn} ${(S.d.programaBase || p).dias_semana ? 'de ' + previstosCiclo(P.cc, S.d.uid, (S.d.programaBase || p).dias_semana) + ' ' : ''}entrenos del ciclo</span></div>` : ''}</section>
+  ${S.d.servicio?.modulo_futbol ? vCalFutAlumno() : vCalPlanAlumno()}<section class="section"><h2>Tus entrenos</h2>${S.d.servicio?.modulo_futbol ? `<details class="card fx-ban"><summary><span class="fx-ban-ic">🏋️</span><span class="grow"><b>${p.dias.filter(d => !(d.tipo_dia === 'descanso' && !d.bloques_sesion.length)).length} entrenos</b><span class="small muted"> · toca para verlos</span></span></summary>` : ''}<div class="te-lista${S.d.servicio?.modulo_futbol ? ' fx-in' : ''}">${vTusEntrenos(p, hechoSemana, hoyN)}</div>${S.d.servicio?.modulo_futbol ? '</details>' : ''}</section>
   ${(() => { const z = vZonasFC(); return !z ? '' : S.d.servicio?.modulo_futbol ? `<section class="section"><h2>Tus zonas</h2><details class="card fx-ban"><summary><span class="fx-ban-ic">🫀</span><span class="grow"><b>Zonas de frecuencia cardiaca y ritmos</b><span class="small muted"> · toca para verlas</span></span></summary><div class="fx-in">${z}</div></details></section>` : `<section class="section" style="margin-bottom:-12px"><h2>Tus zonas</h2></section>${z}`; })()}
   ${(() => { const t = vLineaTiempo(S.d.servicio, 'Tus ciclos de entrenamiento', false, p); if (!t) return ''; const P2 = proceso(S.d.servicio);
     return `<section class="section"><h2>Tus ciclos</h2><details class="card fx-ban"><summary><span class="fx-ban-ic">🧱</span><span class="grow"><b>${P2 && !P2.antes && !P2.fuera ? `Ciclo ${P2.ciclo} de ${P2.ciclos.length} · semana ${P2.semCiclo} de ${P2.cc.sem}` : 'Tus ciclos de entrenamiento'}</b>${P2 && !P2.antes && !P2.fuera ? `<span class="small muted"> · ${P2.sinFin ? '' : Math.round(P2.pctTotal) + ' % del proceso'}</span><div class="track" style="margin-top:6px"><i style="width:${Math.round(Math.min(100, (P2.semCiclo / P2.cc.sem) * 100))}%"></i></div>` : ''}</span></summary><div class="fx-ban-in">${t}</div></details></section>`; })()}
-  ${S.obj ? '' : vCalendarioPres()}
-  `;
+  </div></details></section>`;
 }
 /* Icono de cada día en «Tus entrenos»: la lámina del músculo principal (foco o título; si no, el que más se repite en sus ejercicios). Carrera → foto de correr */
 function iconoDia(d) {
@@ -12469,7 +12470,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v723';
+const APP_VER = 'v724';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12694,6 +12695,8 @@ document.addEventListener('click', async e => {
     case 'ctab': S.alFoco = null; if (S.obj) await aparcarOSalir(); S.iaCoach = false; S.reporte = null; S.factura = null; S.ctab = b.dataset.t; S.ficha = null; S.editor = null; render(); window.scrollTo(0, 0); break;
     case 'modo': if (S.obj) await aparcarOSalir(); S.iaCoach = false; S.ia = false; S.modo = b.dataset.v; S.ficha = null; S.editor = null; S.fichaSub = null; if (S.modo === 'coach') await cargarCoach(); else if (S.perfil?.rol === 'coach' && !S.prueba && !S.vista) await cargarAlumno(S.user.id); render(); window.scrollTo(0, 0); break;
     case 'abrirDia': await abrirDia(+b.dataset.id); break;
+    case 'entEmpezar': await Portada.empezar(+b.dataset.id); break;
+    case 'entOtro': Portada.otro(+b.dataset.id); break;
     case 'calIr': await calIr(+b.dataset.dia, +b.dataset.k); break;
     case 'calIrA': { const dd = diasVista().find(x => x.id === +b.dataset.dia); if (!dd) break; if (!enCurso()) { S.dia = null; S.sesion = null; } await abrirDia(dd.id, { dia: dd, fecha: sumaDias(b.dataset.l, +b.dataset.k) }); window.scrollTo(0, 0); break; }
     case 'calEditar': { const C = S.vista?.cal; if (!C) break; const dia = C.sel?.dia; await salirVista(); const pid = progDeDia(dia); if (!pid) { toast('No encuentro su programa'); break; } await abrirEditor(C.aid, pid); if (S.editor) { S.editor.dia = dia; render(); window.scrollTo(0, 0); } break; }
