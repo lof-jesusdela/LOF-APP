@@ -1,6 +1,6 @@
 /* ---------- Planificador semanal de alimentación ----------
    El alumno marca qué días entrena y trabaja, cuántas comidas hace cada día, escribe qué va a comer y elige cuándo se permite
-   sus comidas libres (el 15 % de las comidas de la semana). Con eso se calculan las cantidades de cada comida según su
+   sus excesos (1 o 2 por semana; cada uno sustituye a una comida). Con eso se calculan las cantidades de cada comida según su
    contexto (entreno / descanso, trabajo) y se genera la lista de la compra. Si la app no entiende un plato, pregunta qué lleva. */
 const MenuSemana = (() => {
   const DL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -66,7 +66,9 @@ const MenuSemana = (() => {
   }
   /* Qué contexto del plan le toca a cada día: entreno / descanso y trabajo / libre */
   /* El tipo de día que marcó en su check-in manda; si no, se deduce de entreno y trabajo */
-  function ctxDia(l, i, ent, trab) { if (st?.lunes === lunesDe(hoyISO()) && i === (new Date().getDay() + 6) % 7) { const h = Nutricion.ctxDiaInfo(S.d?.nutri || { plan: [] }).i; if (h >= 0) return h; }   /* hoy: el mismo que en toda la app */
+  const conExc = i => (st?.exceso || []).includes(i) || (st?.menu?.[i] || []).some(m => m.perm);
+  function ctxDia(l, i, ent, trab) { if (conExc(i) && !(S.d?.servicio?.modulo_futbol && (S.d.partidos || []).some(p => p.fecha === sumaDias(st.lunes, i)))) { const b = Nutricion.ctxMenos(l); if (b >= 0) return b; }   /* día con exceso: el de menos calorías */
+    if (st?.lunes === lunesDe(hoyISO()) && i === (new Date().getDay() + 6) % 7) { const h = Nutricion.ctxDiaInfo(S.d?.nutri || { plan: [] }).i; if (h >= 0) return h; }   /* hoy: el mismo que en toda la app */
     const nm = st?.ctx?.[i]; if (nm) { const j = l.findIndex(c => c.n === nm); if (j >= 0) return j; } return ctxIdx(l, ent, trab); }
   function ctxIdx(l, ent, trab) {
     if (!l.length) return -1;
@@ -130,17 +132,17 @@ const MenuSemana = (() => {
       }).join('');
       return `<div class="card stack ms-dia" style="gap:8px"><div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${DL[i]} <span class="small muted">${fCorta(f)}</span></b>
         <button type="button" class="pill ${ent ? 'blue' : ''}" data-ms="ent" data-d="${i}" aria-pressed="${ent}">🏋️ Entreno</button><button type="button" class="pill ${trab ? 'blue' : ''}" data-ms="trab" data-d="${i}" aria-pressed="${trab}">💼 Trabajo</button></div>
-        ${ci >= 0 ? `<div class="small muted">Macros de este día: <b>${esc(l[ci].n)}</b></div>` : ''}
+        ${ci >= 0 ? `<div class="small muted">Macros de este día: <b>${esc(l[ci].n)}</b>${conExc(i) ? ', por tu exceso' : ''}</div>${(st.exceso || []).includes(i) && !dia.some(m => m.perm) ? '<div class="small">Este día marcaste un exceso: toca ✨ en la comida a la que sustituye.</div>' : ''}` : ''}
         ${filas}
         <div class="row small" style="gap:8px"><button type="button" class="btn sm ghost" data-ms="menos" data-d="${i}">− comida</button><span class="muted">${dia.length} ${dia.length === 1 ? 'comida' : 'comidas'}</span><button type="button" class="btn sm ghost" data-ms="mas" data-d="${i}">＋ comida</button></div></div>`;
     }).join('');
-    return `<p class="small muted" style="margin:0">Marca los días que <b>entrenas</b> y los que <b>trabajas</b>: según eso se ajustan tus macros. Escribe qué vas a comer; con ✨ marcas tus comidas libres y con 🧾 desglosas los ingredientes.</p>
+    return `<p class="small muted" style="margin:0">Marca los días que <b>entrenas</b> y los que <b>trabajas</b>: según eso se ajustan tus macros. Escribe qué vas a comer; con ✨ marcas la comida que cambias por un exceso y con 🧾 desglosas los ingredientes.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap">${menusPlan().length ? '<button type="button" class="btn sm" data-ms="base">📋 Rellenar con mis menús</button>' : ''}<button type="button" class="btn sm ghost" data-ms="repetir">↺ Repetir mi semana anterior</button></div>
       ${st.copiado ? '<p class="small" style="margin:0;color:var(--blue,#2563eb)">He copiado tu semana anterior como punto de partida: cámbiala como quieras.</p>' : ''}
       ${st.sinTabla ? `<p class="ms-rojo">${AVISO} Puedes usarlo, pero no se guardará.</p>` : ''}
       ${!l.length ? '<p class="ms-rojo">Aún no tienes contextos con macros en tu plan: la lista saldrá con cantidades orientativas.</p>' : ''}
       <p class="small muted" style="margin:0">Esto es lo <b>planificado</b>. Lo que comes de verdad se apunta en Hoy (comidas del plan) o, si quieres, en tu diario.</p>
-      <div class="card ms-res"><b>✨ Comidas flexibles planificadas: ${usadas} de ${max}</b><span class="small muted"> · ${A.flexN != null || A.flexPct === 15 ? 'las acordadas con Jesús' : `el ${A.flexPct} % acordado de tus ${total} comidas`}</span>${usadas > max ? '<div class="small" style="margin-top:4px">Has planificado más de las acordadas. Si esta semana lo necesitas, coméntalo en el check-in y lo vemos.</div>' : ''}</div>
+      <div class="card ms-res"><b>✨ Excesos planificados: ${usadas} de ${max}</b><span class="small muted"> · ${A.flexN != null || A.flexPct === 15 ? 'las acordadas con Jesús' : `el ${A.flexPct} % acordado de tus ${total} comidas`}</span>${usadas > max ? '<div class="small" style="margin-top:4px">Has planificado más de las acordadas. Si esta semana lo necesitas, coméntalo en el check-in y lo vemos.</div>' : ''}</div>
       ${dias}
       <div class="row" style="gap:8px"><button type="button" class="btn grow" data-ms="guardar">💾 Guardar mi semana</button><button type="button" class="btn grow gold" data-ms="compra">🛒 Lista de la compra</button></div>`;
   }
@@ -156,7 +158,7 @@ const MenuSemana = (() => {
   }
   const pinta = () => { const c = $('#ms-cuerpo'); if (c) c.innerHTML = st.vista === 'compra' ? vCompra() : vPlan(); };
   async function guardar(silencio) {
-    const datos = { ctx: st.ctx, exceso: st.exceso, excQ: st.excQ, entreno: st.entreno, trabaja: st.trabaja, menu: st.menu };
+    const datos = { ctx: st.ctx, exceso: st.exceso, excQ: st.excQ, excM: st.excM, entreno: st.entreno, trabaja: st.trabaja, menu: st.menu };
     const { error } = await sb.from('plan_nutri_semana').upsert({ alumno_id: S.user.id, semana_inicio: st.lunes, datos }, { onConflict: 'alumno_id,semana_inicio' });
     if (error) { fallo(error, AVISO); return false; }
     if (typeof usaPlan === 'function' && usaPlan() && st.entreno.length) { try { await guardarPlanSemana(st.lunes, st.entreno); } catch (e) { /* el plan de entreno es opcional */ } }
@@ -177,7 +179,10 @@ const MenuSemana = (() => {
       const b = ev.target.closest('[data-ms]'); if (!b || !st) return; const a = b.dataset.ms, i = +b.dataset.d, k = +b.dataset.k;
       const alt = (arr, v) => { const j = arr.indexOf(v); if (j < 0) arr.push(v); else arr.splice(j, 1); arr.sort((x, y) => x - y); };
       if (a === 'ent') alt(st.entreno, i); else if (a === 'trab') alt(st.trabaja, i);
-      else if (a === 'perm') st.menu[i][k].perm = !st.menu[i][k].perm;
+      else if (a === 'perm') { const m = st.menu[i][k], U = st.menu.reduce((t, d) => t + d.filter(x => x.perm).length, 0), mx = Nutricion.flexMax(Nutricion.acuerdo(S.d), st.menu.reduce((t, d) => t + d.length, 0));
+        if (!m.perm && U >= mx) { toast(`Ya tienes ${mx === 1 ? 'tu exceso' : 'tus ' + mx + ' excesos'} de la semana. Quita uno si quieres cambiarlo.`); return; }
+        m.perm = !m.perm; st.exceso = (st.exceso || []).filter(x => x !== i); st.excM = { ...(st.excM || {}) }; delete st.excM[i];   /* el mismo exceso en toda la app: semana, Nutrición y check-in */
+        const kk = st.menu[i].findIndex(x => x.perm); if (kk >= 0) { st.exceso = [...st.exceso, i].sort((x, y) => x - y); const l = ctxs(), c = l[Nutricion.ctxMenos(l)], P = c ? Nutricion.comidasPlan(c, comidasDia(S.d?.servicio)) : null; if (P && P.n === st.menu[i].length) st.excM[i] = P.items[kk].n; } }
       else if (a === 'ing') st.menu[i][k].abre = !st.menu[i][k].abre;
       else if (a === 'mas') { if (st.menu[i].length < 7) st.menu[i].push(vacia()); }
       else if (a === 'menos') { if (st.menu[i].length > 1) st.menu[i].pop(); }

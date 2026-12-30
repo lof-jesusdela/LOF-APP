@@ -209,7 +209,18 @@ const Nutricion = (() => {
   const hoyK = () => (new Date().getDay() + 6) % 7;
   const fuenteCtx = () => esPrev() ? { uid: S.ficha.id, org: S.ficha.org || [], diario: (S.c?.diario || []).filter(x => x.alumno_id === S.ficha.id) } : { uid: S.d?.uid, org: S.d?.org || [], diario: S.d?.diario || [] };
   const orgSem = l => fuenteCtx().org.find(x => x.semana_inicio === l)?.datos || null;
+  /* ===== Exceso (Jesús, 30 dic) =====
+     Sustituye a UNA comida y ese día se calcula con el contexto de menos calorías, aunque trabaje o entrene. 1 o 2 por semana.
+     El tipo de día que marca el alumno no se toca (real): solo cambia con qué se calcula. En futbolistas, el día de partido no baja. */
+  const ctxMenos = l => l.reduce((m, c, i) => +c.kcal > 0 && (m < 0 || +c.kcal < +l[m].kcal) ? i : m, -1);
+  const excPartido = f => { const srv = esPrev() ? S.ficha?.srv : S.d?.servicio; if (!srv?.modulo_futbol) return false;
+    return (esPrev() ? (S.c?.partidos || []).filter(p => p.alumno_id === S.ficha.id) : S.d?.partidos || []).some(p => p.fecha === f && !/no juega/i.test(p.competicion || '')); };
+  function exceso(f = hoyISO()) { const o = orgSem(lunesDe(f)), k = (fecha(f).getDay() + 6) % 7; return (o?.exceso || []).includes(k) ? { com: o.excM?.[k] || '', partido: excPartido(f) } : null; }
   function ctxDiaInfo(n, f = hoyISO()) {
+    const I = ctxReal(n, f), l = ctxDe(n), e = exceso(f), b = e && !e.partido ? ctxMenos(l) : -1;
+    return b >= 0 ? { de: 'exceso', i: b, n: l[b].n, real: I.n, iReal: I.i, deReal: I.de } : { ...I, real: I.n, iReal: I.i, deReal: I.de };
+  }
+  function ctxReal(n, f = hoyISO()) {
     const l = ctxDe(n), F = fuenteCtx(), hoy = hoyISO(), k = (fecha(f).getDay() + 6) % 7, ix = nm => nm ? l.findIndex(c => norm(c.n) === norm(nm)) : -1;
     const T = S.nCtx, c = [T && T.f === f && T.uid === F.uid ? ['elegido', ix(T.n)] : null, ['dia', ix(F.diario.find(x => x.fecha === f)?.contexto)], ['semana', ix(orgSem(lunesDe(f))?.ctx?.[k])], f === hoy ? ['tipo', ctxPorSemana(n)] : null].filter(Boolean).find(x => x[1] >= 0);
     return c ? { de: c[0], i: c[1], n: l[c[1]].n } : { de: null, i: -1, n: '' };
@@ -300,19 +311,20 @@ const Nutricion = (() => {
     if (cx.length && parte !== 'obj') {
       const sem = semanasDe(n)[0], kc = Object.fromEntries(cx.map(c => [c.n, +c.kcal])), ds = sem ? (sem.dias || []).filter(d => d in kc) : [], media = ds.length ? ds.reduce((a, d) => a + kc[d], 0) / ds.length : null;
       /* Hoy arriba: su tipo de día (tocándolo lo cambia) con sus macros; si marcó exceso, cuánto ocupa. Debajo, el resto plegado */
-      const kmax = Math.max(...cx.map(c => +c.kcal)), todos = ctxDe(n), hi0 = ctxHoy(n), hc = hi0 >= 0 ? cx.findIndex(c => c.n === todos[hi0].n) : -1, col = i => CTX_COL[i % CTX_COL.length];
+      const kmax = Math.max(...cx.map(c => +c.kcal)), I0 = ctxDiaInfo(n), hc = I0.real ? cx.findIndex(c => c.n === I0.real) : -1, he = I0.de === 'exceso' ? cx.findIndex(c => c.n === I0.n) : -1, col = i => CTX_COL[i % CTX_COL.length];
       const macros = c => { const p = (+c.p || 0) * 4, ch = (+c.c || 0) * 4, g = (+c.g || 0) * 9, t = p + ch + g || 1, a = p / t * 100, b = a + ch / t * 100;
         return `<div class="nu-cr" style="padding:8px 4px 2px"><div class="nu-mc" style="flex-direction:column;align-items:flex-start;gap:4px"><span><i style="background:#3B7BD8"></i>Proteína <b class="num">${r(+c.p || 0)} g</b></span><span><i style="background:#3F8A3F"></i>Hidratos <b class="num">${r(+c.c || 0)} g</b></span><span><i style="background:#C98A2E"></i>Grasas <b class="num">${r(+c.g || 0)} g</b></span></div><i class="nu-dn" style="background:conic-gradient(#3B7BD8 0 ${a}%,#3F8A3F ${a}% ${b}%,#C98A2E ${b}% 100%)"></i></div>${c.d ? `<p class="small muted" style="margin:6px 4px 0">${esc(c.d)}</p>` : ''}`; };
-      const org = orgSem(lunesDe(hoyISO())), kh = hoyK(), exc = (org?.exceso || []).includes(kh), excQ = org?.excQ?.[kh];
+      const E = exceso(), usados = (orgSem(lunesDe(hoyISO()))?.exceso || []).length, maxE = excMax(), Pe = E ? comidasPlan(cx[he >= 0 ? he : hc] || cx[0], comidasDia((esPrev() ? S.ficha?.srv : S.d?.servicio))) : null;
       const dia = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' });
       h += `<div class="card stack nu-ctxs">${parte ? '<h2>Mi día de hoy</h2>' : `<span class="eyebrow">Hoy · ${esc(dia)}</span>`}
         <label class="nu-hoy-sel" style="--cc:${hc >= 0 ? col(hc) : '#8C98B3'}"><select data-nuhoy aria-label="Tu tipo de día de hoy" ${S.vista || S.prueba ? 'disabled' : ''}>${hc < 0 ? '<option value="" selected>¿Qué día tienes hoy?</option>' : ''}${cx.map((c, i) => `<option value="${i}" ${i === hc ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select>
-          <i class="nu-cx-d"></i><b class="grow">${hc >= 0 ? esc(cx[hc].n) : '¿Qué día tienes hoy?'}</b>${hc >= 0 ? `<b class="num" style="font-size:20px">${r(+cx[hc].kcal)}</b><small>kcal</small>` : ''}<span class="nu-hoy-ch">▾</span></label>
+          <i class="nu-cx-d"></i><b class="grow">${hc >= 0 ? esc(cx[hc].n) : '¿Qué día tienes hoy?'}</b>${hc >= 0 && he < 0 ? `<b class="num" style="font-size:20px">${r(+cx[hc].kcal)}</b><small>kcal</small>` : ''}<span class="nu-hoy-ch">▾</span></label>
         <span class="small muted" style="margin-top:-4px">${hc >= 0 ? 'Tócalo para cambiarlo por otro de tus contextos' : 'Toca y elige el tuyo: así te calculo bien las cantidades'}</span>
-        ${hc >= 0 ? macros(cx[hc]) : ''}
-        ${exc ? `<div class="nu-exc"><b>Hoy marcaste un exceso. ¿Cuánto ocupa?</b><div class="chips">${[['1', '1 comida'], ['2', '2 comidas'], ['3', '3 comidas'], ['todo', 'Todo el día']].map(([v, t]) => `<button type="button" class="pill ${excQ === v ? 'gold' : ''}" data-act="nuExc" data-v="${v}" aria-pressed="${excQ === v}">${t}</button>`).join('')}</div></div>` : ''}
+        ${E ? `<div class="nu-exc"><b>Hoy tienes un exceso</b><span>Ocupa el sitio de una comida. ¿De cuál?</span><div class="chips">${Pe.items.map(z => `<button type="button" class="pill ${norm(E.com) === norm(z.n) ? 'gold' : ''}" data-act="nuExc" data-v="${esc(z.n)}" aria-pressed="${norm(E.com) === norm(z.n)}">${esc(z.n)}</button>`).join('')}</div>${he >= 0 ? `<span>El resto de tu día lo calculo como <b>${esc(cx[he].n)}</b>, el de menos calorías${he === hc ? '' : ', aunque hoy sea otro tipo de día'}. Así te cuadra la semana.</span>` : E.partido ? '<span>Hoy juegas, así que tu día se queda como está.</span>' : ''}<button type="button" class="linkbtn small" data-act="nuExcNo">Al final hoy no</button></div>` : ''}
+        ${he >= 0 ? (() => { const ke = Pe.items.findIndex(z => norm(z.n) === norm(E.com)), re = Pe.items.filter((z, i) => i !== ke), su = m => re.reduce((t, z) => t + (+z[m] || 0), 0); return ke < 0 || !re.length ? macros(cx[he]) : `<b class="nu-exc-r">Para ${re.length === 1 ? 'tu otra comida' : `tus otras ${re.length} comidas`}, en total</b>` + macros({ p: su('p'), c: su('c'), g: su('g') }); })() : hc >= 0 ? macros(cx[hc]) : ''}
+        ${!E && !esPrev() && !S.vista && hc >= 0 && usados < maxE ? `<button type="button" class="linkbtn small nu-exc-si" data-act="nuExcSi">Hoy voy a tener un exceso (llevas ${usados} de ${maxE})</button>` : ''}
         ${cx.length > 1 ? `<details class="nu-otros"><summary class="small"><b>Tus otros contextos</b> · ${cx.length - (hc >= 0 ? 1 : 0)}</summary><div class="nu-cl" style="margin-top:8px">${cx.map((c, i) => i === hc ? '' : `<details class="nu-cx" style="--cc:${col(i)}"><summary><i class="nu-cx-d"></i><b class="grow">${esc(c.n)}</b><span class="nu-cx-b"><i style="width:${Math.max(8, +c.kcal / kmax * 100)}%"></i></span><b class="num">${r(+c.kcal)}</b><small class="muted">kcal</small></summary>${macros(c)}</details>`).join('')}</div></details>` : ''}
-        ${parte && tot && exc0 > 0 ? `<p class="small muted" style="margin:0">Tus comidas libres ya están contadas aparte: por eso tus días suman menos que tu media de ${r(tot * (1 - def / 100))} kcal.</p>` : ''}
+        ${parte && tot && exc0 > 0 ? `<p class="small muted" style="margin:0">Tus excesos ya están contados aparte: por eso tus días suman menos que tu media de ${r(tot * (1 - def / 100))} kcal.</p>` : ''}
         ${!parte && media ? `<div class="nu-media"><b class="num">≈ ${r(media)}</b> kcal/día de media en tu semana tipo</div>` : ''}</div>`;
     }
     return `<section class="section">${h}</section>`;
@@ -421,9 +433,9 @@ const Nutricion = (() => {
     if (i < 0) { if (tiene(docDe(n, 'menus'))) planPara = '<section class="section"><div class="card stack"><span class="eyebrow">Tu plan</span><button class="btn sm ghost" data-act="nuDoc" data-k="menus" style="align-self:flex-start">🍽️ Todos mis menús</button></div></section>';
       return `<section class="section"><div class="card stack nu-hoy nu-plato">${cabP}<p class="small" style="margin:0"><b>Toca el tuyo y te calculo las cantidades.</b> Queda marcado también en Hoy.</p></div></section>${vDev}`; }
     const c = l[i], ing = +c.ing || comidasDia(d?.servicio);
-    const P = comidasPlan(c, ing), k = S.nIng != null && S.nIng < P.n ? S.nIng : comidaAhora(P), it = P.items[k], ops = opcionesPlan(n, c, it.n), mImg = (docDe(n, 'menus')?.imagenes || []).length;
+    const P = comidasPlan(c, ing), ke = I.de === 'exceso' ? P.items.findIndex(z => norm(z.n) === norm(exceso()?.com || '')) : -1, k0 = S.nIng != null && S.nIng < P.n ? S.nIng : comidaAhora(P), k = k0 === ke && P.n > 1 ? (ke + 1 < P.n ? ke + 1 : ke - 1) : k0, it = P.items[k], ops = opcionesPlan(n, c, it.n), mImg = (docDe(n, 'menus')?.imagenes || []).length;
     const ir = (kk, t) => tiene(docDe(n, kk)) ? `<button class="btn sm ghost" data-act="nuDoc" data-k="${kk}">${t}</button>` : '';
-    if (nuevo) return `<div class="stack nu-adapta" style="gap:12px">${P.n > 1 ? `<span class="small"><b>¿Qué comida quieres resolver?</b></span><div class="chips" role="group" aria-label="Comida">${P.items.map((x, kk) => `<button class="pill ${kk === k ? 'blue' : ''}" data-act="nuIng" data-i="${kk}" aria-pressed="${kk === k}">${esc(x.n)}</button>`).join('')}</div>` : ''}
+    if (nuevo) return `<div class="stack nu-adapta" style="gap:12px">${P.n > 1 ? `<span class="small"><b>¿Qué comida quieres resolver?</b></span><div class="chips" role="group" aria-label="Comida">${P.items.map((x, kk) => kk === ke ? `<span class="pill gold">${esc(x.n)}: tu exceso</span>` : `<button class="pill ${kk === k ? 'blue' : ''}" data-act="nuIng" data-i="${kk}" aria-pressed="${kk === k}">${esc(x.n)}</button>`).join('')}</div>` : ''}
       <div class="nu-comida stack" style="gap:4px"><div class="row" style="gap:8px;align-items:baseline"><b class="grow">${esc(it.n)}</b><span class="small num">${esc(fmtObj(it))}</span></div>${P.origen === 'iguales' && P.n > 1 ? '<span class="small muted">Orientativo: tu día dividido entre tus comidas.</span>' : ''}</div>
       <div id="calc-inline" class="stack calc-inline" style="gap:14px" data-ctx="${i}" data-k="${k}"></div></div>`;
     return `<section class="section"><div class="card stack nu-hoy nu-plato">${cabP}
@@ -515,7 +527,7 @@ const Nutricion = (() => {
         <datalist id="nu-lista">${[...propios, ...TODOS.map(t => t.n)].map(v => `<option value="${esc(v)}">`).join('')}</datalist>
         ${propios.length ? `<details class="nu-gr" open><summary class="small"><b>Tus alimentos</b></summary><div class="chips">${propios.map(chip).join('')}</div></details>` : ''}
         ${GRUPOS.map(([gr, l]) => `<details class="nu-gr"><summary class="small"><b>${gr}</b></summary><div class="chips">${l.map(([v]) => chip(v)).join('')}</div></details>`).join('')}</div>
-      ${ctx.length ? `<label class="f">¿Qué tipo de día era?<select id="nu-ctx"><option value="">Sin indicar</option>${ctx.map(c => `<option ${(x ? x.contexto : ctxDiaInfo(n, dia).n) === c.n ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select></label>` : ''}
+      ${ctx.length ? `<label class="f">¿Qué tipo de día era?<select id="nu-ctx"><option value="">Sin indicar</option>${ctx.map(c => `<option ${(x ? x.contexto : ctxDiaInfo(n, dia).real) === c.n ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select></label>` : ''}
       ${mide(fase(S.d)) ? `<div class="stack" style="gap:6px"><span class="small"><b>¿Encaja con tu plan?</b> <span class="muted">(opcional)</span></span><div class="choice" role="group">${ENCAJA.map(([v, t]) => `<button type="button" data-enc="${v}" aria-pressed="${st.enc === v}">${t}</button>`).join('')}</div></div>` : ''}
       <label class="f"><span>Nota <span class="muted">(opcional)</span></span><textarea id="nu-n" rows="2" placeholder="Dónde estabas, cómo te sentiste, alguna duda…">${esc(x?.nota || '')}</textarea></label>
       <label class="row nu-comp"><input type="checkbox" id="nu-c" ${x?.compartido ? 'checked' : ''}><span class="small"><b>Es una creación mía</b><br><span class="muted">Compártela con Jesús para que la añada a tus menús y contextos</span></span></label>
@@ -647,7 +659,9 @@ const Nutricion = (() => {
     switch (a) {
       case 'nuDoc': S.nDoc = b.dataset.k; render(); window.scrollTo(0, 0); break;
       case 'nuCerrar': S.nDoc = null; render(); window.scrollTo(0, 0); break;
-      case 'nuExc': { if (esPrev()) { toast('Vista previa: lo marca el alumno desde su app'); break; } const l = lunesDe(hoyISO()), o = orgDe(l) || {}; await guardarOrg(l, { excQ: { ...(o.excQ || {}), [hoyK()]: b.dataset.v } }); render(); break; }
+      case 'nuExc': { if (esPrev()) { toast('Vista previa: lo marca el alumno desde su app'); break; } const l = lunesDe(hoyISO()), o = orgDe(l) || {}; await guardarOrg(l, { excM: { ...(o.excM || {}), [hoyK()]: b.dataset.v } }); render(); break; }
+      case 'nuExcSi': case 'nuExcNo': { const l = lunesDe(hoyISO()), o = orgDe(l) || {}, k = hoyK(), M = { ...(o.excM || {}) }, X = (o.exceso || []).filter(z => z !== k); delete M[k]; if (a === 'nuExcSi') X.push(k);
+        if (await guardarOrg(l, { exceso: X.sort((p, q) => p - q), excM: M }) === false) toast('No se ha podido guardar. Revisa tu conexión y tócalo otra vez.'); render(); break; }
       case 'nuCtx': await ponerHoy(ctxDe(nutriFuente() || vacio())[+b.dataset.i]); break;
       case 'nuDia': S.nDia = b.dataset.f; render(); break;
       case 'nuNCom': try { localStorage.setItem('lof-ncom', b.dataset.n); } catch (err) { /* sin almacenamiento */ } render(); break;
@@ -715,9 +729,10 @@ const Nutricion = (() => {
     return { x, definido: !!x, reglasCena: d.reglasCena !== false, nivel: NIVELES[d.nivel] ? d.nivel : 'habitual', menu: !!d.menu, flexPct: d.flexN != null ? null : (d.flexPct ?? 15), flexN: d.flexN ?? null, temporal: t, temporalAcabado: d.temporal?.hasta && d.temporal.hasta < hoy ? d.temporal : null, minimo: d.minimo || '' };
   }
   const acuerdo = d => acuerdoDe(d?.nutri?.plan);
-  /* Método de Jesús (29 dic): el 15 % es de las CALORÍAS de la semana y equivale a 2 o 3 comidas libres, haga las comidas que haga al día. Otro % acordado se sigue contando sobre sus comidas */
-  const flexMax = (A, total) => A.flexN != null ? A.flexN : A.flexPct === 15 ? 3 : Math.round(total * A.flexPct / 100);
-  const flexTxt = A => A.flexN == null && A.flexPct === 15 ? '2 o 3 a la semana' : A.flexN != null ? `${A.flexN} comida${A.flexN === 1 ? '' : 's'} flexible${A.flexN === 1 ? '' : 's'} a la semana` : `un ${A.flexPct} % de tus comidas de la semana como comidas flexibles`;
+  /* Método de Jesús (30 dic): 1 o 2 excesos por semana, cada uno en el sitio de una comida, haga las comidas que haga al día. Si con alguien acuerda otro número o %, manda ese */
+  const flexMax = (A, total) => A.flexN != null ? A.flexN : A.flexPct === 15 ? 2 : Math.round(total * A.flexPct / 100);
+  const excMax = () => flexMax(acuerdo(S.d), 7 * (comidasDia(S.d?.servicio) || 3));
+  const flexTxt = A => A.flexN == null && A.flexPct === 15 ? '1 o 2 a la semana' : A.flexN != null ? `${A.flexN} comida${A.flexN === 1 ? '' : 's'} flexible${A.flexN === 1 ? '' : 's'} a la semana` : `un ${A.flexPct} % de tus comidas de la semana como comidas flexibles`;
   const queTemp = t => t.que === 'otro' ? (t.otro || 'Registro acordado') : QUE_TEMP[t.que] || t.que;
   /* Lo que el alumno ve: qué es necesario ahora, qué es opcional y qué está pendiente de revisar por Jesús */
   function vAcuerdoAlumno(n, d) {
@@ -1712,14 +1727,14 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       const L0 = lunesDe(hoyISO()), hoy = hoyISO(), org = l => (f.org || []).find(z => z.semana_inicio === l)?.datos || null, diaR = d => (S.c?.diario || []).find(z => z.alumno_id === a.id && z.fecha === d);
       const kmax = Math.max(...cx.map(c => +c.kcal)), idx = nm => cx.findIndex(c => c.n === nm);
       /* Cada día con el tipo de día que eligió en su semana; si lo cambió ese mismo día en «Marca tu día», manda lo que marcó */
-      const semana = (l, tit) => { const o = org(l), dd = [...Array(7)].map((_, k) => { const f0 = sumaDias(l, k), real = f0 <= hoy ? diaR(f0)?.contexto : null, nm = real || o?.ctx?.[k] || ''; return { f0, k, nm, real: !!real, i: idx(nm), exc: (o?.exceso || []).includes(k), ent: (o?.entreno || []).includes(k) }; });
+      const semana = (l, tit) => { const o = org(l), dd = [...Array(7)].map((_, k) => { const f0 = sumaDias(l, k), real = f0 <= hoy ? diaR(f0)?.contexto : null, nm = real || o?.ctx?.[k] || ''; return { f0, k, nm, real: !!real, i: (o?.exceso || []).includes(k) && !(f.srv?.modulo_futbol && (S.c?.partidos || []).some(p => p.alumno_id === a.id && p.fecha === f0)) ? ctxMenos(cx) : idx(nm), exc: (o?.exceso || []).includes(k), com: o?.excM?.[k] || '', ent: (o?.entreno || []).includes(k) }; });
         if (!dd.some(z => z.nm || z.exc)) return { n: 0, h: `<div class="nt-sem"><span class="small muted">${tit} · sin organizar todavía</span></div>` };
         const con = dd.filter(z => z.i >= 0), med = con.length ? con.reduce((t, z) => t + +cx[z.i].kcal, 0) / con.length : null;
-        return { n: con.length, h: `<div class="nt-sem"><div class="row small" style="justify-content:space-between;gap:8px"><span class="muted">${tit}</span>${med ? `<span>≈ <b class="num">${r(med)}</b> kcal/día${tot ? ` <span class="muted">· objetivo ${r(obj)}</span>` : ''}</span>` : ''}</div><div class="nt-dias">${dd.map(z => `<div class="${z.f0 === hoy ? 'hoy' : ''}"><small>${'LMXJVSD'[z.k]}</small><span title="${esc(z.nm || 'Sin decidir')}${z.real ? ' (lo marcó ese día)' : ''}" style="${z.i >= 0 ? `background:${col(z.i)};color:#fff` : ''}">${z.exc ? '🍷' : z.ent ? '🏋️' : z.i >= 0 ? esc(z.nm.slice(0, 2)) : '·'}</span></div>`).join('')}</div></div>` }; };
+        return { n: con.length, h: `<div class="nt-sem"><div class="row small" style="justify-content:space-between;gap:8px"><span class="muted">${tit}</span>${med ? `<span>≈ <b class="num">${r(med)}</b> kcal/día${tot ? ` <span class="muted">· objetivo ${r(obj)}</span>` : ''}</span>` : ''}</div><div class="nt-dias">${dd.map(z => `<div class="${z.f0 === hoy ? 'hoy' : ''}"><small>${'LMXJVSD'[z.k]}</small><span title="${z.exc ? `Exceso${z.com ? ' en ' + esc(z.com.toLowerCase()) : ''}: cuenta como ${esc(cx[z.i]?.n || '')}. Su día: ` : ''}${esc(z.nm || 'Sin decidir')}${z.real ? ' (lo marcó ese día)' : ''}" style="${z.i >= 0 ? `background:${col(z.i)};color:#fff` : ''}">${z.exc ? '🍷' : z.ent ? '🏋️' : z.i >= 0 ? esc(z.nm.slice(0, 2)) : '·'}</span></div>`).join('')}</div></div>` }; };
       const s0 = semana(L0, 'Esta semana'), s1 = semana(sumaDias(L0, 7), 'La semana que viene');
       h += `<div class="card stack nt-ctx"><span class="eyebrow">Sus contextos y cómo ha organizado su semana</span>${s0.h}${s1.n ? s1.h : ''}
         <div class="nt-cl">${cx.map((c, i) => `<div class="nt-cx" style="--cc:${col(i)}"><i></i><b class="grow">${esc(c.n)}</b><span class="nt-cxb"><i style="width:${Math.max(8, +c.kcal / kmax * 100)}%"></i></span><b class="num">${r(+c.kcal)}</b><small class="muted num">${r(+c.p || 0)}P·${r(+c.c || 0)}H·${r(+c.g || 0)}G</small></div>`).join('')}</div>
-        <span class="small muted" style="font-size:11px">Color = su tipo de día · 🏋️ entreno · 🍷 exceso previsto</span></div>`;
+        <span class="small muted" style="font-size:11px">Color = su tipo de día · 🏋️ entreno · 🍷 exceso: sustituye a una comida y el día cuenta como el de menos calorías</span></div>`;
     }
     return `<section class="section">${cabS}${h}</section>`;
   }
@@ -2077,5 +2092,5 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       '\nCONCLUSIONES DE JESÚS', ...CONC.filter(([k]) => c[k]).map(([k, tt]) => `${tt}: ${c[k]}`), (c.pasos || []).length ? 'Primeros pasos:\n' + c.pasos.map((p, i) => `${i + 1}. ${p}`).join('\n') : ''].filter(v => v !== '').join('\n');
     try { await navigator.clipboard.writeText(t); toast('Copiado: pégalo en ChatGPT junto al resto de su información'); } catch (e) { abrirSheet(`<div class="stack"><h2>Copia este texto</h2><textarea rows="16" style="font-size:12px">${esc(t)}</textarea></div>`); }
   }
-  return { CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, flexMax, prioridad, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), vTabCoach: aislar(vTabCoach), vMesa7: aislar(vMesa7), fotosPend, rangoF, nFotos, focoCoach, formFotos, asuntosNutri, nbForm, semana1Activa: () => !!semana1(S.d?.nutri, S.d), vSemana1Hoy: aislar(() => vSemana1(S.d?.nutri, S.d, true)), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe, ctxDiaInfo, ponerHoy, ctxEnDiario };
+  return { ctxMenos, excMax, exceso, CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, flexMax, prioridad, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), vTabCoach: aislar(vTabCoach), vMesa7: aislar(vMesa7), fotosPend, rangoF, nFotos, focoCoach, formFotos, asuntosNutri, nbForm, semana1Activa: () => !!semana1(S.d?.nutri, S.d), vSemana1Hoy: aislar(() => vSemana1(S.d?.nutri, S.d, true)), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe, ctxDiaInfo, ponerHoy, ctxEnDiario };
 })();

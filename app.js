@@ -977,8 +977,8 @@ function vRegistroDia(s) {
   /* Tipo de día: el que marcó en su semana; lo puede cambiar */
   const cx = s.modulo_nutricion && (s.avisos_alumno || {}).dia_contexto !== false ? Nutricion.ctxDe(S.d.nutri || { plan: [] }) : [];
   if (cx.length) {
-    const IC = Nutricion.ctxDiaInfo(S.d.nutri || { plan: [] }, sel), pre = IC.n, ci = cx.findIndex(c => c.n === pre), col = ci >= 0 ? Nutricion.CTX_COL[ci % Nutricion.CTX_COL.length] : '#C0C6D4';
-    h += it('🍽️', '#E6EEFB', esHoy ? 'Tu día es' : 'Tu día fue', pre ? (IC.de === 'tipo' ? 'Según tu semana tipo · toca para cambiar' : IC.de === 'semana' && !esHoy ? 'El que marcaste en tu semana · toca para cambiar' : 'Toca para cambiar') : 'Elige el tuyo', `<label class="md-sel" style="--c:${col}"><select id="r-ctx" aria-label="Tipo de día">${pre ? '' : '<option value="">Elegir…</option>'}${cx.map(c => `<option value="${esc(c.n)}" ${c.n === pre ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select><span>${esc(pre || 'Elegir…')} ▾</span></label>`);
+    const IC = Nutricion.ctxDiaInfo(S.d.nutri || { plan: [] }, sel), pre = IC.real, ci = cx.findIndex(c => c.n === pre), col = ci >= 0 ? Nutricion.CTX_COL[ci % Nutricion.CTX_COL.length] : '#C0C6D4';
+    h += it('🍽️', '#E6EEFB', esHoy ? 'Tu día es' : 'Tu día fue', pre ? (IC.deReal === 'tipo' ? 'Según tu semana tipo · toca para cambiar' : IC.deReal === 'semana' && !esHoy ? 'El que marcaste en tu semana · toca para cambiar' : 'Toca para cambiar') : 'Elige el tuyo', `<label class="md-sel" style="--c:${col}"><select id="r-ctx" aria-label="Tipo de día">${pre ? '' : '<option value="">Elegir…</option>'}${cx.map(c => `<option value="${esc(c.n)}" ${c.n === pre ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select><span>${esc(pre || 'Elegir…')} ▾</span></label>`);
   }
   const dias = ventanaRegistro();
   return `<section class="section" id="registro"><div class="card stack md-card">
@@ -3515,10 +3515,10 @@ function vOrgSemana(ln) {
   if (!cx.length && !conEnt) return '';
   const E = orgEstado(ln); S.planSel ||= {}; S.planSel[ln] = E.ent;
   const p = S.d.programaBase || S.d.programa, dpw = conEnt ? (p?.dias_semana || p?.dias?.length || 0) : 0, COL = Nutricion.CTX_COL;
-  const ix = n => cx.findIndex(c => c.n === n), kc = E.ctx.map(n => +(cx[ix(n)]?.kcal) || 0).filter(Boolean);
+  const ix = n => cx.findIndex(c => c.n === n), low = Nutricion.ctxMenos(cx), kc = E.ctx.map((n, k) => +(cx[E.exc.has(k) && low >= 0 ? low : ix(n)]?.kcal) || 0).filter(Boolean), maxE = conExc ? Nutricion.excMax() : 0;
   const filas = [...Array(7)].map((_, k) => { const f = sumaDias(ln, k), ci = ix(E.ctx[k]), col = ci >= 0 ? COL[ci % COL.length] : '#DDE1EA';
     return `<div class="og-f"><span class="og-d"><b>${DSEM[k]}</b><small>${fecha(f).getDate()}</small></span>
-      ${cx.length ? `<label class="og-c" style="--c:${col}"><select data-org="ctx" data-l="${ln}" data-k="${k}" aria-label="Tipo de día del ${DSEM_L[k]}"><option value="">Aún no lo sé</option>${cx.map(c => `<option value="${esc(c.n)}" ${c.n === E.ctx[k] ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select><span class="og-cv">${esc(E.ctx[k] || 'Aún no lo sé')}</span><span class="og-ch">▾</span></label>` : `<span class="grow og-dn">${DSEM_L[k]}</span>`}
+      ${cx.length ? `<label class="og-c" style="--c:${col}"><select data-org="ctx" data-l="${ln}" data-k="${k}" aria-label="Tipo de día del ${DSEM_L[k]}"><option value="">Aún no lo sé</option>${cx.map(c => `<option value="${esc(c.n)}" ${c.n === E.ctx[k] ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select><span class="og-cv">${esc(E.ctx[k] || 'Aún no lo sé')}${E.exc.has(k) && low >= 0 && cx[low].n !== E.ctx[k] ? `<small>cuenta como ${esc(cx[low].n)}</small>` : ''}</span><span class="og-ch">▾</span></label>` : `<span class="grow og-dn">${DSEM_L[k]}</span>`}
       ${conEnt ? `<button type="button" class="og-b${E.ent.has(k) ? ' on' : ''}" data-act="orgT" data-c="ent" data-l="${ln}" data-k="${k}" aria-pressed="${E.ent.has(k)}" aria-label="Entreno el ${DSEM_L[k]}">🏋️</button>` : ''}
       ${conExc ? `<button type="button" class="og-b ex${E.exc.has(k) ? ' on' : ''}" data-act="orgT" data-c="exc" data-l="${ln}" data-k="${k}" aria-pressed="${E.exc.has(k)}" aria-label="Exceso el ${DSEM_L[k]}">🍷</button>` : ''}</div>`; }).join('');
   const prev = orgDe(sumaDias(ln, -7)) || planDe(sumaDias(ln, -7));
@@ -3526,7 +3526,8 @@ function vOrgSemana(ln) {
   return `<div class="card stack og"><span class="chk-ey" style="color:#8A6B00">2 · Tu semana que empieza · ${esc(fCorta(ln))} – ${esc(fCorta(sumaDias(ln, 6)))}</span><h2 class="og-t">Organiza tu semana</h2>
     ${prev ? `<button type="button" class="btn sm ghost" data-act="orgCopiar" data-l="${ln}" style="align-self:flex-start">📋 Igual que la semana pasada</button>` : ''}
     ${sinCx}<div class="og-cab"><span style="width:42px"></span><span class="grow">${cx.length ? 'Tipo de día' : ''}</span>${conEnt ? '<span class="og-cb">Entreno</span>' : ''}${conExc ? '<span class="og-cb">Exceso</span>' : ''}</div>${filas}
-    <div class="row" style="gap:6px;flex-wrap:wrap">${conEnt && dpw ? `<span class="og-res nv">${E.ent.size} de ${dpw} entrenos</span>` : ''}${conExc ? `<span class="og-res gd">${E.exc.size} ${E.exc.size === 1 ? 'exceso' : 'excesos'}</span>` : ''}${kc.length ? `<span class="og-res">≈ ${fmtNum(Math.round(kc.reduce((a, b) => a + b, 0) / kc.length), 0)} kcal/día</span>` : ''}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${conEnt && dpw ? `<span class="og-res nv">${E.ent.size} de ${dpw} entrenos</span>` : ''}${conExc ? `<span class="og-res gd">${E.exc.size} de ${maxE} ${maxE === 1 ? 'exceso' : 'excesos'}</span>` : ''}${kc.length ? `<span class="og-res">≈ ${fmtNum(Math.round(kc.reduce((a, b) => a + b, 0) / kc.length), 0)} kcal/día</span>` : ''}</div>
+    ${conExc && maxE ? `<span class="og-ex"><b>Un exceso ocupa el sitio de una comida.</b> Ese día cuenta como el de menos calorías, aunque trabajes o entrenes. Así te cuadra la semana.</span>` : ''}
     <span class="small muted">Si algún día cambia, lo cambias en Nutrición tocando tu tipo de día.</span></div>`;
 }
 function vCheckin(enHoy) {
@@ -12492,7 +12493,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v728';
+const APP_VER = 'v729';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -13194,11 +13195,11 @@ document.addEventListener('click', async e => {
     case 'sheetSeguir': $('#sheet-aviso')?.remove(); break;
     case 'sheetDescartar': cerrarSheet(); break;
     case 'aDiasN': await pasarADiasN(); break;
-    case 'orgT': { const E = orgEstado(b.dataset.l), k = +b.dataset.k, st = b.dataset.c === 'ent' ? E.ent : E.exc; st.has(k) ? st.delete(k) : st.add(k);
+    case 'orgT': { const E = orgEstado(b.dataset.l), k = +b.dataset.k, st = b.dataset.c === 'ent' ? E.ent : E.exc; if (b.dataset.c === 'exc' && !st.has(k) && st.size >= Nutricion.excMax()) { toast(`Ya tienes ${st.size === 1 ? 'tu exceso' : 'tus ' + st.size + ' excesos'} de la semana. Quita uno si quieres cambiarlo de día.`); break; } st.has(k) ? st.delete(k) : st.add(k);
       if (b.dataset.c === 'ent' && st.has(k) && !E.ctx[k]) { const cx = Nutricion.ctxDe(S.d.nutri || { plan: [] }), j = cx.findIndex(c => /entren/i.test(c.n) && !/no entren|sin entren/i.test(c.n)); if (j >= 0) E.ctx[k] = cx[j].n; }
       render(); break; }
     case 'orgCopiar': { const ln = b.dataset.l, o = orgDe(sumaDias(ln, -7)) || {}, pl = planDe(sumaDias(ln, -7)), E = orgEstado(ln);
-      E.ctx = [...Array(7)].map((_, k) => o.ctx?.[k] || ''); E.exc = new Set(o.exceso || []); E.ent.clear(); (pl?.dias || o.entreno || []).forEach(k => E.ent.add(k)); render(); toast('Copiada tu semana pasada: cambia lo que sea distinto'); break; }
+      E.ctx = [...Array(7)].map((_, k) => o.ctx?.[k] || ''); E.exc = new Set((o.exceso || []).slice(0, Nutricion.excMax())); E.ent.clear(); (pl?.dias || o.entreno || []).forEach(k => E.ent.add(k)); render(); toast('Copiada tu semana pasada: cambia lo que sea distinto'); break; }
     case 'planDia': { const k = +b.dataset.k, l = b.dataset.l; S.planSel ||= {}; const st = S.planSel[l] ||= new Set(); st.has(k) ? st.delete(k) : st.add(k); b.setAttribute('aria-pressed', st.has(k)); break; }
     case 'planGuardar': await guardarPlanSemana(b.dataset.l, [...(S.planSel?.[b.dataset.l] || [])]); break;
     case 'estadoAl': Acomp.formEstado(); break;
