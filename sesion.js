@@ -34,9 +34,27 @@ const Ses = {
     if (l.length > 1 && l.every(u => u.kg != null && +u.kg === +l[0].kg && u.repeticiones != null)) return `<span class="se-ult">La última vez: <b>${fmtNum(l[0].kg, 2)} kg × ${l.map(u => u.repeticiones).join(', ')}</b></span>`;
     return `<span class="se-ult">La última vez: <b>${l.map(u => esc(u.kg != null && u.repeticiones != null ? `${fmtNum(u.kg, 2)} kg × ${u.repeticiones}` : u.kg != null ? `${fmtNum(u.kg, 2)} kg` : `${u.repeticiones}`)).join(', ')}</b></span>`;
   },
+  /* El maniquí señala el músculo objetivo que Jesús puso en el ejercicio (su lámina): azul = lo que trabajas; se vuelve oro con cada serie.
+     [figura, capas, altura del foco en la imagen]. Lo que la figura no puede enseñar (p. ej. la espalda de ella) sale con su propia lámina en círculo. Al tocarlo se ve la lámina en grande */
+  EL: { gluteo: ['esp', 'gluteo', 372], isquios: ['esp', 'isquios', 512], gemelos: ['esp', 'gemelos', 672], lumbares: ['esp', 'lumbar', 280], dorsales: ['esp', 'dorsal', 250], escapular: ['esp', 'escapular', 190], 'hombro-posterior': ['esp', 'hombro', 185], triceps: ['esp', 'brazo', 235], cuadriceps: ['fre', 'cuadriceps', 480], aductores: ['fre', 'aductor', 460], abdominales: ['fre', 'abdomen', 300], oblicuos: ['fre', 'oblicuo', 285], pectoral: ['fre', 'pecho', 200], 'hombro-anterior': ['fre', 'hombro', 190], 'hombro-medio': ['fre', 'hombro', 190], biceps: ['fre', 'brazo', 245], antebrazo: ['fre', 'antebrazo', 320],
+    'cadena-posterior': ['esp', 'espalda gluteo isquios gemelos', 0], 'cadena-anterior': ['fre', 'pecho abdomen cuadriceps tibial', 0], 'tren-inferior': ['fre', 'cuadriceps aductor tibial', 0], 'tren-superior': ['fre', 'pecho hombro brazo antebrazo abdomen', 0], 'cuerpo-completo': ['fre', 'pecho hombro brazo abdomen cuadriceps tibial', 0] },
+  ELLA: { gemelos: ['gemelos', 610], cuadriceps: ['piernas', 440], aductores: ['aductor', 430], abdominales: ['abdomen', 290], oblicuos: ['oblicuo', 285], pectoral: ['pecho', 190], 'hombro-anterior': ['hombro', 185], 'hombro-medio': ['hombro', 185], biceps: ['biceps', 245], antebrazo: ['antebrazo', 315], 'cadena-anterior': ['pecho abdomen piernas gemelos', 0], 'tren-inferior': ['piernas gemelos', 0], 'tren-superior': ['pecho hombro brazo abdomen', 0], 'cuerpo-completo': ['pecho hombro brazo abdomen piernas gemelos', 0] },
+  /* Dónde empieza y acaba cada zona en su imagen (% de alto): el oro sube por el músculo según las series hechas */
+  ALTO: {'esp_brazo':[22.3,34.3],'esp_dorsal':[24.9,34.8],'esp_escapular':[9.4,28.9],'esp_espalda':[9.4,38.2],'esp_gemelos':[70.4,91.0],'esp_gluteo':[38.0,51.9],'esp_hombro':[16.5,23.5],'esp_isquios':[51.7,70.6],'esp_lumbar':[28.1,38.2],'fre_abdomen':[24.9,45.5],'fre_aductor':[45.8,61.9],'fre_antebrazo':[31.1,44.4],'fre_brazo':[23.6,33.7],'fre_cuadriceps':[39.8,67.4],'fre_hombro':[16.6,25.4],'fre_oblicuo':[26.7,38.1],'fre_pecho':[16.7,25.1],'fre_tibial':[67.2,90.6],'muj_abdomen':[28.3,45.4],'muj_aductor':[44.9,61.9],'muj_antebrazo':[33.5,47.3],'muj_biceps':[25.6,37.3],'muj_brazo':[25.6,41.6],'muj_gemelos':[68.9,91.4],'muj_hombro':[18.9,28.6],'muj_oblicuo':[30.3,42.0],'muj_pecho':[19.1,27.8],'muj_piernas':[41.3,69.2]},
+  musculo(e) {
+    const ej = ejDe(e), propia = ej.musculo_img_url || ''; let k = laminaDe(propia); if (!k && propia) return { img: propia, nom: ej.musculo || '' };
+    if (!k) try { k = laminaSugerida(ej.nombre || '', ej.musculo || ''); } catch (er) { } if (!k) return null;
+    const f = Portada.sexo() === 'm' ? this.ELLA[k] && ['muj', ...this.ELLA[k]] : this.EL[k]; return { k, nom: laminaNombre(k), img: propia || laminaUrl(k), f: f || null };
+  },
+  /* cerca = recortado y centrado en el músculo (junto al título); si no, la figura entera (descanso) */
+  maniqui(m, cerca) {
+    if (!m) return ''; if (!m.f) return `<span class="se-lam"><img src="${esc(m.img)}" alt=""></span>`;
+    const [fig, zs, y] = m.f, im = (n, c) => `<img src="img/entreno/${fig}_${n}.webp" alt=""${c ? ` class="${c}"` : ''}>`, w = { esp: 361, fre: 387, muj: 345 }[fig], an = y ? 158 : 92, es = an / w, Z = zs.split(' ');
+    return `<span class="en-fig ${fig}" aria-hidden="true"${cerca ? ` style="width:${an}px;top:${Math.round(y ? 58 - y * es : /^(piernas|cuadriceps)/.test(zs) ? -92 : -10)}px"` : ''}>${im('base')}${Z.map(z => im(z, 'azul') + im(z, 'oro').replace('<img', `<img style="--t:${(this.ALTO[`${fig}_${z}`] || [0, 100])[0]}%;--b:${(this.ALTO[`${fig}_${z}`] || [0, 100])[1]}%"`)).join('')}</span>`;
+  },
   ejercicio(o) {
-    const { e, i, ej, sp, tandas, om, com } = o, L = this.ejs(), zs = Portada.zonas({ bloques_sesion: [{ tipo: 'fuerza', ejercicios_sesion: [e] }] });
-    return `<div class="card ex se-ex${om ? ' omitido' : ''}" id="ex-${e.id}">${this.tit(`Ejercicio ${i} de ${L.length}`, ej.nombre || 'Ejercicio', (coachEnSes() ? `<button type="button" class="btn sm ghost" data-act="edEjSes" data-id="${e.id}" aria-label="Modificar este ejercicio">✎</button>` : '') + (zs.length ? Portada.figura(zs, 'oro') : ''))}
+    const { e, i, ej, sp, tandas, om, com } = o, L = this.ejs(), mu = this.musculo(e);
+    return `<div class="card ex se-ex${om ? ' omitido' : ''}" id="ex-${e.id}">${this.tit(`Ejercicio ${i} de ${L.length}`, ej.nombre || 'Ejercicio', (coachEnSes() ? `<button type="button" class="btn sm ghost" data-act="edEjSes" data-id="${e.id}" aria-label="Modificar este ejercicio">✎</button>` : '') + (mu ? `<button type="button" class="se-mu${mu.f ? '' : ' lam'}" data-act="verImagen" data-src="${esc(mu.img)}" aria-label="Músculo objetivo: ${esc(mu.nom)}. Ver en grande">${this.maniqui(mu, true)}</button>` : ''))}
       <div class="se-cu"><div class="se-a">${om ? bannerOmitido(om, true) : ''}<div class="se-foto">${o.arriba}</div>${e.nota ? `<div class="ob-je se-je"><img src="icons/coach.jpg" alt="Jesús"><p>${esc(e.nota)}</p></div>` : ''}</div>
       <div class="se-b">${this.pauta(o)}${e.aproximacion_631 ? vAprox(e) : ''}
         ${tandas ? Tandas.vista(e, ej, sp) : `<div class="sets">${o.filas}</div>`}
@@ -53,7 +71,7 @@ const Ses = {
   pintar(P) {
     if (!this.on()) return; const seg = document.getElementById('se-seg'), A = P.map(x => this.avance(x));
     if (seg) seg.innerHTML = P.map((x, i) => `<i class="${i === S.paso && Guia.activo() ? 'ya' : ''}"><u style="width:${Math.round((A[i] ?? (i < S.paso || S.sesion.finMin ? 1 : 0)) * 100)}%"></u></i>`).join('');
-    document.querySelectorAll('#ses-pasos .se-ex').forEach(x => { const a = this.avance(x) || 0; x.style.setProperty('--o', a ? .25 + a * .75 : 0); x.classList.toggle('hecho', a === 1); });
+    document.querySelectorAll('#ses-pasos .se-ex').forEach(x => { const a = this.avance(x) || 0; x.style.setProperty('--o', a); x.classList.toggle('hecho', a === 1); });
     const ant = document.getElementById('se-ant'), b = document.getElementById('se-sig'); if (!b) return; const i = S.paso || 0, fin = i >= P.length - 1, hecho = A[i] == null || A[i] === 1;
     ant.hidden = i === 0; b.textContent = fin ? (S.sesion.finMin ? 'Volver a mi semana' : 'Terminar entreno') : `Siguiente: ${P[i + 1].dataset.pasoT || 'siguiente'}`; b.classList.toggle('suave', !hecho);
   },
@@ -86,14 +104,14 @@ const Ses = {
     const dentro = /entre tandas/.test(lbl), px = dentro ? [es, n] : this.prox(es, n);
     if (!px) { const P = Guia.pasos(), a = document.getElementById('ex-' + es)?.closest('.paso-u'), i = P.indexOf(a); if (i < 0 || i >= P.length - 1) { toast('Era la última serie. ¡Hecho!'); return true; } }
     const e2 = px ? L.find(x => x.id === +px[0]) : null, otro = !px || +px[0] !== +es, cad = (S.nav?.cadena?.[es] || []).includes(+px?.[0]), ej2 = e2 ? ejDe(e2) : null, v = i => i ? (i.value.trim() || i.dataset.plan || i.placeholder || '') : '';
-    let a, t, s = ''; const zs = Portada.zonas({ bloques_sesion: [{ tipo: 'fuerza', ejercicios_sesion: [e] }] });
+    let a, t, s = '';
     if (!px) { const P = Guia.pasos(), i = P.indexOf(document.getElementById('ex-' + es)?.closest('.paso-u')); a = 'Ahora'; t = P[i + 1]?.dataset.pasoT || 'Lo siguiente'; }
     else if (dentro) { a = `Sigues en la serie ${n}`; t = ejDe(e).nombre || ''; }
     else { const kg = v(document.getElementById(`kg-${px[0]}-${px[1]}-0`)), rp = v(document.getElementById(`rp-${px[0]}-${px[1]}-0`)), N = S.nav?.series?.[px[0]] || e2.series, q = /\d/.test(kg) ? `${kg} kg${/\d/.test(rp) ? ` × ${rp}` : ''}` : /\d/.test(rp) ? `${rp} repeticiones` : '';
       if (otro) { a = cad ? 'Ahora, el que va unido' : 'Ahora'; t = ej2.nombre || ''; s = `Serie ${px[1]} de ${N}${q ? `: ${q}` : ''}`; } else { a = `Después, serie ${px[1]} de ${N}`; t = q || ej2.nombre || ''; } }
     const nota = e2?.nota || '', foto = ej2?.imagen_url || '', a1 = dentro ? null : this.avance(document.getElementById('ex-' + es) || document.body);
-    z.pasa = otro && !cad; el.classList.add('se'); el.style.setProperty('--o', a1 == null ? .6 : .25 + a1 * .75);
-    $('#t-tit').textContent = z.pasa ? 'Ejercicio hecho' : 'Descansa'; $('#t-fig').innerHTML = Portada.figura(zs, 'oro');
+    z.pasa = otro && !cad; el.classList.add('se'); el.style.setProperty('--o', a1 == null ? this.avance(document.getElementById('ex-' + es)) || 0 : a1);
+    $('#t-tit').textContent = z.pasa ? 'Ejercicio hecho' : 'Descansa'; $('#t-fig').innerHTML = this.maniqui(this.musculo(e), false);
     $('#t-prox').innerHTML = `<div class="se-px">${foto ? `<img src="${esc(foto)}" alt="" onerror="this.remove()">` : ''}<span class="grow"><small>${esc(a)}</small><b>${esc(t)}</b>${s ? `<span>${esc(s)}</span>` : ''}</span></div>${nota ? `<p>Jesús: ${esc(nota)}</p>` : ''}`;
     $('#timer [data-tm=skip]').textContent = 'Empezar ya'; return false;
   },

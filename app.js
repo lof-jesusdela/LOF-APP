@@ -2025,7 +2025,7 @@ function vEjercicio(e, i, ro) {
     /* Diseño de casillas: músculo en la esquina de la foto; Series y Método en dorado; un ajuste sencillo (silla, polea, banco…) en número
        grande; varios ajustes en chips; agarre y material con su foto («Material», sin decir cuál). El descanso de tandas va como siempre. */
     const lam = laminaDe(ej.musculo_img_url);
-    const mus = ej.musculo_img_url ? `<button class="ex-mus" data-act="verImagen" data-src="${esc(ej.musculo_img_url)}" aria-label="Ver músculo objetivo"><img src="${esc(ej.musculo_img_url)}" alt="Músculo objetivo${lam ? ': ' + esc(laminaNombre(lam)) : ''}" loading="lazy" onerror="this.parentNode.hidden=true"></button>` : ej.musculo ? `<div class="ex-mus ex-mus-t small">${esc(ej.musculo)}</div>` : '';
+    const mus = ses && Ses.musculo(e) ? '' : ej.musculo_img_url ? `<button class="ex-mus" data-act="verImagen" data-src="${esc(ej.musculo_img_url)}" aria-label="Ver músculo objetivo"><img src="${esc(ej.musculo_img_url)}" alt="Músculo objetivo${lam ? ': ' + esc(laminaNombre(lam)) : ''}" loading="lazy" onerror="this.parentNode.hidden=true"></button>` : ej.musculo ? `<div class="ex-mus ex-mus-t small">${esc(ej.musculo)}</div>` : '';
     const foto = ej.imagen_url ? `<div class="ex-foto"><button class="ex-f" data-act="verImagen" data-src="${esc(ej.imagen_url)}" aria-label="Ver imagen del ejercicio"><img src="${esc(ej.imagen_url)}" alt="${esc(ej.nombre)}" loading="lazy" onerror="this.parentNode.hidden=true"></button><span class="ex-vid">${vid}</span>${mus}</div>` : `<div class="ex-vid-fila">${vid}${mus}</div>`;
     const ms = Tandas.metodosSeries(e), sr = x => x.de === x.a ? `${x.de}ª` : `${x.de}ª–${x.a}ª`;
     const T = [];   // casillas
@@ -12492,7 +12492,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v726';
+const APP_VER = 'v727';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
