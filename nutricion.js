@@ -267,12 +267,14 @@ const Nutricion = (() => {
   function vOpciones(n, d) {
     const x = docDe(n, 'menus'), M = (x?.datos?.menus || []).filter(m => (m.ops || []).length), l = ctxDe(n), i = ctxHoy(n), c = l[i], p = prioridad(d);
     const mImg = (x?.imagenes || []).length || x?.contenido, ver = tiene(x) ? '<button class="linkbtn small" data-act="nuDoc" data-k="menus" style="align-self:flex-start">Ver todos mis menús</button>' : '';
+    const nv = !esPrev() && typeof Platos !== 'undefined'; if (nv && !M.length) return Platos.ideas({ x, url: n.url, texto: !!x?.contenido, momentos: [], ops: [] });
     if (!M.length) return `<section class="section"><div class="card stack"><h2>Mis opciones de partida</h2>${mImg ? '<p class="small muted" style="margin:0">Tus opciones están en las láminas de tus menús.</p><button class="btn ghost" data-act="nuDoc" data-k="menus">Ver mis menús</button>' : '<p class="small muted" style="margin:0">Jesús está preparando tus ejemplos. El resto de tu plan ya lo tienes aquí.</p>'}</div></section>`;
     const P = comidasPlan(c || l[0], +(c || l[0])?.ing || comidasDia(d?.servicio)), pt = norm((p?.t || '') + ' ' + (p?.x || '')), dePri = p ? RE_ING.find(([re]) => re.test(norm(p.t)))?.[1] || RE_ING.find(([re]) => re.test(pt))?.[1] : null;
     const hay = nm => M.some(m => norm(m.ing) === norm(nm)), ahora = P.items[comidaAhora(P)]?.n, momentos = [...new Set(M.map(m => m.ing).filter(Boolean))];
     const mom = S.nOpM && hay(S.nOpM) ? S.nOpM : dePri && hay(dePri) ? dePri : ahora && hay(ahora) ? ahora : momentos[0] || '';
     const mios = M.filter(m => norm(m.ing) === norm(mom)), suyo = c ? mios.filter(m => norm(m.ctx) === norm(c.n)) : [], gen = mios.filter(m => !m.ctx), base = suyo.length ? suyo : gen.length ? gen : c ? [] : mios;
     const ops = base.flatMap(m => m.ops.map(o => ({ ...o, _c: !c && m.ctx ? m.ctx : '' }))), eq = tiene(docDe(n, 'equivalencias')), kP = Math.max(0, P.items.findIndex(z => norm(z.n) === norm(mom)));
+    if (nv) return Platos.ideas({ x, url: n.url, mom, momentos, ops, eq, kP, ver, ctx: c?.n || '' });
     return `<section class="section"><div class="card stack"><h2>Mis opciones de partida</h2>
       ${momentos.length > 1 ? `<div class="chips" role="group" aria-label="Comida">${momentos.map(m => `<button class="pill ${norm(m) === norm(mom) ? 'blue' : ''}" data-act="nuOpM" data-m="${esc(m)}" aria-pressed="${norm(m) === norm(mom)}">${esc(m)}</button>`).join('')}</div>` : ''}
       ${ops.length ? `<div class="nu-ops">${ops.slice(0, 3).map(o => `<details class="nu-op"><summary><b>${esc(o.n || 'Opción')}</b>${o._c ? `<small class="muted">${esc(o._c)}</small>` : `<small class="muted">${esc((o.ingr || []).map(z => z.n).slice(0, 4).join(', '))}</small>`}</summary>${(o.ingr || []).length ? `<ul class="small">${o.ingr.map(z => `<li>${esc(z.n)}${z.q ? ' · ' + cantTxt(z.n, z.q) : ''}</li>`).join('')}</ul>` : ''}${o.prep ? `<p class="small muted" style="margin:6px 0 0">${esc(o.prep)}</p>` : ''}</details>`).join('')}</div>` : `<p class="small muted" style="margin:0">Jesús está preparando tus ejemplos para «${esc(c?.n || '')}». Mientras, tienes los de tus otros días en tus menús.</p>`}
@@ -285,7 +287,7 @@ const Nutricion = (() => {
     const calc = adapta ? `<section class="section" id="nu-calcu"><div class="card stack"><h2>${ICO_CALC} Calculadora de macros</h2><p class="small muted" style="margin:0">Elige alimentos y te calculo las cantidades para tu día.</p>${adapta}</div></section>` : '';
     /* v731: la portada de Nutrición del alumno. La calculadora es ahora «Crea tu plato», paso a paso; en la vista previa del coach sigue la de siempre */
     if (!prev && typeof Platos !== 'undefined') { const I = Platos.inicio(d, prioridad(d));
-      return I.cab + tarjetaTemporal(d) + vRegistroFoco(n, d) + vMetab(n, 'ctx') + vOpciones(n, d) + I.semana + `<section class="section" style="gap:8px">${abre('plan', 'Mi plan completo', 'Objetivo, documentos, menús y acuerdos', vMetab(n, 'obj') + vDocs(docs) + vIncAlumno(n, d) + vAcuerdoAlumno(n, d) + vFase(d))}${abre('comidas', 'Mi diario de comidas', 'Lo que has apuntado estos días', vDiario(n, d) || '<p class="small muted">Aún no has apuntado nada.</p>')}</section>`; }
+      return I.cab + vOpciones(n, d) + tarjetaTemporal(d) + vRegistroFoco(n, d) + vMetab(n, 'ctx') + I.semana + `<section class="en-sec np"><h2>Tu plan</h2>${abre('plan', 'Todo tu plan', 'Objetivo, documentos, menús y acuerdos', vMetab(n, 'obj') + vDocs(docs) + vIncAlumno(n, d) + vAcuerdoAlumno(n, d) + vFase(d))}${abre('comidas', 'Tu diario de comidas', 'Lo que has apuntado estos días', vDiario(n, d) || '<p class="small muted">Aún no has apuntado nada.</p>')}</section>`; }
     return vPrioridad(d, prev) + (prev ? '' : tarjetaTemporal(d)) + vOpciones(n, d) + vMetab(n, 'ctx') + calc +
       `<section class="section" style="gap:8px">
       ${prev ? '' : `<button type="button" class="card nu-pl nu-pl-b" data-act="nuSemana"><span class="grow"><b>Mi semana y lista de la compra</b><small>Organiza qué comes cada día</small></span><span class="nu-fl" aria-hidden="true">›</span></button>`}
@@ -320,18 +322,20 @@ const Nutricion = (() => {
         return `<div class="nu-cr" style="padding:8px 4px 2px"><div class="nu-mc" style="flex-direction:column;align-items:flex-start;gap:4px"><span><i style="background:#3B7BD8"></i>Proteína <b class="num">${r(+c.p || 0)} g</b></span><span><i style="background:#3F8A3F"></i>Hidratos <b class="num">${r(+c.c || 0)} g</b></span><span><i style="background:#C98A2E"></i>Grasas <b class="num">${r(+c.g || 0)} g</b></span></div><i class="nu-dn" style="background:conic-gradient(#3B7BD8 0 ${a}%,#3F8A3F ${a}% ${b}%,#C98A2E ${b}% 100%)"></i></div>${c.d ? `<p class="small muted" style="margin:6px 4px 0">${esc(c.d)}</p>` : ''}`; };
       const E = exceso(), usados = (orgSem(lunesDe(hoyISO()))?.exceso || []).length, maxE = excMax(), Pe = E ? comidasPlan(cx[he >= 0 ? he : hc] || cx[0], comidasDia((esPrev() ? S.ficha?.srv : S.d?.servicio))) : null;
       const dia = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' });
-      h += `<div class="card stack nu-ctxs">${parte ? '<h2>Mi día de hoy</h2>' : `<span class="eyebrow">Hoy · ${esc(dia)}</span>`}
+      const nv = parte === 'ctx' && !esPrev() && typeof Platos !== 'undefined', plg = nv ? ['<details class="nd-mas"><summary>Calorías, macros y tus otros días</summary><div class="stack">', '</div></details>'] : ['', ''];
+      h += `<div class="card stack nu-ctxs${nv ? ' nd' : ''}">${nv ? '' : parte ? '<h2>Mi día de hoy</h2>' : `<span class="eyebrow">Hoy · ${esc(dia)}</span>`}
         <label class="nu-hoy-sel" style="--cc:${hc >= 0 ? col(hc) : '#8C98B3'}"><select data-nuhoy aria-label="Tu tipo de día de hoy" ${S.vista || S.prueba ? 'disabled' : ''}>${hc < 0 ? '<option value="" selected>¿Qué día tienes hoy?</option>' : ''}${cx.map((c, i) => `<option value="${i}" ${i === hc ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select>
           <i class="nu-cx-d"></i><b class="grow">${hc >= 0 ? esc(cx[hc].n) : '¿Qué día tienes hoy?'}</b>${hc >= 0 && he < 0 ? `<b class="num" style="font-size:20px">${r(+cx[hc].kcal)}</b><small>kcal</small>` : ''}<span class="nu-hoy-ch">▾</span></label>
         <span class="small muted" style="margin-top:-4px">${hc >= 0 ? 'Tócalo para cambiarlo por otro de tus contextos' : 'Toca y elige el tuyo: así te calculo bien las cantidades'}</span>
         ${E ? `<div class="nu-exc"><b>Hoy tienes un exceso</b><span>Ocupa el sitio de una comida. ¿De cuál?</span><div class="chips">${Pe.items.map(z => `<button type="button" class="pill ${norm(E.com) === norm(z.n) ? 'gold' : ''}" data-act="nuExc" data-v="${esc(z.n)}" aria-pressed="${norm(E.com) === norm(z.n)}">${esc(z.n)}</button>`).join('')}</div>${he >= 0 ? `<span>El resto de tu día lo calculo como <b>${esc(cx[he].n)}</b>, el de menos calorías${he === hc ? '' : ', aunque hoy sea otro tipo de día'}. Así te cuadra la semana.</span>` : E.partido ? '<span>Hoy juegas, así que tu día se queda como está.</span>' : ''}<button type="button" class="linkbtn small" data-act="nuExcNo">Al final hoy no</button></div>` : ''}
+        ${nv && !E && !S.vista && hc >= 0 && usados < maxE ? `<button type="button" class="linkbtn small nu-exc-si" data-act="nuExcSi">Hoy voy a tener un exceso (llevas ${usados} de ${maxE})</button>` : ''}${plg[0]}
         ${he >= 0 ? (() => { const ke = Pe.items.findIndex(z => norm(z.n) === norm(E.com)), re = Pe.items.filter((z, i) => i !== ke), su = m => re.reduce((t, z) => t + (+z[m] || 0), 0); return ke < 0 || !re.length ? macros(cx[he]) : `<b class="nu-exc-r">Para ${re.length === 1 ? 'tu otra comida' : `tus otras ${re.length} comidas`}, en total</b>` + macros({ p: su('p'), c: su('c'), g: su('g') }); })() : hc >= 0 ? macros(cx[hc]) : ''}
-        ${!E && !esPrev() && !S.vista && hc >= 0 && usados < maxE ? `<button type="button" class="linkbtn small nu-exc-si" data-act="nuExcSi">Hoy voy a tener un exceso (llevas ${usados} de ${maxE})</button>` : ''}
+        ${!nv && !E && !esPrev() && !S.vista && hc >= 0 && usados < maxE ? `<button type="button" class="linkbtn small nu-exc-si" data-act="nuExcSi">Hoy voy a tener un exceso (llevas ${usados} de ${maxE})</button>` : ''}
         ${cx.length > 1 ? `<details class="nu-otros"><summary class="small"><b>Tus otros contextos</b> · ${cx.length - (hc >= 0 ? 1 : 0)}</summary><div class="nu-cl" style="margin-top:8px">${cx.map((c, i) => i === hc ? '' : `<details class="nu-cx" style="--cc:${col(i)}"><summary><i class="nu-cx-d"></i><b class="grow">${esc(c.n)}</b><span class="nu-cx-b"><i style="width:${Math.max(8, +c.kcal / kmax * 100)}%"></i></span><b class="num">${r(+c.kcal)}</b><small class="muted">kcal</small></summary>${macros(c)}</details>`).join('')}</div></details>` : ''}
-        ${parte && tot && exc0 > 0 ? `<p class="small muted" style="margin:0">Tus excesos ya están contados aparte: por eso tus días suman menos que tu media de ${r(tot * (1 - def / 100))} kcal.</p>` : ''}
+        ${parte && tot && exc0 > 0 ? `<p class="small muted" style="margin:0">Tus excesos ya están contados aparte: por eso tus días suman menos que tu media de ${r(tot * (1 - def / 100))} kcal.</p>` : ''}${plg[1]}
         ${!parte && media ? `<div class="nu-media"><b class="num">≈ ${r(media)}</b> kcal/día de media en tu semana tipo</div>` : ''}</div>`;
     }
-    return `<section class="section">${h}</section>`;
+    return parte === 'ctx' && !esPrev() ? `<section class="en-sec"><h2>Tu día</h2>${h}</section>` : `<section class="section">${h}</section>`;
   }
   /* Banner visible justo encima de la calculadora: toda la tarjeta abre la planificación */
   const vBtnSemana = () => `<section class="section"><button type="button" class="nu-semb" data-act="nuSemana"><span class="nu-semb-i">🗓</span><span class="grow"><b>Mi semana y Lista de la Compra</b><small>Organiza qué comes cada día y te saco la lista de la compra</small></span><span class="nu-semb-f">›</span></button></section>`;
@@ -413,7 +417,7 @@ const Nutricion = (() => {
   }
   /* «Arroz blanco cocido 145 g (≈ ¾ taza)»: cantidad legible con su medida casera si el alimento está en la base */
   function cantTxt(nombre, q) {
-    const m = /(\d+(?:[.,]\d+)?)\s*(g|gr|gramos)\b/i.exec(q || ''), a = m && buscaAli(nombre);
+    const m = /(\d+(?:[.,]\d+)?)\s*(g|gr|gramos)\b/i.exec(q || ''), a = m && (typeof Platos !== 'undefined' ? Platos.alim(nombre) : buscaAli(nombre));
     return a && numero(m[1]) > 0 ? `<b>${esc(Medida.txt(a, numero(m[1])))}</b> <span class="muted">(${esc(q)})</span>` : esc(q || '');
   }
   /* Opciones del plan (menús estructurados) para un contexto y una comida */
@@ -670,6 +674,8 @@ const Nutricion = (() => {
       case 'nuDia': S.nDia = b.dataset.f; render(); break;
       case 'nuNCom': try { localStorage.setItem('lof-ncom', b.dataset.n); } catch (err) { /* sin almacenamiento */ } render(); break;
       case 'plCrear': Platos.crear(b.dataset.m ? { mom: b.dataset.m } : {}); break;
+      case 'plEnsena': if (!Platos.ensena()) { S.tab = 'coach'; render(); window.scrollTo(0, 0); } break;
+      case 'plIdea': Platos.idea(+b.dataset.i); break;
       case 'plCarps': Platos.carpetas(); break;
       case 'nuCarp': galeriaCarp(b.dataset.m, ''); break;
       case 'nuCarpFil': galeriaCarp(b.dataset.m, b.dataset.c); break;

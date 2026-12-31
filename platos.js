@@ -13,7 +13,7 @@ const Platos = (() => {
     [/tortitas de arroz/i, 'tortitas-arroz'], [/tortitas de ma[ií]z/i, 'tortitas-maiz'], [/arroz integral/i, 'integral'], [/arroz/i, 'arroz'], [/pasta|macarr/i, 'pasta'], [/[ñn]oqui/i, 'noquis'], [/quinoa|cusc[uú]s/i, 'quinoa'], [/pan integral/i, 'pan-integral'], [/^pan |biscote/i, 'pan'], [/avena \(|copos|muesli|cereales|harina de avena/i, 'copos'], [/wrap/i, 'wrap'], [/galleta/i, 'galletas'], [/patata|yuca/i, 'patata'], [/boniato/i, 'boniato'], [/lenteja/i, 'lentejas'], [/garbanzo/i, 'garbanzos'], [/alubia|soja en grano/i, 'alubias'], [/ma[ií]z/i, 'maiz'],
     [/pl[aá]tano/i, 'platano'], [/manzana/i, 'manzana'], [/mandarina/i, 'mandarina'], [/naranja/i, 'naranja'], [/fresa/i, 'fresas'], [/frambuesa/i, 'frambuesas'], [/ar[aá]ndano/i, 'arandanos'], [/uvas/i, 'uvas'], [/pera$/i, 'pera'], [/kiwi/i, 'kiwi'], [/melocot|nectarina|albaricoque/i, 'melocoton'], [/pi[ñn]a/i, 'pina'], [/mango/i, 'mango'], [/sand[ií]a/i, 'sandia'], [/mel[oó]n/i, 'melon'], [/cereza/i, 'cerezas'], [/ciruela/i, 'ciruela'], [/higo/i, 'higos'], [/granada/i, 'granada'], [/d[aá]til/i, 'datiles'], [/pasas/i, 'pasas'], [/mermelada/i, 'mermelada'], [/miel/i, 'miel'],
     [/leche de coco/i, 'yogur'], [/aceite/i, 'aceite'], [/aguacate/i, 'aguacate'], [/guacamole/i, 'verde'], [/hummus/i, 'hummus'], [/crema de/i, 'crema'], [/nueces/i, 'nueces'], [/almendra|frutos secos/i, 'almendras'], [/cacahuete/i, 'cacahuetes'], [/pistacho/i, 'pistachos'], [/anacardo/i, 'anacardos'], [/avellana/i, 'avellanas'], [/semilla/i, 'semillas'], [/aceituna/i, 'aceitunas'], [/chocolate/i, 'chocolate'], [/cacao/i, 'cacao'], [/coco/i, 'coco'], [/mantequilla/i, 'mantequilla'], [/mayonesa|nata|philadelphia/i, 'yogur'],
-    [/cottage|reques|batido|yogur|k[eé]fir/i, 'yogur'], [/burgos|mozzarella (fresca|rall)|cabra/i, 'queso-fresco'], [/queso|gouda|mozzarella/i, 'queso'], [/bebida/i, 'bebida'], [/leche/i, 'leche'], [/champi/i, 'champinones'], [/zanahoria|calabaza/i, 'zanahoria'], [/tomate/i, 'tomates'], [/espinaca/i, 'espinacas'], [/calabac/i, 'calabacin'], [/verdura/i, 'brocoli']];
+    [/cottage|reques|batido|yogur|k[eé]fir/i, 'yogur'], [/burgos|mozzarella (fresca|rall)|cabra/i, 'queso-fresco'], [/queso|gouda|mozzarella/i, 'queso'], [/bebida/i, 'bebida'], [/leche/i, 'leche'], [/champi/i, 'champinones'], [/zanahoria|calabaza/i, 'zanahoria'], [/tomate/i, 'tomates'], [/espinaca/i, 'espinacas'], [/calabac/i, 'calabacin'], [/verdura|br[oó]coli/i, 'brocoli'], [/merluza|bacalao|lubina|rape|lenguado|emperador|pescado/i, 'merluza'], [/pollo|pavo|pechuga/i, 'pollo'], [/lechuga|ensalada|r[uú]cula|can[oó]nigo/i, 'espinacas'], [/\bpan\b|tostada/i, 'pan'], [/avena/i, 'copos'], [/jam[oó]n/i, 'serrano'], [/pera/i, 'pera']];
   const img = n => DIR + (IMG.find(([re]) => re.test(n || ''))?.[1] || 'plato-vacio') + '.webp', hayImg = n => IMG.some(([re]) => re.test(n || ''));
   /* «Pollo (pechuga) en crudo» → «Pollo» + «pechuga, en crudo»: el nombre corto se lee de un vistazo y cómo se pesa no se pierde */
   function nombre(n) {
@@ -176,20 +176,63 @@ const Platos = (() => {
     } else if (p?.foto) bot = '<div class="ni-bt"><button type="button" class="btn" data-act="nuFoto7">Apuntar mi comida de hoy</button></div>';
     const t = norm(p?.t || ''), T = creaciones(), h = new Date().getHours(), im = /cen(a|ar)\b/.test(t) ? '_cena' : /desayun/.test(t) ? '_desayuno' : /meriend|picot|picar|fruta|snack/.test(t) ? '_merienda' : /comida|almuerz/.test(t) ? '_comida' : h < 11 ? '_desayuno' : h < 17 ? '_comida' : h < 20 ? '_merienda' : '_cena';
     const cor = P && !P.antes ? `<button type="button" class="en-blo ni-pro" data-act="tab" data-t="proceso"><b>Tu proceso: semana ${P.vS}${P.sinFin || P.semana > P.total ? '' : ` de ${P.vT}`}</b>${OB_FL}<span class="ni-v"><i style="width:${P.sinFin ? 50 : Math.max(4, P.pctTotal)}%"></i></span></button>` : '';
-    const lun = lunesDe(hoy), org = (d.org || []).find(x => x.semana_inicio === lun)?.datos, hayO = (org?.ctx || []).some(Boolean), ens = (d.nutri?.comidas || []).some(x => x.compartido && x.fecha >= lun), tar = (ok, at, n, sub) => `<button type="button" class="ni-ta${ok ? ' ok' : ''}" ${at}><span class="ni-ch">${V('M5 12.500l4.500 4.500L19 7.500')}</span><span class="grow"><b>${n}</b><small>${sub}</small></span>${OB_FL}</button>`;
     const min = T.slice(0, 3), mini = min.length ? min.map(z => platoFila(z.x)).join('') : ['_p-boniato', '_p-huevos', '_tortilla'].map(x => `<span class="pl-pl"><img class="b" src="${DIR}${x}.webp" alt=""></span>`).join(''); pideFotos(min.map(z => z.x));
-    return { cab: `<section class="en ni"><div class="en-top">${cor}<div class="en-tit"><span>${p ? (p.de === 'revision' ? 'Lo último que hablamos' : 'Tu foco ahora') : 'Nutrición'}</span><h1 class="${(p?.t || '').length > 34 ? 'lg' : ''}">${esc(p?.t || 'Come a tu medida')}</h1></div><img class="ni-pl" src="${DIR}${im}.webp" alt=""></div>
-      <div class="en-hoja">${dots}${linea ? `<p class="en-li">${esc(linea)}</p>` : ''}${bot}${p?.x ? `<div class="ob-je en-je"><img src="icons/coach.jpg" alt="Jesús"><p>${esc(p.x)}</p></div>` : !p ? '<div class="ob-je en-je"><img src="icons/coach.jpg" alt="Jesús"><p>Aquí no hay platos prohibidos. Elige lo que te gusta y te digo cuánto, para el día que tienes hoy.</p></div>' : ''}
-        <button type="button" class="ni-cr" data-act="plCrear"><img src="${DIR}_comida.webp" alt=""><b>Crea tu plato</b><span>Con lo que te gusta, a la medida de tu día</span></button>
-        <button type="button" class="ni-ct" data-act="plCarps"><b>Tus creaciones</b><small>${T.length ? `${T.length} ${T.length === 1 ? 'plato' : 'platos'}` : 'Tu recetario'}</small><span class="ni-3" aria-hidden="true">${mini}</span></button></div></section>`,
-      semana: `<section class="en-sec ni-sem"><h2>Esta semana</h2><div class="card">${tar(hayO, 'data-act="nuSemana"', 'Organiza tu semana', hayO ? 'Hecho. Tócalo para cambiarla' : 'Qué día tienes cada día y qué comes')}${tar(false, 'data-act="nuSemana"', 'Tu lista de la compra', 'Sale sola de lo que hayas organizado')}${tar(ens, 'data-act="plCarps"', 'Enséñale un plato a Jesús', ens ? 'Ya lo tiene' : 'Uno tuyo, el que más te guste')}</div></section>` };
+    const bots = `<button type="button" class="ni-cr" data-act="plCrear"><img src="${DIR}_comida.webp" alt=""><b>Crea tu plato</b><span>Con lo que te gusta, a la medida de tu día</span></button>
+        <button type="button" class="ni-ct" data-act="plCarps"><b>Tus creaciones</b><small>${T.length ? `${T.length} ${T.length === 1 ? 'plato' : 'platos'}` : 'Tu recetario'}</small><span class="ni-3" aria-hidden="true">${mini}</span></button>`;
+    /* Sin foco, bloque ni indicación de Jesús no hay portada: se empieza por lo que puede hacer (Jesús, 31 dic) */
+    if (!p) return { cab: `<section class="ni ni-sin"><h1 class="oculto">Nutrición</h1>${bots}</section>`, semana: semana(d) };
+    return { cab: `<section class="en ni"><div class="en-top">${cor}<div class="en-tit"><span>${p.de === 'revision' ? 'Lo último que hablamos' : 'Tu foco ahora'}</span><h1 class="${(p?.t || '').length > 34 ? 'lg' : ''}">${esc(p.t)}</h1></div><img class="ni-pl" src="${DIR}${im}.webp" alt=""></div>
+      <div class="en-hoja">${dots}${linea ? `<p class="en-li">${esc(linea)}</p>` : ''}${bot}${p?.x ? `<div class="ob-je en-je"><img src="icons/coach.jpg" alt="Jesús"><p>${esc(p.x)}</p></div>` : ''}
+        ${bots}</div></section>`,
+      semana: semana(d) };
+  }
+  /* ---------- Ideas: los platos de los menús que publicó Jesús, dibujados ---------- */
+  /* Nombres de menú que no están tal cual en la base: se miden como su familia, para que siempre haya una medida visual */
+  const FAM = [[/merluza|bacalao|rape|lenguado|emperador|pescado blanco/i, 'Pescado blanco en crudo'], [/pechuga|pollo/i, 'Pollo (pechuga) en crudo'], [/pavo/i, 'Pavo (pechuga) en crudo'], [/calabac|br[oó]coli|espinaca|lechuga|ensalada|jud[ií]as verdes|coliflor|esp[aá]rrago|pimiento|pepino|r[uú]cula|can[oó]nigo|acelga|alcachofa|berenjena/i, 'Verdura variada'], [/^arroz/i, 'Arroz blanco cocido']];
+  const alim = n => M().buscaAli(n) || (f => f && M().ALI.find(a => a.n.startsWith(f[1])))(FAM.find(([re]) => re.test(n || ''))) || null;
+  const deIdea = o => (o.ingr || []).map(z => { const b = alim(z.n), l = b && M().lim(b), g = gDe(z.q); return { n: hayImg(z.n) ? z.n : b?.n || z.n, n0: z.n, q: z.q, g, b, t: b ? M().catDe(b) : 'V', ref: l ? (l.min + l.max) / 2.2 : 100 }; });
+  const platoIdea = (o, mom, x) => { const al = deIdea(o).filter(a => hayImg(a.n)).slice(0, 5); return al.length ? plato(al, x) : `<span class="pl-pl"><img class="b" src="${DIR}${comDe(mom)[3]}.webp" alt=""></span>`; };
+  let ideasL = [];
+  /* Sus menús tal y como Jesús los subió (PDF o lámina), a la vista: un toque y se abren. Safari pinta la primera página del PDF como imagen; donde no se pueda, sale una hoja dibujada */
+  function laminas(x, url) {
+    const L = (x?.imagenes || []).map(r => [url[r], /\.pdf$/i.test(r)]).filter(z => z[0]); if (!L.length) return '';
+    const dib = `<span class="nm-h">${['_p-merluza', '_pollo-ens', '_p-aguacate'].map(z => `<img src="${DIR}${z}.webp" alt="">`).join('')}</span>`, et = (i, pdf) => `<span class="nm-e">${L.length > 1 ? `Opción ${i + 1}` : ''}<em>${pdf ? 'Abrir PDF' : 'Ampliar'}</em></span>`;
+    return `<div class="nm${L.length === 1 ? ' uno' : ''}">${L.map(([u, pdf], i) => pdf ? `<a href="${esc(u)}" target="_blank" rel="noopener" aria-label="Abrir tus menús en PDF"><span class="nm-p">${dib}<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()"></span>${et(i, true)}</a>` : `<button type="button" data-act="verImagen" data-src="${esc(u)}" aria-label="Ampliar tu menú"><span class="nm-p"><img src="${esc(u)}" alt="" loading="lazy"></span>${et(i, false)}</button>`).join('')}</div>`;
+  }
+  function ideas({ mom, momentos, ops, eq, kP, ver, texto, x, url = {}, ctx }) {
+    const lam = laminas(x, url);
+    if (!momentos.length) return lam ? `<section class="en-sec ni-id"><h2>Tus ejemplos de menú</h2>${lam}</section>` : texto ? '<section class="en-sec ni-id"><h2>Tus ejemplos de menú</h2><div class="ni-lk"><button type="button" data-act="nuDoc" data-k="menus">Abrir</button></div></section>' : '';
+    ideasL = ops.map(o => ({ o, mom }));
+    return `<section class="en-sec ni-id"><h2>Tus ejemplos de menú</h2>${lam}
+      ${momentos.length > 1 ? `<div class="ni-mo" role="group" aria-label="Comida">${momentos.map(m => `<button type="button" data-act="nuOpM" data-m="${esc(m)}" aria-pressed="${norm(m) === norm(mom)}">${esc(m)}</button>`).join('')}</div>` : ''}
+      ${ops.length ? `<div class="ni-ca">${ops.map((o, i) => { const [f, , t] = comDe(mom); return `<button type="button" data-act="plIdea" data-i="${i}" style="background:${f};color:${t}">${platoIdea(o, mom)}<b>${esc(o.n || 'Opción')}</b></button>`; }).join('')}</div>` : `<div class="ob-je en-je"><img src="icons/coach.jpg" alt="Jesús"><p>Estoy preparando tus ejemplos para «${esc(ctx)}». Mientras, tienes los de tus otros días en tus menús.</p></div>`}
+      <div class="ni-lk">${ver && !lam ? '<button type="button" data-act="nuDoc" data-k="menus">Verlos todos</button>' : ''}${eq ? `<button type="button" data-act="nuEqIng" data-k="${kP}">Cambiar un alimento por otro</button>` : ''}</div></section>`;
+  }
+  function vIdea(st) {
+    const { o, mom } = st.idea, al = deIdea(o), [f, at, t] = comDe(mom), mios = al.filter(a => a.b).length;
+    return `<div class="pl-lado plato" style="--f:${f};--a:${at};--t:${t}"><span class="pl-sol"></span><div class="pl-top"><button type="button" class="pl-ic" data-pl="cierra" aria-label="Volver a Nutrición">${ATRAS}</button><h1 class="grow">${esc(o.n || 'Opción')}</h1></div><div class="pl-mesa g">${platoIdea(o, mom, { aria: o.n })}</div></div>
+      <div class="pl-hoja ver">${al.map(a => { const N = a.b ? nombre(a.b.n) : { t: a.n0, s: '' }, D = a.b && a.g ? Medida.de(a.b) : null; return `<div class="pl-li">${hayImg(a.n) ? `<img src="${img(a.n)}" alt="">` : ''}<span class="grow"><b>${esc(a.n0)}</b>${N.s ? `<small>${esc(N.s)}</small>` : ''}${D && a.q ? `<small>${esc(a.q)}</small>` : ''}</span>${D && D.k !== 'pieza' ? Medida.uno(D.k) : ''}<b class="n">${esc(D ? txtG(a.b, a.g) : a.q || '')}</b></div>`; }).join('') || '<p class="pl-tip">Pídeme los ingredientes por el chat si te hace falta.</p>'}
+        ${o.prep ? `<div class="ob-je"><img src="icons/coach.jpg" alt="Jesús"><p>${esc(o.prep)}</p></div>` : ''}</div>
+      ${mios ? '<div class="pl-pie"><button type="button" class="pl-b" data-pl="mia">Hacerlo a mi medida</button></div>' : ''}`;
+  }
+
+  /* ---------- Su semana de un vistazo ---------- */
+  function semana(d) {
+    const hoy = hoyISO(), lun = lunesDe(hoy), org = (d.org || []).find(x => x.semana_inicio === lun)?.datos || {}, cx = org.ctx || [], ex = org.exceso || [], l = M().ctxDe(d.nutri || datos()), hayO = cx.some(Boolean), ens = (d.nutri?.comidas || []).some(x => x.compartido && x.fecha >= lun), COL = ['#0066FF', '#F3CF5E', '#8FB6F2', '#FFFFFF', '#D98C5F', '#7FC7A4'], us = [...new Set(cx.filter(Boolean))];
+    const co = n => COL[Math.max(0, l.findIndex(c => norm(c.n) === norm(n))) % 6];
+    return `<section class="en-sec ns"><h2>Tu semana</h2>
+      <button type="button" class="ns-s" data-act="nuSemana"><b>${hayO ? 'Organizada' : 'Organiza tu semana'}</b><small>${hayO ? 'Tócala para cambiarla' : 'Dime qué día tienes cada día'}</small>
+        <span class="ns-d">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((x, i) => `<span class="${sumaDias(lun, i) === hoy ? 'hoy' : ''}"><i${cx[i] ? ` style="background:${co(cx[i])}"` : ' class="v"'}>${ex.includes(i) ? '<u></u>' : ''}</i>${x}</span>`).join('')}</span>
+        ${us.length ? `<span class="ns-le">${us.map(n => `<span><i style="background:${co(n)}"></i>${esc(n)}</span>`).join('')}${ex.length ? '<span><i class="e"><u></u></i>Exceso</span>' : ''}</span>` : ''}</button>
+      <div class="ns-2"><button type="button" class="ns-c" data-act="nuSemana"><b>Lista de la compra</b><small>Sale de tu semana</small><span class="ns-ca" aria-hidden="true">${['pan', 'brocoli', 'platano', 'tomates', 'leche'].map(x => `<img src="${DIR}${x}.webp" alt="">`).join('')}<svg viewBox="0 0 160 96"><path d="M4 8h17l6 20" class="l"/><path d="M27 28h124l-13 42H38z" class="c"/><path d="M34 42h112M37 56h105M58 28l5 42M83 28l2 42M108 28l-2 42M131 28l-7 42" class="r"/><path d="M38 70l-4 11h104" class="l"/><circle cx="54" cy="87" r="7"/><circle cx="122" cy="87" r="7"/></svg></span></button>
+        <button type="button" class="ns-j" data-act="plEnsena"><b>${ens ? 'Ya tengo tu plato' : 'Enséñame un plato'}</b><span class="ns-ch" aria-hidden="true"><span class="yo"><img src="icons/coach.jpg" alt=""><i>¿Qué has comido hoy?</i></span><span class="tu"><img src="${DIR}_pollo-ens.webp" alt=""><svg viewBox="0 0 28 14"><path d="M2 7l4 4 8-9M12 9l2 2 8-9"/></svg></span></span></button></div></section>`;
   }
   let pidiendo = false;
   function pideFotos(L) { const r = L.flatMap(x => fotosDe(x).slice(0, 1)).filter(p => !fotoUrl(p)); if (!r.length || pidiendo) return; pidiendo = true; Promise.resolve(pedirFotos(r)).then(() => { pidiendo = false; if (S.pl && S.pl.v !== 'crear' && r.some(p => fotoUrl(p))) pinta(); }).catch(() => { pidiendo = false; }); }
 
   function pinta(nuevo) {
     const e = $id('platos'), st = S.pl; if (!e || !st) return; const y = e.scrollTop;
-    e.innerHTML = `<div class="pl-in ${st.v} p${st.paso || 0}">${st.v === 'crear' ? vCrear(st) : st.v === 'carpeta' ? vCarpeta(st) : st.v === 'plato' ? vPlato(st) : vCarpetas()}</div>`; e.scrollTop = nuevo ? 0 : y; st.nuevo = null;
+    e.innerHTML = `<div class="pl-in ${st.v} p${st.paso || 0}">${st.v === 'crear' ? vCrear(st) : st.v === 'carpeta' ? vCarpeta(st) : st.v === 'plato' ? vPlato(st) : st.v === 'idea' ? vIdea(st) : vCarpetas()}</div>`; e.scrollTop = nuevo ? 0 : y; st.nuevo = null;
     if (nuevo) { const h = e.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
   }
   /* Al escribir solo se repinta la lista: el teclado no se cierra */
@@ -223,6 +266,7 @@ const Platos = (() => {
       case 'quita': sel.splice(+b.dataset.i, 1); st.nom = null; st.act = 0; return pinta();
       case 'act': st.act = +b.dataset.i; return pinta();
       case 'mas': case 'menos': { const C = cuenta(st), i = Math.min(st.act, sel.length - 1), D = Medida.de(sel[i].a); sel[i].fijo = Math.max(0, Medida.veces(sel[i].a, C.r.gr[i]) + (k === 'mas' ? D.paso : -D.paso)) * D.g; return pinta(); }
+      case 'mia': { const I = st.idea, s = deIdea(I.o).filter(a => a.b).map(a => ({ a: a.b })).filter((x, i, L) => L.findIndex(y => y.a === x.a) === i).slice(0, 5); return crear({ sel: s, mom: I.mom, nom: I.o.n || null, paso: 4 }); }
       case 'suelta': sel[Math.min(st.act, sel.length - 1)].fijo = null; return pinta();
       case 'guarda': return guarda(b);
       case 'cambia': { const x = datos().comidas.find(z => z.id === +b.dataset.id), s = (x.alimentos || []).map(a => { const q = M().buscaAli(a.n); return q && { a: q }; }).filter(Boolean).slice(0, 5); return crear({ sel: s, mom: x.momento, nom: x.plato || null, paso: 4 }); }
@@ -246,5 +290,11 @@ const Platos = (() => {
     if (error) { b.disabled = false; return fallo(error); }
     S.d.nutri.comidas = [...S.d.nutri.comidas, data]; usos = null; render(); if (S.pl) { S.pl.ok = true; pinta(); }
   }
-  return { inicio, crear, abre, cierra, plato, platoFila, creaciones, tit, corto, img, comDe, DIR, carpetas: () => abre({ v: 'carpetas' }), carpeta: m => abre({ v: 'carpeta', m }), ver: id => abre({ v: 'plato', id }) };
+  /* Enseñar un plato: uno de sus creaciones o por el chat. Sin creaciones, va directo al chat */
+  function ensena() {
+    const chat = '<button type="button" class="btn full${x}" data-act="tab" data-t="coach">Escribirme por el chat</button>'; if (!creaciones().length) return false;
+    abrirSheet(`<div class="stack en-sh"><h2>¿Qué plato me enseñas?</h2><button type="button" class="btn full" data-act="plCarps">Uno de mis creaciones</button>${chat.replace('${x}', ' ghost')}</div>`);
+    document.querySelector('.en-sh')?.addEventListener('click', e => { if (e.target.closest('[data-act]')) cerrarSheet(); }); return true;
+  }
+  return { ensena, alim, ideas, idea: i => ideasL[i] && abre({ v: 'idea', idea: ideasL[i] }), inicio, crear, abre, cierra, plato, platoFila, creaciones, tit, corto, img, comDe, DIR, carpetas: () => abre({ v: 'carpetas' }), carpeta: m => abre({ v: 'carpeta', m }), ver: id => abre({ v: 'plato', id }) };
 })();
