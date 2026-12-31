@@ -41,10 +41,10 @@ const Ses = {
   ELLA: { gemelos: ['gemelos', 610], cuadriceps: ['piernas', 440], aductores: ['aductor', 430], abdominales: ['abdomen', 290], oblicuos: ['oblicuo', 285], pectoral: ['pecho', 190], 'hombro-anterior': ['hombro', 185], 'hombro-medio': ['hombro', 185], biceps: ['biceps', 245], antebrazo: ['antebrazo', 315], 'cadena-anterior': ['pecho abdomen piernas gemelos', 0], 'tren-inferior': ['piernas gemelos', 0], 'tren-superior': ['pecho hombro brazo abdomen', 0], 'cuerpo-completo': ['pecho hombro brazo abdomen piernas gemelos', 0] },
   /* Dónde empieza y acaba cada zona en su imagen (% de alto): el oro sube por el músculo según las series hechas */
   ALTO: {'esp_brazo':[22.3,34.3],'esp_dorsal':[24.9,34.8],'esp_escapular':[9.4,28.9],'esp_espalda':[9.4,38.2],'esp_gemelos':[70.4,91.0],'esp_gluteo':[38.0,51.9],'esp_hombro':[16.5,23.5],'esp_isquios':[51.7,70.6],'esp_lumbar':[28.1,38.2],'fre_abdomen':[24.9,45.5],'fre_aductor':[45.8,61.9],'fre_antebrazo':[31.1,44.4],'fre_brazo':[23.6,33.7],'fre_cuadriceps':[39.8,67.4],'fre_hombro':[16.6,25.4],'fre_oblicuo':[26.7,38.1],'fre_pecho':[16.7,25.1],'fre_tibial':[67.2,90.6],'muj_abdomen':[28.3,45.4],'muj_aductor':[44.9,61.9],'muj_antebrazo':[33.5,47.3],'muj_biceps':[25.6,37.3],'muj_brazo':[25.6,41.6],'muj_gemelos':[68.9,91.4],'muj_hombro':[18.9,28.6],'muj_oblicuo':[30.3,42.0],'muj_pecho':[19.1,27.8],'muj_piernas':[41.3,69.2]},
-  musculo(e) {
+  musculo(e, sx = Portada.sexo()) {
     const ej = ejDe(e), propia = ej.musculo_img_url || ''; let k = laminaDe(propia); if (!k && propia) return { img: propia, nom: ej.musculo || '' };
     if (!k) try { k = laminaSugerida(ej.nombre || '', ej.musculo || ''); } catch (er) { } if (!k) return null;
-    const f = Portada.sexo() === 'm' && this.ELLA[k] ? ['muj', ...this.ELLA[k]] : this.EL[k];   /* de espaldas no hay figura de mujer: se usa la del hombre (Jesús, 30 dic) */ return { k, nom: laminaNombre(k), img: propia || laminaUrl(k), f: f || null };
+    const f = sx === 'm' && this.ELLA[k] ? ['muj', ...this.ELLA[k]] : this.EL[k];   /* de espaldas no hay figura de mujer: se usa la del hombre (Jesús, 30 dic) */ return { k, nom: laminaNombre(k), img: propia || laminaUrl(k), f: f || null };
   },
   /* cerca = recortado y centrado en el músculo (junto al título); si no, la figura entera (descanso) */
   maniqui(m, cerca) {

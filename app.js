@@ -551,7 +551,7 @@ ANCHO.addEventListener?.('change', () => { if (S.perfil && S.user && S.d !== und
 /* Escritorio del alumno: Hoy, Progreso y Nutrición a dos columnas; el entreno y el chat, a una columna cómoda */
 function claseMainAlumno(actual) {
   if (S.ia || Temperamento.activo?.()) return 'una';
-  return (['hoy', 'progreso', 'nutri', 'habitos', 'coach'].includes(actual) && !S.dia ? 'dos' : 'una') + (actual === 'hoy' || actual === 'nutri' || (actual === 'entreno' && !S.dia) ? ' v-hoy' : '');
+  return (['hoy', 'progreso', 'nutri', 'habitos', 'coach'].includes(actual) && !S.dia ? 'dos' : 'una') + (['hoy', 'nutri', 'proceso', 'semana', 'sesiones', 'habitos'].includes(actual) || (actual === 'entreno' && !S.dia) ? ' v-hoy' : actual === 'progreso' ? ' v-hoy v-gr' : '');
 }
 function claseMain() {
   if (S.iaCoach || S.factura || S.obj || S.editor || S.verPlan || S.verSes || S.valEd) return '';
@@ -768,11 +768,7 @@ function vTuSemanaAl() {
   const s = S.d.servicio || {};
   return `<section class="stack"><span class="eyebrow">Construyendo tu Prime</span><h1>${tabsAlumno().some(t => t[0] === 'semana') ? 'Tu foco' : 'Cómo va tu semana'}</h1></section>${s.modulo_futbol ? '' : vSemanaAnillos(s)}${s.modulo_futbol ? vCalFutAlumno() : vCalPlanAlumno()}${s.modulo_futbol ? (() => { const ini = sumaDias(hoyISO(), -6); return vSemanaFutbol(ini, semana(ini), S.d.programa); })() : vUltimos7()}`;
 }
-function vTuProgramaAl() {
-  const s = S.d.servicio || {}, p = S.d.programaBase || S.d.programa;
-  const t = p ? vLineaTiempo(s, 'Tus ciclos de entrenamiento', false, p) : '';
-  return `<section class="stack"><span class="eyebrow">Construyendo tu Prime</span><h1>Tu programa</h1></section>${vProcesoGlobal(s) || '<div class="card empty">Jesús aún no ha fijado la fecha de inicio de tu proceso.</div>'}${t || ''}`;
-}
+function vTuProgramaAl() { return Camino.proceso(); }
 function vProcesoGlobal(srv) {
   const P = proceso(srv); if (!P) return '';
   const fF = iso => fecha(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -3432,19 +3428,7 @@ function vUltimos7() {
     ${conPasos(s) ? '' : '<!--'}<div class="stack" style="gap:8px"><div class="row"><span class="grow small">Pasos (media · objetivo ${fmtNum(objPasos(s), 0)})</span><b class="num" style="font-family:var(--display);font-size:20px;color:${w.pasosMedia == null || w.diasPasos.size < 3 ? 'inherit' : w.pasosMedia >= objPasos(s) ? 'var(--ok)' : 'var(--warn)'}">${w.pasosMedia == null ? '—' : fmtNum(w.pasosMedia, 0)}</b></div>${tira(ini, x => w.diasPasos.has(x) ? 'ok' : '')}</div>${conPasos(s) ? '' : '-->'}
   </div></section>`;
 }
-function vProgreso() {
-  const med = S.d.mediciones;
-  const campos = [['peso', 'Peso', ' kg', 'var(--blue)'], ['grasa_pct', '% de grasa', ' %', 'var(--gold)'], ['cintura', 'Cintura', ' cm', 'var(--ink)'], ['cadera', 'Cadera', ' cm', 'var(--blue)'], ['abd_bajo', 'Abdomen bajo', ' cm', 'var(--ink)']];
-  const k = c => { const p = serie(med, c), dl = delta(p); return dl == null ? '—' : (dl > 0 ? '+' : '') + fmtNum(dl); };
-  return `<section class="stack"><span class="eyebrow">Tu evolución</span><h1>Progreso</h1><button class="btn" data-act="misMedidas" style="align-self:flex-start">＋ Añadir mis medidas</button></section>
-  ${objetivoDe(S.d.ruta) ? `<section class="section"><div class="card stack"><span class="eyebrow">Tu objetivo</span><div class="small">${esc(objetivoDe(S.d.ruta))}</div></div></section>` : ''}
-  ${med.length ? vKpisProgreso(med, S.d.medObj) : ''}
-  <section class="section">${vGraficaComp(med, S.perfil, S.d.medObj) || '<div class="card empty">Aún no hay mediciones. Jesús las añadirá en tu próximo control mensual.</div>'}${vObjetivoResto(S.d.medObj, med)}
-  </section>
-  ${vRevisionProgreso()}
-  ${Casos.vSeccionAlumno()}
-  ${vTestsProgreso()}`;
-}
+function vProgreso() { return Camino.progreso(); }
 
 /* Revisión mensual en Progreso, junto a las mediciones: próxima revisión (cita reservada o semana que toca) y la última */
 function vRevisionProgreso() {
@@ -7805,6 +7789,7 @@ function vFichaBase() {
           ${d0 ? `<div><span class="fx-l">🔄 Desde entonces</span>${nov.length ? `<ul class="fx-nov">${nov.slice(0, 4).map(n => `<li>${n.d ? `<button class="fx-link fx-li" data-act="fIr" data-d="${n.d}">${esc(n.t)} <span class="muted small">· ${esc(n.src)} ›</span></button>` : `${esc(n.t)} <span class="muted small">· ${esc(n.src)}</span>`}</li>`).join('')}</ul>` : '<p class="muted">Sin novedades registradas.</p>'}</div>` : ''}
           <div><span class="fx-l">➡️ Próximo paso</span><p>${sig ? `<button class="fx-link fx-li" data-act="fIr" data-d="${destComp(sig)}">${Compromisos.T[sig.tipo].ico} ${esc(Compromisos.T[sig.tipo].uno)}: ${esc(sig.titulo)} <span class="muted small">· ${Compromisos.venceTxt(sig)} ›</span></button>` : '<button class="fx-link fx-li" data-act="proxAccion">Nada pendiente · <span class="muted small">✎ apuntar próxima acción ›</span></button>'}</p></div></div>
           ${rv ? `<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="revisionGuiada" data-n="${rv.n}">🗓 Empezar revisión mensual ${rv.n}</button><button class="btn sm ghost" data-act="revHecha" data-n="${rv.n}">✓ Ya la hice (poner fecha)</button></div>` : ''}</div>`; })();
+      const cRadio = modE ? (() => { try { return Camino.radio(f, a, P); } catch (er) { console.warn('[radiografía]', er); return ''; } })() : '';
       const kEnt = (srv?.modulo_entreno ?? true) ? kpi('Entrenos · semana en curso', entTxt(cur.entrenos, dpw), `Semana pasada ${Math.min(pre.entrenos, dpwPre || pre.entrenos)}${dpwPre ? '/' + dpwPre : ''}`, dpw ? Math.min(100, cur.entrenos / dpw * 100) : null, 'checkins') : '';
       if (srv?.modulo_futbol) {
         /* Futbolista: partido, fatiga, carga y su semana de entreno (lo que se mira cada lunes) */
@@ -7815,7 +7800,7 @@ function vFichaBase() {
         const lCtx = f.contextos || contextosDe(a.id), semF = [[lunes, 'Esta semana'], [sumaDias(lunes, 7), 'La que viene']].map(([l, t]) => { const c = ctxEnSemana(lCtx, l); return `<div class="fx-prox"><span class="grow"><b>${t}</b> <span class="muted small">· ${esc(fCorta(l))}</span><br><span class="small ${c ? '' : 'muted'}">${c ? '✓ Ajustada' : 'Semana patrón'}</span></span><button class="btn sm ghost" data-act="avisarSemana" data-al="${a.id}" data-l="${l}">🔔 Avisar</button></div>`; }).join('');
         const cSem = `<div class="card fx-c"><div class="fx-ct">Semana de entreno</div><div class="fx-lista">${semF}</div><button class="linkbtn small" data-act="fTab" data-t="checkins" style="align-self:flex-start">Ajustar o ver su calendario ›</button></div>`;
         const cMol = `<div class="card fx-c"><div class="fx-ct">Molestias · 7 días</div>${mol.length ? `<div class="fx-lista">${mol.slice(0, 4).map(x => `<div class="fx-prox"><span class="fx-ic">🩹</span><span class="grow">${esc([].concat(x.z).join(', '))}${x.t ? ` · <span class="muted">${esc(x.t.slice(0, 80))}</span>` : ''}</span><b>${esc(fCorta(x.f))}</b></div>`).join('')}</div>` : '<div class="fx-vacio">Sin molestias</div>'}</div>`;
-        cuerpo = cAcuerdo;   /* Plan del futbolista: solo objetivo y acuerdo (+ plan, pagos e histórico); lo demás está en Check-ins */
+        cuerpo = cAcuerdo + cRadio;   /* Plan del futbolista: solo objetivo y acuerdo (+ plan, pagos e histórico); lo demás está en Check-ins */
       } else if (srv?.oposicion) {
         /* Opositor: examen, nota de cada prueba y lo que le falta */
         const O = Oposicion.datos(true);
@@ -7823,8 +7808,8 @@ function vFichaBase() {
           kpi('Nota media', O.media != null ? `<span style="color:var(--${O.apto ? 'ok' : O.cero ? 'bad' : 'warn'})">${fmtNum(O.media, 1)}</span>` : '—', O.media != null ? (O.apto ? 'Apto con sus últimas marcas' : O.cero ? 'Un 0 elimina' : 'Necesita un 5') : 'Faltan marcas de alguna prueba', O.media != null ? O.media * 10 : null, 'oposicion'),
           kEnt, kpi('Prueba más floja', O.peor ? esc(O.peor.t.split(' ')[0]) : '—', O.peor ? esc(O.peor.siguiente) : 'Sin simulacros', null, 'oposicion')].join('');
         const cPr = `<div class="card fx-c"><div class="fx-ct">Pruebas físicas <span class="muted">· ${O.simulacros} simulacro${O.simulacros === 1 ? '' : 's'}</span></div><div class="fx-lista">${O.pruebas.map(x => `<div class="fx-prox"><span class="fx-ic">${x.ic}</span><span class="grow"><b>${esc(x.t)}</b><br><span class="small muted">${x.marca ? esc(x.marca) + ' · ' + esc(fCorta(x.fecha)) + ' · ' : ''}${esc(x.siguiente)}${x.objetivo ? ' · 🎯 ' + esc(x.objetivo) : ''}</span></span><span class="op-nota ${x.color}">${x.nota ?? '–'}</span></div>`).join('')}</div><div class="row" style="gap:8px"><button class="btn sm ghost" data-act="opSim" data-c="1">＋ Simulacro</button><button class="linkbtn small" data-act="fTab" data-t="oposicion">Ver evolución ›</button></div></div>`;
-        cuerpo = `${cAcuerdo}<div class="fx-kpis">${kO}</div><div class="fx-fila">${cPr}${cCumpl}</div>`;
-      } else cuerpo = `${cAcuerdo}${CTmp.ficha(a.id)}<div class="fx-kpis">${kpis}</div><div class="fx-fila">${cChk}${cCumpl}</div>`;
+        cuerpo = `${cAcuerdo}${cRadio}<div class="fx-kpis">${kO}</div><div class="fx-fila">${cPr}${cCumpl}</div>`;
+      } else cuerpo = `${cAcuerdo}${cRadio}${CTmp.ficha(a.id)}<div class="fx-kpis">${kpis}</div><div class="fx-fila">${cChk}${cCumpl}</div>`;
       /* Plan contratado, pagos y su histórico: banners plegados dentro de esta pestaña (se abren al tocarlos) */
       const iH = fb9.indexOf('<section class="section"><div class="section-head"><h2>Histórico de pagos</h2>'), pagosB = iH >= 0 ? fb9.slice(0, iH) : fb9, histB = iH >= 0 ? fb9.slice(iH) : '';
       const ab = S.fBan; S.fBan = null;
@@ -12487,7 +12472,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v730';
+const APP_VER = 'v731';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}

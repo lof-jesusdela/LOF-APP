@@ -235,6 +235,7 @@ const Nutricion = (() => {
       ...n.plan.filter(x => !DOCS.some(([k]) => k === x.clave) && !esInc(x) && tiene(x)).map(x => ({ x, k: x.clave, t: x.titulo, s: '', ic: '📌' }))];
     const cab = prev ? '' : `<section class="stack"><span class="eyebrow">Tu plan de alimentación</span><h1>Nutrición</h1><p class="small muted">Tu guía para comer bien sin pensarlo demasiado. Vuelve aquí siempre que tengas una duda.</p></section>`;
     const act = mide(fase(d));
+    if (act && ctxDe(n).length && !prev) return vPlanEnMarcha(n, d, docs, prev);
     if (act && ctxDe(n).length) return cab.replace(/<p class="small muted">[^<]*<\/p>/, '') + vPlanEnMarcha(n, d, docs, prev);
     const hoy = vHoyCtx(n, d), met = vMetab(n);
     if (act && (hoy || met)) {   // plan en marcha: metabolismo → calculadora → semana y compra; todo lo demás plegado
@@ -282,6 +283,9 @@ const Nutricion = (() => {
     const adapta = vHoyCtx(n, d, true), sems = semanasDe(n);
     /* La calculadora, siempre a la vista (Jesús, 30 dic): plegada no se encontraba */
     const calc = adapta ? `<section class="section" id="nu-calcu"><div class="card stack"><h2>${ICO_CALC} Calculadora de macros</h2><p class="small muted" style="margin:0">Elige alimentos y te calculo las cantidades para tu día.</p>${adapta}</div></section>` : '';
+    /* v731: la portada de Nutrición del alumno. La calculadora es ahora «Crea tu plato», paso a paso; en la vista previa del coach sigue la de siempre */
+    if (!prev && typeof Platos !== 'undefined') { const I = Platos.inicio(d, prioridad(d));
+      return I.cab + tarjetaTemporal(d) + vRegistroFoco(n, d) + vMetab(n, 'ctx') + vOpciones(n, d) + I.semana + `<section class="section" style="gap:8px">${abre('plan', 'Mi plan completo', 'Objetivo, documentos, menús y acuerdos', vMetab(n, 'obj') + vDocs(docs) + vIncAlumno(n, d) + vAcuerdoAlumno(n, d) + vFase(d))}${abre('comidas', 'Mi diario de comidas', 'Lo que has apuntado estos días', vDiario(n, d) || '<p class="small muted">Aún no has apuntado nada.</p>')}</section>`; }
     return vPrioridad(d, prev) + (prev ? '' : tarjetaTemporal(d)) + vOpciones(n, d) + vMetab(n, 'ctx') + calc +
       `<section class="section" style="gap:8px">
       ${prev ? '' : `<button type="button" class="card nu-pl nu-pl-b" data-act="nuSemana"><span class="grow"><b>Mi semana y lista de la compra</b><small>Organiza qué comes cada día</small></span><span class="nu-fl" aria-hidden="true">›</span></button>`}
@@ -655,7 +659,7 @@ const Nutricion = (() => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act;
     if (['tab', 'ctab', 'modo', 'cerrarSub', 'fichaSub', 'cerrarFicha'].includes(a)) { S.nDoc = null; return; }
-    if (!/^(nu|nb|s1)/.test(a)) return;   /* nu… = Nutrición · nb… = bloques de foco · s1… = primeros 14 días */
+    if (!/^(nu|nb|s1|pl[A-Z])/.test(a)) return;   /* nu… = Nutrición · nb… = bloques de foco · s1… = primeros 14 días */
     switch (a) {
       case 'nuDoc': S.nDoc = b.dataset.k; render(); window.scrollTo(0, 0); break;
       case 'nuCerrar': S.nDoc = null; render(); window.scrollTo(0, 0); break;
@@ -665,6 +669,8 @@ const Nutricion = (() => {
       case 'nuCtx': await ponerHoy(ctxDe(nutriFuente() || vacio())[+b.dataset.i]); break;
       case 'nuDia': S.nDia = b.dataset.f; render(); break;
       case 'nuNCom': try { localStorage.setItem('lof-ncom', b.dataset.n); } catch (err) { /* sin almacenamiento */ } render(); break;
+      case 'plCrear': Platos.crear(b.dataset.m ? { mom: b.dataset.m } : {}); break;
+      case 'plCarps': Platos.carpetas(); break;
       case 'nuCarp': galeriaCarp(b.dataset.m, ''); break;
       case 'nuCarpFil': galeriaCarp(b.dataset.m, b.dataset.c); break;
       case 'nuComFic': fichaComida(+b.dataset.id); break;
@@ -676,7 +682,7 @@ const Nutricion = (() => {
         if (!sel.length) { toast('No he reconocido alimentos para calcular'); break; }
         S.calc = { ...(S.calc || st0()), sel }; formPlato(); break;
       }
-      case 'nuCalc': if (b.dataset.ctx != null) S.calc = { ...(S.calc || st0()), k: +b.dataset.k }; formPlato(); break;
+      case 'nuCalc': if (S.modo !== 'coach') { Platos.crear(b.dataset.ctx != null ? { k: +b.dataset.k, paso: 3 } : {}); break; } if (b.dataset.ctx != null) S.calc = { ...(S.calc || st0()), k: +b.dataset.k }; formPlato(); break;
       case 'nuSemana': MenuSemana.abrir(b.dataset.l); break;
       case 'nuInc': formInc(b.dataset.k); break;
       case 'nuSeg': formSeguimiento(); break;
@@ -1369,6 +1375,8 @@ const Nutricion = (() => {
     const el = document.getElementById('calc-inline'); if (!el || el.dataset.ok) return; el.dataset.ok = '1';
     try { calcEn(el, { ctx: +el.dataset.ctx, k: +el.dataset.k }); } catch (e) { console.warn('[calculadora]', e); el.innerHTML = '<p class="small muted">No se ha podido abrir la calculadora. Prueba con el botón de tus equivalencias.</p>'; }
   }
+  /* Lo que queda escrito en el diario de un plato calculado (lo lee Jesús) */
+  const notaCalc = (sel, r, ob, com, E) => `Calculado con la app para ${com.toLowerCase()} · objetivo ${fmtNum(ob.kcal, 0)} kcal (P ${fmtNum(ob.p, 0)} · C ${fmtNum(ob.c, 0)} · G ${fmtNum(ob.g, 0)}, ${ORIGEN_TXT[ob.origen]}) · total ${fmtNum(r.tot.kcal, 0)} kcal (P ${fmtNum(r.tot.p, 0)} · C ${fmtNum(r.tot.c, 0)} · G ${fmtNum(r.tot.g, 0)}) · ${NIVEL_AJ[E.nivel][1].replace(/^[✓≈] /, '').toLowerCase()}${sel.some(s => s.fijo != null) ? ' · cantidades puestas por el alumno: ' + sel.filter(s => s.fijo != null).map(s => s.a.n.split(' (')[0].toLowerCase()).join(', ') : ''}`;
   function calcEn(cuerpo, fijo) {
     const d = S.modo === 'coach' && S.ficha ? datosPrevia(S.ficha) : S.d, n = d?.nutri || vacio(), l = ctxDe(n);
     if (!l.length) return;
@@ -1411,7 +1419,7 @@ const Nutricion = (() => {
         const ob = objetivoComida(c, kk, P.n), E = estadoAjuste(st.sel, r, ob);
         const { error } = await sb.from('comidas_registro').insert({ alumno_id: S.user.id, fecha: hoyISO(), momento: MOMENTOS.find(m => norm(m) === norm(P.items[kk].n)) || 'Otro', contexto: c.n,
           alimentos: st.sel.map((s, i) => ({ n: s.a.n, q: `${fmtNum(r.gr[i], 0)} g`, g: Math.round(r.gr[i]), origen: s.fijo != null ? 'alumno' : 'app' })), encaja: null,
-          nota: `Calculado con la app para ${P.items[kk].n.toLowerCase()} · objetivo ${fmtNum(ob.kcal, 0)} kcal (P ${fmtNum(ob.p, 0)} · C ${fmtNum(ob.c, 0)} · G ${fmtNum(ob.g, 0)}, ${ORIGEN_TXT[ob.origen]}) · total ${fmtNum(r.tot.kcal, 0)} kcal (P ${fmtNum(r.tot.p, 0)} · C ${fmtNum(r.tot.c, 0)} · G ${fmtNum(r.tot.g, 0)}) · ${NIVEL_AJ[E.nivel][1].replace(/^[✓≈] /, '').toLowerCase()}${st.sel.some(s => s.fijo != null) ? ' · cantidades puestas por el alumno: ' + st.sel.filter(s => s.fijo != null).map(s => s.a.n.split(' (')[0].toLowerCase()).join(', ') : ''}` });
+          nota: notaCalc(st.sel, r, ob, P.items[kk].n, E) });
         if (error) return fallo(error, AVISO); if (fijo) st.sel = []; else cerrarSheet(); toast('Apuntado en tu diario'); await cargar(S.user.id, S.d); render();
       }
     });
@@ -2092,5 +2100,6 @@ Reglas: "reparto" lleva una fila por ingesta con sus propias kcal, p, c y g (cad
       '\nCONCLUSIONES DE JESÚS', ...CONC.filter(([k]) => c[k]).map(([k, tt]) => `${tt}: ${c[k]}`), (c.pasos || []).length ? 'Primeros pasos:\n' + c.pasos.map((p, i) => `${i + 1}. ${p}`).join('\n') : ''].filter(v => v !== '').join('\n');
     try { await navigator.clipboard.writeText(t); toast('Copiado: pégalo en ChatGPT junto al resto de su información'); } catch (e) { abrirSheet(`<div class="stack"><h2>Copia este texto</h2><textarea rows="16" style="font-size:12px">${esc(t)}</textarea></div>`); }
   }
-  return { ctxMenos, excMax, exceso, CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, flexMax, prioridad, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), vTabCoach: aislar(vTabCoach), vMesa7: aislar(vMesa7), fotosPend, rangoF, nFotos, focoCoach, formFotos, asuntosNutri, nbForm, semana1Activa: () => !!semana1(S.d?.nutri, S.d), vSemana1Hoy: aislar(() => vSemana1(S.d?.nutri, S.d, true)), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe, ctxDiaInfo, ponerHoy, ctxEnDiario };
+  const motor = { ALI, MOMENTOS, ctxDe, ctxDiaInfo, comidasPlan, objetivoComida, calcular, estadoAjuste, equivVisual, lim, catDe, rango, evita, avisoCena, buscaAli, esCenaIng, esArch, ordArch, carpetasDe, carpN, comidaAhora, notaCalc, formComida };
+  return { motor, ctxMenos, excMax, exceso, CTX_COL, montarCalc, estadoAjuste, esCalc, colaRevisiones, metricasNutri, acuerdo, acuerdoDe, flexTxt, tarjetaTemporal, vSeguimientoCoach: aislar(vSeguimientoCoach), comidasPlan, flexMax, prioridad, txtReparto, nombresIng, coherencia, versionCtx, vCoherencia: aislar(vCoherencia), lineaCoh, fase, faseDe, faseCoach, mide, FASES, vSemana7: aislar(vSemana7), formImportar, formPlato, calcular, avisoCena, ALI, objetivoComida, equivVisual, vIncCoach: aislar(vIncCoach), vTabCoach: aislar(vTabCoach), vMesa7: aislar(vMesa7), fotosPend, rangoF, nFotos, focoCoach, formFotos, asuntosNutri, nbForm, semana1Activa: () => !!semana1(S.d?.nutri, S.d), vSemana1Hoy: aislar(() => vSemana1(S.d?.nutri, S.d, true)), formInc, esInc, guardarResumen, vista: aislar(vista), vCoach: aislar(vCoach), cargar, cargarFicha, cargarCoach, datosPrevia, nuevasDe, DOCS, esPdf, ctxDe, ctxDiaInfo, ponerHoy, ctxEnDiario };
 })();
