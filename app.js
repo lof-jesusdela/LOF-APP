@@ -2769,6 +2769,30 @@ const TEMAS = [
   ['sup_pecho', 'Cintura + tren superior · foco pecho', 'h'], ['sup_brazos', 'Cintura + tren superior · foco brazos', 'hm'], ['sup_hombros', 'Cintura + tren superior · foco hombros', 'hm'], ['sup_espalda', 'Cintura + tren superior · foco espalda', 'hm'], ['sup_espalda_alta', 'Cintura + tren superior · foco espalda alta', 'hm'],
   ['cardio_gym', 'Cardio en gym', 'hm'], ['cardio_parque', 'Cardio · correr en parque', 'hm'], ['movilidad', 'Movilidad articular', 'hm'],
   ['futbol', 'Fútbol', 'hm'], ['recuperacion', 'Recuperación', 'hm'], ['descanso', 'Descanso', 'hm'], ['actividad_alt', 'Actividad alternativa', 'hm']];
+/* Borradores de lo que Jesús le dice al alumno en la portada de cada temática. No le salen a nadie hasta que él los usa en «Portadas de entreno» */
+const TEMA_PROP = {
+  completo: 'Hoy trabajas todo el cuerpo. No busques agotarte en el primer ejercicio: reparte la energía y cuida cada repetición.',
+  core: 'Hoy toca el centro del cuerpo, que es lo que sostiene todo lo demás. Despacio, respirando y sin tirar del cuello.',
+  pierna_cadera: 'Hoy manda la cadera. Llévala atrás, espalda larga y empuja el suelo. Si lo notas en la lumbar, baja el peso y me lo apuntas.',
+  pierna_rodilla: 'Hoy manda la rodilla. Baja con control y que siga la línea del pie. Si te molesta, para y dímelo.',
+  pierna_gluteo: 'Hoy el protagonista es el glúteo. Aprieta un segundo arriba en cada repetición: ahí está el trabajo.',
+  pierna_delante: 'Hoy trabajas la parte de delante de la pierna. Baja lento, sin rebotar abajo, y sube con decisión.',
+  pierna_detras: 'Hoy trabajas la parte de atrás de la pierna. Busca notar el estiramiento al bajar antes que mover más peso.',
+  sup_completo: 'Hoy empujas y tiras a partes iguales. Hombros lejos de las orejas y el cuerpo quieto: que trabajen los brazos y la espalda.',
+  pierna_completo: 'Hoy es día de pierna entero. Es el que más cuesta y el que más te da: descansa bien entre series.',
+  sup_pecho: 'Hoy el foco es el pecho. Junta las escápulas, baja con control y empuja sin despegar los hombros.',
+  sup_brazos: 'Hoy rematamos los brazos. Codos quietos y sin balanceo: con menos peso bien hecho, trabajan más.',
+  sup_hombros: 'Hoy tocan los hombros. Sube sin encogerte y para antes de perder la postura.',
+  sup_espalda: 'Hoy trabajas la espalda. Empieza el tirón llevando los codos hacia atrás, no con las manos.',
+  sup_espalda_alta: 'Hoy trabajas la espalda alta, la que te abre el pecho y mejora tu postura. Junta las escápulas y aguanta un segundo.',
+  cardio_gym: 'Hoy cuidamos el corazón. Mantén el ritmo que te marco: si puedes hablar a ratos, vas bien.',
+  cardio_parque: 'Hoy sales a correr. Empieza más despacio de lo que te pide el cuerpo y acaba con ganas de más.',
+  movilidad: 'Hoy ganas movimiento. Sin prisa y sin dolor: llega a donde puedas y respira ahí.',
+  futbol: 'Hoy se entrena para el campo. Calidad en cada acción y descanso completo entre esfuerzos.',
+  recuperacion: 'Hoy recuperar es tu entreno. Lo que haces hoy es lo que te deja rendir mañana.',
+  descanso: 'Hoy descansas, y también cuenta. Camina un poco, come bien y duerme.',
+  actividad_alt: 'Hoy muévete como más te guste: andar, nadar, bici… Lo importante es que lo disfrutes.'
+};
 const TEMA_ANT = { gluteo: 'pierna_gluteo', cardio: 'cardio_gym', inferior: 'pierna_cadera', superior: 'sup_espalda' };
 const sexoDe = id => { const p = id && (id === S.perfil?.id ? S.perfil : (S.c?.perfiles || []).find(x => x.id === id)); return p?.sexo === 'mujer' ? 'm' : p?.sexo === 'hombre' ? 'h' : ''; };
 /* Imagen de la temática según el sexo (si falta la suya, la del otro sexo o la común) */
@@ -8673,7 +8697,7 @@ const bibTabs = () => `<div class="chips" role="group" aria-label="Biblioteca" s
 function vTemas() {
   const ran = T => T[2] ? T[2].split('').map(x => [T[0] + '_' + x, x === 'h' ? 'Chico' : 'Chica']) : [[T[0], 'Imagen']];
   return `${bibTabs()}<section class="stack"><span class="eyebrow">Tu biblioteca</span><h1>Portadas de entreno</h1><p class="small muted">Sube una foto por temática. Cada sesión toma su temática de la que elijas al editar el día, del título del entreno (p. ej. «foco cadera», «espalda alta») o de sus ejercicios, y a cada alumno le sale la foto de su sexo.</p></section>
-  <section class="section"><div class="card">${TEMAS.map(T => `<div class="line" style="flex-wrap:wrap;gap:12px;align-items:flex-start"><b class="grow" style="min-width:200px">${esc(T[1])}</b><div class="row" style="gap:12px">${ran(T).map(([c, l]) => { const u = S.temas?.[c]; return `<div class="stack" style="gap:4px;align-items:center"><span class="small muted">${l}</span>${u ? `<img src="${esc(u)}" alt="" style="width:96px;height:60px;object-fit:cover;border-radius:8px">` : '<span class="small muted" style="width:96px;height:60px;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border-radius:8px">Sin foto</span>'}<label class="btn sm ghost"><input type="file" data-tema="${c}" accept="image/*" hidden>📷 ${u ? 'Cambiar' : 'Poner'}</label></div>`; }).join('')}</div><label class="f" style="flex-basis:100%">Objetivo del entreno (sale a todos los alumnos con esta temática)<textarea data-tdesc="${T[0]}" rows="3" placeholder="Ej. Ganar fuerza y estabilidad en la cadera, con el core activo en todo momento.">${esc(S.temasDesc?.[T[0]] || '')}</textarea></label></div>`).join('')}</div><p class="note">El objetivo se guarda al salir del recuadro. En cada alumno puedes cambiarlo al editar el día («Objetivo del día»): si lo rellenas allí, manda el suyo.</p></section>`;
+  <section class="section"><div class="card">${TEMAS.map(T => `<div class="line" style="flex-wrap:wrap;gap:12px;align-items:flex-start"><b class="grow" style="min-width:200px">${esc(T[1])}</b><div class="row" style="gap:12px">${ran(T).map(([c, l]) => { const u = S.temas?.[c]; return `<div class="stack" style="gap:4px;align-items:center"><span class="small muted">${l}</span>${u ? `<img src="${esc(u)}" alt="" style="width:96px;height:60px;object-fit:cover;border-radius:8px">` : '<span class="small muted" style="width:96px;height:60px;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border-radius:8px">Sin foto</span>'}<label class="btn sm ghost"><input type="file" data-tema="${c}" accept="image/*" hidden>📷 ${u ? 'Cambiar' : 'Poner'}</label></div>`; }).join('')}</div><label class="f" style="flex-basis:100%">Objetivo del entreno (sale a todos los alumnos con esta temática)<textarea data-tdesc="${T[0]}" rows="3" placeholder="Ej. Ganar fuerza y estabilidad en la cadera, con el core activo en todo momento.">${esc(S.temasDesc?.[T[0]] || '')}</textarea></label>${!S.temasDesc?.[T[0]] && TEMA_PROP[T[0]] ? `<div class="tprop"><p>${esc(TEMA_PROP[T[0]])}</p><button type="button" class="btn sm" data-act="temaProp" data-k="${T[0]}">Usar este texto</button></div>` : ''}</div>`).join('')}</div><p class="note">El objetivo se guarda al salir del recuadro. En cada alumno puedes cambiarlo al editar el día («Objetivo del día»): si lo rellenas allí, manda el suyo.</p></section>`;
 }
 document.addEventListener('change', async ev => { const k = ev.target.dataset?.tdesc; if (k === undefined) return; const v = ev.target.value.trim();
   const { error } = await sb.from('ajustes').upsert([{ clave: 'temadesc_' + k, valor: v }], { onConflict: 'clave' }); if (error) return fallo(error); (S.temasDesc ||= {})[k] = v; toast('Objetivo guardado'); });
@@ -12474,7 +12498,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v732';
+const APP_VER = 'v733';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -12713,6 +12737,9 @@ document.addEventListener('click', async e => {
     case 'sesSalir': Ses.salir(); break;
     case 'sesSig': await Ses.sig(); break;
     case 'entEmpezar': await Portada.empezar(+b.dataset.id); break;
+    case 'temaProp': { const k = b.dataset.k, v = TEMA_PROP[k]; if (!v) break; b.disabled = true;
+      const { error } = await sb.from('ajustes').upsert([{ clave: 'temadesc_' + k, valor: v }], { onConflict: 'clave' }); if (error) { b.disabled = false; fallo(error); break; }
+      (S.temasDesc ||= {})[k] = v; const ta = document.querySelector(`textarea[data-tdesc="${k}"]`); if (ta) ta.value = v; b.closest('.tprop')?.remove(); toast('Guardado. Puedes retocarlo en el recuadro'); break; }
     case 'entDos': S.entSel = +b.dataset.id; render(); break;
     case 'sesAlarma': cerrarSheet(); probarAlarma(); break;
     case 'entOtro': Portada.otro(+b.dataset.id); break;
