@@ -116,3 +116,18 @@ main.v-gr .section-head .btn{background:#E8F0FF!important;color:#0057D9!importan
 .eq-a b{margin-top:5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;line-height:20px}.eq-a small{font-size:14px;line-height:18px;color:#D5DEF0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .eq-r .av{border-radius:50%;object-fit:cover}.eq-in{width:62px;height:62px;border-radius:50%;background:#1D3E94;display:grid;place-items:center;font:800 25px/1 var(--display);color:#fff}
 .tprop{flex-basis:100%;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-radius:16px;background:#FFF6D9}.tprop p{flex:1 1 220px;margin:0;font-size:16px;line-height:22px;color:#2B2104}
+
+/* Medidas visuales: mano, cuchara o piezas. La medida manda; los gramos solo si los pide */
+.pl .pl-est{background:none;border-radius:0;padding:0;overflow:visible;display:block;height:auto;width:auto}
+.pl-can small{font-size:17px;line-height:21px}.pl-can b.md{font:800 38px/40px var(--display);letter-spacing:.2px;color:#0C0D10}
+.md-f{display:flex;align-items:center;gap:14px;margin-top:10px;padding:10px 14px;border-radius:20px;background:#F1F5FB}.md-f .grow{min-width:0;font-size:16px;line-height:21px;color:#3B4252}.md-f .grow>span{display:block}.md-f .grow>span:empty{display:none}
+.md-d{display:flex;flex:none;gap:2px}.md-d svg{width:62px;height:59px;display:block}.md-d.n3 svg{width:46px;height:44px}.md-d.n4 svg{width:38px;height:36px}.md-d.n5 svg{width:32px;height:31px}
+.pl-li>svg{width:40px;height:38px;flex:none}
+.pl .pl-can .md-2{display:block;font:600 19px/28px var(--body);color:#3B4252}.pl .pl-can .md-2 input,.pl .pl-can .md-2 input:focus{width:40px;min-height:28px;height:28px;border:0;border-bottom:2px solid #D4AF37;border-radius:0;background:none;box-shadow:none;outline:0;padding:0;text-align:left;font:600 19px/26px var(--body);color:#3B4252}
+.pl-tag small{display:block;font-size:13px;line-height:15px;font-weight:500;text-align:center;opacity:.8}.pl .pl-tag span{line-height:18px;padding-top:4px;padding-bottom:4px;height:auto}
+/* Entreno: anterior y siguiente siempre a la vista, como la barra de arriba */
+.se-pie{position:sticky;bottom:0;z-index:5;margin:18px -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:rgba(245,247,251,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 -1px 0 rgba(10,24,56,.08)}
+.se-pie .btn,.se-pie .se-ant{flex:1 1 0;width:auto;height:auto;min-height:52px;border-radius:17px;display:flex;align-items:center;justify-content:center;gap:8px;font:700 17px/21px var(--body)}.se-pie .se-ant[hidden]{display:none}.se-pie svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+body.en-ses .se-pie{position:fixed;left:0;right:0;margin:0}body.en-ses .se.guiado{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+body.en-ses:has(.se-pie) .timer.mini{bottom:calc(82px + env(safe-area-inset-bottom,0px))}body.en-ses:has(.se-pie):has(.timer.mini:not([hidden])) .en-otro{margin-bottom:110px}
+@media(min-width:760px){body.en-ses .se-pie{max-width:560px;margin:0 auto;border-radius:24px 24px 0 0}}

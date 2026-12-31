@@ -414,7 +414,7 @@ const Nutricion = (() => {
   /* «Arroz blanco cocido 145 g (≈ ¾ taza)»: cantidad legible con su medida casera si el alimento está en la base */
   function cantTxt(nombre, q) {
     const m = /(\d+(?:[.,]\d+)?)\s*(g|gr|gramos)\b/i.exec(q || ''), a = m && buscaAli(nombre);
-    return `${esc(q || '')}${a ? ` <span class="muted">(${esc(equivVisual(a, numero(m[1])))})</span>` : ''}`;
+    return a && numero(m[1]) > 0 ? `<b>${esc(Medida.txt(a, numero(m[1])))}</b> <span class="muted">(${esc(q)})</span>` : esc(q || '');
   }
   /* Opciones del plan (menús estructurados) para un contexto y una comida */
   function opcionesPlan(n, c, nomIng) {
@@ -1173,12 +1173,8 @@ const Nutricion = (() => {
     ['Tomate', 18, 0.9, 3.9, 0.2, 'V', ['tomate mediano', 'tomates medianos', 120]],
     ['Champiñones', 22, 3.1, 3.3, 0.3, 'V', ['taza', 'tazas', 100]]
   ].map(([n, kcal, p, c, gr, t, u]) => ({ n, kcal, p, c, g: gr, t, u }));
-  const FRAC = [[0, ''], [0.25, '¼'], [1 / 3, '⅓'], [0.5, '½'], [2 / 3, '⅔'], [0.75, '¾']];
   function equivVisual(a, gramos) {
-    const x = gramos / a.u[2]; if (x < 0.2) return `${fmtNum(gramos, 0)} g`;
-    const ent = Math.floor(x), r = x - ent, [fv, fs] = FRAC.reduce((m, f) => Math.abs(f[0] - r) < Math.abs(m[0] - r) ? f : m, [1, '']), n = fv === 1 ? ent + 1 : ent;
-    const txt = (n ? String(n) : '') + (fv !== 1 && fs ? (n ? ' ' : '') + fs : '');
-    return `≈ ${txt || '¼'} ${(n > 1 || (n === 1 && fs && fv !== 1)) ? a.u[1] : a.u[0]}`;
+    return '≈ ' + Medida.txt(a, gramos);
   }
   /* Objetivo de una comida del contexto (fuente única: comidasPlan). Un macro sin dato queda en 0 y se marca en «faltan» */
   function objetivoComida(c, k, nIng) {
@@ -1219,7 +1215,9 @@ const Nutricion = (() => {
   /* Límites en gramos: { min, max, paso, ud, comp } */
   function lim(a) {
     const b = LIM_T[a.t] || [0, 500, 10], o = LIM[a.n] || [], ud = o[3] === 'ud', k = ud ? a.u[2] : 1;
-    return { min: (o[0] ?? b[0]) * k, max: (o[1] ?? b[1]) * k, paso: (o[2] ?? b[2]) * k, ud, comp: o[4] || 0 };
+    if (ud) return { min: (o[0] ?? b[0]) * k, max: (o[1] ?? b[1]) * k, paso: (o[2] ?? b[2]) * k, ud, comp: o[4] || 0 };
+    /* Lo que va a peso se redondea a su medida visual: medias palmas, medios puños, medias cucharadas… */
+    const m = Medida.de(a), p = m.g * m.paso; return { min: o[0] === 0 || (o[0] ?? b[0]) === 0 ? 0 : Math.max(1, Math.round((o[0] ?? b[0]) / p)) * p, max: Math.max(1, Math.round((o[1] ?? b[1]) / p)) * p, paso: p, ud, comp: o[4] || 0 };
   }
   const rolDe = a => a.t === 'P' ? 'p' : a.t === 'C' ? 'c' : a.t === 'G' ? 'g' : null;
   const NOM_M = { p: 'proteína', c: 'hidratos', g: 'grasa' };
@@ -1228,6 +1226,8 @@ const Nutricion = (() => {
      2) Cada macro lo completa su fuente principal descontando lo que ya aportan los demás, sin salirse de sus límites.
      3) Lo que se cuenta en unidades se redondea a unidades enteras y se recalcula el resto.
      4) Si no se puede llegar sin exagerar, se avisa en lugar de inventar cantidades. */
+  /* Margen de proteína e hidratos: medio puño de arroz son ~26 g de hidratos, así que quedarse a la mitad de ese salto es acertar */
+  const tolMed = (m, o) => m === 'c' ? Math.max(14, o * .15) : Math.max(8, o * .15);
   function calcular(sel, obj) {
     const L = sel.map(s => lim(s.a)), fijo = sel.map(s => s.fijo != null), q = sel.map((s, i) => s.fijo != null ? s.fijo : 0);
     const hayOtra = m => i => sel.some((s, j) => j !== i && rolDe(s.a) === m && !L[j].comp);
@@ -1269,11 +1269,20 @@ const Nutricion = (() => {
       if (s.a.t === 'G' && v < l.paso) return 0;                 // la grasa ya la ponen los demás
       return Math.min(l.max, Math.max(l.min, v));                 // nunca un plato ridículo (30 g de pollo) ni exagerado
     });
+    // con medias medidas, redondear cada alimento por su lado descuadra: se prueba a subir o bajar media medida (de uno o de dos) hasta la combinación que más se acerca
+    const coste = q => ['p', 'c', 'g'].reduce((t, m) => { const d = sel.reduce((x, s, i) => x + s.a[m] * q[i] / 100, 0) - obj[m], k = m === 'g' ? 9 : 4; return t + (Math.abs(d) + 4 * Math.max(0, Math.abs(d) - (m === 'g' ? Math.max(6, obj[m] * .25) : tolMed(m, obj[m])))) * k; }, 0) + Math.abs(sel.reduce((x, s, i) => x + s.a.kcal * q[i] / 100, 0) - obj.kcal);
+    const mov = sel.map((s, i) => i).filter(i => sel[i].fijo == null && !L[i].comp && !['V', 'L'].includes(sel[i].a.t) && gr[i] > 0);
+    for (let v = 0, mejora = true; mejora && v < 12; v++) {
+      mejora = false; let c0 = coste(gr), best = null; const op = [];
+      mov.forEach(i => [-1, 1].forEach(d => { const n = gr[i] + d * L[i].paso; if (n >= Math.max(L[i].min, L[i].paso) - .01 && n <= L[i].max + .01) op.push([i, n]); }));
+      op.forEach((x, k) => { const q = gr.slice(); q[x[0]] = x[1]; const c = coste(q); if (c < c0 - 1) { c0 = c; best = q; } op.slice(k + 1).forEach(y => { if (y[0] === x[0]) return; const z = q.slice(); z[y[0]] = y[1]; const cz = coste(z); if (cz < c0 - 1) { c0 = cz; best = z; } }); });
+      if (best) { best.forEach((x, i) => { gr[i] = x; }); mejora = true; }
+    }
     const tot = ['kcal', 'p', 'c', 'g'].reduce((o, m) => ({ ...o, [m]: sel.reduce((t, s, i) => t + s.a[m] * gr[i] / 100, 0) }), {});
     // avisos honestos cuando no cuadra sin exagerar
     const avisos = [];
     ['p', 'c', 'g'].forEach(m => {
-      const dif = tot[m] - obj[m], tol = m === 'g' ? Math.max(6, obj[m] * 0.25) : Math.max(8, obj[m] * 0.15);
+      const dif = tot[m] - obj[m], tol = m === 'g' ? Math.max(6, obj[m] * 0.25) : tolMed(m, obj[m]);
       if (Math.abs(dif) <= tol || obj[m] < 5) return;
       const fuentes = sel.map((s, i) => i).filter(i => rolDe(sel[i].a) === m && !L[i].comp);
       if (dif < 0) {
@@ -1285,7 +1294,7 @@ const Nutricion = (() => {
         avisos.push(`Te pasas ~${fmtNum(dif, 0)} g de ${NOM_M[m]}${top && top[1] > 2 ? ` por ${sel[top[0]].a.n.split(' (')[0].toLowerCase()}` : ''}${m === 'g' ? '. Cocina sin aceite o elige una opción más magra.' : m === 'p' ? '. No pasa nada: la proteína de más no es un problema.' : '.'}`);
       }
     });
-    const faltan = ['p', 'c', 'g'].filter(m => obj[m] >= 5 && obj[m] - tot[m] > (m === 'g' ? Math.max(6, obj[m] * 0.25) : Math.max(8, obj[m] * 0.15)));
+    const faltan = ['p', 'c', 'g'].filter(m => obj[m] >= 5 && obj[m] - tot[m] > (m === 'g' ? Math.max(6, obj[m] * 0.25) : tolMed(m, obj[m])));
     return { gr, tot, avisos, faltan };
   }
   /* Explica que la cantidad de una fuente ya descuenta lo que ponen los alimentos mixtos (la grasa de la yema, la proteína del queso…) */

@@ -16,7 +16,7 @@ const Ses = {
     const der = z.finMin ? `<span class="se-t">Hecho, ${z.finMin} min</span>` : '<button type="button" class="se-go" data-act="empezarCrono">Empezar</button>';
     return `${como}<div class="crono se-top" id="crono">${z.inicio ? this.crono() : this.barra(der)}</div>${avisoRetomada()}${pt ? `<div class="ob-pt">${vPartidoXL(pt, S.d.servicio)}</div>` : ''}
     <section class="section se${guia ? ' guiado' : ''}" id="ses-pasos"><h1 class="se-h1">${esc(nomDia(d) || 'Entreno')}</h1>${vBloquesDia(d, cont)}
-      ${guia ? `<div class="se-pie"><button type="button" class="se-ant" data-act="guiaPaso" data-d="-1" id="se-ant" aria-label="Ejercicio anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" class="btn" data-act="sesSig" id="se-sig">Siguiente</button></div>` : `<button type="button" class="btn full" data-act="pedirTerminar">Terminar entreno</button>`}
+      ${guia ? `<div class="se-pie"><button type="button" class="se-ant" data-act="guiaPaso" data-d="-1" id="se-ant" aria-label="Ejercicio anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Anterior</button><button type="button" class="btn" data-act="sesSig" id="se-sig">Siguiente</button></div>` : `<button type="button" class="btn full" data-act="pedirTerminar">Terminar entreno</button>`}
       <button type="button" class="en-otro" data-act="guiaModo">${guia ? 'Ver el entreno entero' : 'Ir ejercicio a ejercicio'}</button></section>`;
   },
   tit: (ey, t, der = '') => `<div class="ex-tit se-tit"><div class="grow"><span>${ey}</span><h3>${esc(t)}</h3></div>${der}</div>`,
@@ -79,7 +79,7 @@ const Ses = {
       seg.innerHTML = `<span class="se-ray${v.length > 9 ? ' m' : ''}">${v.map((q, i) => `<i class="${Guia.activo() && i === k ? 'ya' : ''}"><u style="width:${Math.round(q * 100)}%"></u></i>`).join('')}</span><b>${ok}/${v.length}</b>`; seg.setAttribute('role', 'img'); seg.setAttribute('aria-label', `${ok} de ${v.length} ${this.ejs().length ? 'ejercicios' : 'bloques'} hechos`); }
     document.querySelectorAll('#ses-pasos .se-ex').forEach(x => { const a = this.avance(x) || 0; x.style.setProperty('--o', a); x.classList.toggle('hecho', a === 1); });
     const ant = document.getElementById('se-ant'), b = document.getElementById('se-sig'); if (!b) return; const i = S.paso || 0, fin = i >= P.length - 1, hecho = A[i] == null || A[i] === 1;
-    ant.hidden = i === 0; b.textContent = fin ? (S.sesion.finMin ? 'Volver a mi semana' : 'Terminar entreno') : `Siguiente: ${P[i + 1].dataset.pasoT || 'siguiente'}`; b.classList.toggle('suave', !hecho);
+    ant.hidden = i === 0; b.innerHTML = fin ? (S.sesion.finMin ? 'Volver a mi semana' : 'Terminar') : 'Siguiente<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>'; b.setAttribute('aria-label', fin ? b.textContent + (S.sesion.finMin ? '' : ' entreno') : `Siguiente ejercicio: ${P[i + 1].dataset.pasoT || ''}`); b.classList.toggle('suave', !hecho);
   },
   async sig() { const P = Guia.pasos(); if ((S.paso || 0) < P.length - 1) return Guia.mover(1);
     if (S.sesion.finMin) { S.dia = null; S.sesion = null; S.entVer = false; render(); window.scrollTo(0, 0); return; }
