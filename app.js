@@ -2563,7 +2563,7 @@ function vSesionCerrada() {
   const v = S.verSes, d = v.dia, cont = { n: 0 }, a = S.c.perfiles.find(p => p.id === S.ficha.id) || {};
   const total = d.bloques_sesion.filter(b => b.tipo === 'fuerza').flatMap(b => b.ejercicios_sesion).reduce((t, e) => t + (+e.series || 0), 0);
   const hechas = new Set(Object.keys(v.valores).map(k => k.split('-').slice(0, 2).join('-'))).size;
-  return `<div class="cerrada"><span class="pill ok">Sesión cerrada</span><span class="small grow">${esc(fLarga(v.ses.fecha))}${v.ses.duracion_min ? ` · ${v.ses.duracion_min} min` : ''} · ${hechas} de ${total} series</span><button class="btn sm" data-act="editarSesion">✎ Editar</button></div>
+  return `<div class="cerrada"><span class="pill ${v.ses.estado === 'omitida' ? 'warn' : 'ok'}">${v.ses.estado === 'omitida' ? 'No cuenta como hecho' : 'Sesión cerrada'}</span><span class="small grow">${esc(fLarga(v.ses.fecha))}${v.ses.duracion_min ? ` · ${v.ses.duracion_min} min` : ''} · ${hechas} de ${total} series</span><button class="btn sm" data-act="editarSesion">✎ Editar</button></div>
   <section class="stack" style="margin-top:12px"><button class="btn sm ghost" data-act="cerrarVerSesion" style="align-self:flex-start">← Ficha de ${esc((a.nombre || '').split(' ')[0])}</button>
     <span class="eyebrow">${esc(a.nombre || '')} · ${esc(d.nombre)}</span><h1>${esc(d.foco || d.nombre)}</h1>
     ${(() => { const x = numEntreno(S.ficha.todas, S.ficha.srv, v.ses.fecha, v.ses.id, S.ficha.prog?.dias_semana, S.ficha.id); return x && !x.fuera ? `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill blue">Ciclo ${x.ciclo}</span><span class="pill gold">Semana ${x.vC} de ${x.vCs}</span>${x.n ? `<span class="pill">Entreno ${x.n}${x.previstos ? ' de ' + x.previstos : ''} del ciclo</span>` : ''}</div>` : ''; })()}
@@ -2576,6 +2576,7 @@ function vSesionCerrada() {
   <section class="section">${vBloquesDia(d, cont, v)}
   ${v.huerfanas.length ? `<div class="card stack"><span class="eyebrow">Ejercicios que ya no están en el programa</span>${v.huerfanas.map(r => `<div class="small num">${r.ejercicio_nombre ? `<b>${esc(r.ejercicio_nombre)}</b> · ` : ''}Serie ${r.serie}: ${r.kg == null ? '—' : fmtNum(r.kg, 2) + ' kg'} × ${r.repeticiones ?? '—'} · RIR ${r.rir ?? '—'}</div>`).join('')}</div>` : ''}
   <button class="btn full ghost" data-act="cerrarVerSesion">Volver a la ficha</button>
+  <button class="btn full ghost" data-act="noCuenta" data-v="${v.ses.estado === 'omitida' ? 1 : 0}" style="margin-top:8px">${v.ses.estado === 'omitida' ? 'Volver a contarlo como hecho' : 'No cuenta como hecho (se conserva lo apuntado)'}</button>
   <button class="btn full ghost" data-act="borrarRegistro" style="color:var(--bad);margin-top:8px">Eliminar este entrenamiento registrado</button></section>`;
 }
 /* El coach borra un entrenamiento registrado por error (sus series incluidas) */
@@ -3564,7 +3565,7 @@ async function cargarCoach() {
     sb.from('hoja_ruta').select('*').order('orden'),
     Alertas.cargar()
   ]);
-  S.c = { perfiles: per.data || [], servicios: srv.data || [], sesiones: ses.data || [], checkins: chk.data || [], diario: reg.data || [], pagos: pag.data || [], programas: prg.data || [], ejercicios: ejs.data || [] };
+  S.c = { perfiles: per.data || [], servicios: srv.data || [], sesiones: (ses.data || []).filter(x => x.estado !== 'omitida'), checkins: chk.data || [], diario: reg.data || [], pagos: pag.data || [], programas: prg.data || [], ejercicios: ejs.data || [] };
   S.c.servicios.forEach(x => x._bloques = bloquesDe((rut.data || []).filter(r => r.alumno_id === x.alumno_id)));
   const [[fa, ap]] = await Promise.all([
     pFaAp,
@@ -4852,6 +4853,7 @@ function vAlumnos() {
   const visibleAl = (a, e) => coincideAl({ n: normaliza(a.nombre), p: prodDe(a.id), m: modalidadDe(a.id), al: e.nivel !== 'ok', v: vencIds.has(a.id) });
   return `<section class="stack"><span class="eyebrow">Panel del coach · ${esc(fLarga(hoyISO()))}</span><h1>Tus alumnos</h1><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="nuevoAlumno">＋ Nuevo alumno</button><button class="btn sm ghost" data-act="programarSes">📅 Programar sesión</button><button class="btn sm ghost" data-act="verAgenda">Agenda</button><button class="btn sm ghost" data-act="miFicha">✎ Mi ficha (mi perfil beta)</button></div></section>
   <section class="section"><div class="kpis"><button class="kpi kpi-b" data-act="alFiltro" data-k="todos" aria-pressed="${S.alF.k === 'todos'}"><div class="v num">${conSrv.length}</div><div class="l">clientes con servicio ›</div></button><button class="kpi kpi-b" data-act="alFiltro" data-k="alerta" aria-pressed="${S.alF.k === 'alerta'}"><div class="v num" style="color:var(--bad)">${est.filter(x => x.e.nivel !== 'ok').length}</div><div class="l">necesitan atención ›</div></button><button class="kpi kpi-b" data-act="alFiltro" data-k="vencidos" aria-pressed="${S.alF.k === 'vencidos'}"><div class="v num" style="color:${venc.length ? 'var(--bad)' : 'var(--ok)'}">${venc.length}</div><div class="l">pagos vencidos ›</div></button></div></section>
+  ${(() => { try { return Camino.equipo(est.slice()); } catch (er) { console.warn('[equipo]', er); return ''; } })()}
   <section class="section"><button class="card reporte-b" data-act="abrirReporte"><div class="ico gold">${svg('checkin')}</div><div class="grow" style="text-align:left"><b>Reporting semanal</b><div class="small muted">Semana del ${esc(fCorta(sumaDias(lunesDe(hoyISO()), -7)))} al ${esc(fCorta(sumaDias(lunesDe(hoyISO()), -1)))} · todos tus alumnos de un vistazo</div></div><span class="small" style="color:var(--blue-text)">Abrir ›</span></button></section>
   ${(() => { const n = Nutricion.colaRevisiones().length; return S.c.servicios.some(x => x.modulo_nutricion) ? `<section class="section"><button class="card reporte-b" data-act="nuCola"><div class="ico ${n ? 'gold' : ''}">🍽</div><div class="grow" style="text-align:left"><b>Revisiones de nutrición</b><div class="small muted">${n ? `${n} alumno${n > 1 ? 's' : ''} con algo que decidir` : 'Nada pendiente'}</div></div><span class="small muted">›</span></button></section>` : ''; })()}
   ${futbolistas().length ? `<section class="section"><button class="card reporte-b" data-act="ctab" data-t="futbol"><div class="ico">⚽</div><div class="grow" style="text-align:left"><b>Futbolistas · ${futbolistas().length}</b><div class="small muted">Partidos, fatiga, molestias y carga en su vista propia</div></div><span aria-hidden="true">›</span></button></section>` : ''}
@@ -4936,12 +4938,12 @@ async function abrirFicha(id) {
     sb.from('notas_coach').select('*').eq('alumno_id', id).order('fecha', { ascending: false }).limit(20),
     sb.from('programas').select('nombre,dias_semana').eq('alumno_id', id).eq('activo', true).limit(1),
     sb.from('servicios').select('*').eq('alumno_id', id).eq('activo', true).limit(1),
-    conRespaldo(() => sb.from('sesiones_hechas').select('id,fecha,dia_id,duracion_min,previa').eq('alumno_id', id).gte('fecha', sumaDias(hoyISO(), -730)),
+    conRespaldo(() => sb.from('sesiones_hechas').select('id,fecha,dia_id,duracion_min,previa,estado,series_hechas,series_total').eq('alumno_id', id).gte('fecha', sumaDias(hoyISO(), -730)),
       () => conRespaldo(() => sb.from('sesiones_hechas').select('id,fecha,dia_id,duracion_min').eq('alumno_id', id).gte('fecha', sumaDias(hoyISO(), -365)),
         () => sb.from('sesiones_hechas').select('id,fecha,dia_id').eq('alumno_id', id).gte('fecha', sumaDias(hoyISO(), -365)))),
     sb.from('movimientos').select('fecha,importe,emisor,programa,forma_pago,pagado,nota').eq('alumno_id', id).like('ref', 'csv:%').order('fecha', { ascending: false })
   ]);
-  S.ficha = { id, med: (med.data || []).filter(m => !m.es_objetivo), medObj: (med.data || []).find(m => m.es_objetivo) || null, ses: (ses.data || []).filter(x => !x.previa), notas: notas.data || [], prog: prog.data?.[0], srv: srv.data?.[0], todas: todas.data || [], hist: hist?.error ? [] : (hist?.data || []) };
+  S.ficha = { id, med: (med.data || []).filter(m => !m.es_objetivo), medObj: (med.data || []).find(m => m.es_objetivo) || null, ses: (ses.data || []).filter(x => !x.previa), notas: notas.data || [], prog: prog.data?.[0], srv: srv.data?.[0], todas: (todas.data || []).filter(x => x.estado !== 'omitida'), hist: hist?.error ? [] : (hist?.data || []) };
   S.ficha.previas = S.ficha.todas.filter(x => x.previa).length;
   S.valEd = null;
   const [pr, ru] = await Promise.all([sb.from('presenciales').select('*').eq('alumno_id', id).order('fecha'), sb.from('hoja_ruta').select('*').eq('alumno_id', id).order('orden')]);
@@ -7681,7 +7683,7 @@ function vFichaBase() {
   /* Pestaña Nutrición (Jesús, 17 dic · modelo A): metabolismo, contextos y su semana → sus 14 días (plegado) → su foco de alimentación por bloques. Solo se calcula al abrirla */
   const fb5 = (S.fTab || {})[f.id] === 'nutri' ? Nutricion.vTabCoach(f, a) : '';
   const fb6 = `${Temperamento.bloqueFicha(f, a)}${conPasos(srv) || srv?.modulo_habitos ? `<div style="padding:0 2px"><button class="btn ghost full" data-act="fichaSub" data-s="habitos">${srv?.modulo_habitos ? 'Hábitos y pasos' : 'Pasos'} ›</button></div>` : ''}`;
-  const fb7 = `  <section class="section"><div class="section-head"><h2>Composición corporal</h2><div class="row" style="gap:6px"><button class="btn sm ghost" data-act="objetivoComp">🎯 Objetivo</button><button class="btn sm ghost" data-act="nuevaMedicion">＋ Medición</button></div></div>
+  const fb7 = `${(() => { try { return Camino.progCoach(f, a, srv?.modulo_entreno ?? true); } catch (er) { console.warn('[progreso]', er); return ''; } })()}  <section class="section"><div class="section-head"><h2>Composición corporal</h2><div class="row" style="gap:6px"><button class="btn sm ghost" data-act="objetivoComp">🎯 Objetivo</button><button class="btn sm ghost" data-act="nuevaMedicion">＋ Medición</button></div></div>
     ${vGraficaComp(f.med.slice().sort((x, y) => x.fecha.localeCompare(y.fecha)), a, f.medObj) || '<div class="card empty">Sin mediciones todavía.</div>'}
     ${vObjetivoComp(f.medObj, f.med.slice().sort((x, y) => x.fecha.localeCompare(y.fecha)), true)}${vHistMed(f.med)}</section>`;
   const fb8 = `${vRevisionesFicha(a)}`;
@@ -9359,7 +9361,7 @@ async function abrirReporte(alumno = null, lunes = null) {
   if (S.reporte?.lunes !== lunes || S.reporte?.alumno !== alumno) return;   // el coach ya cambió de semana
   // una tabla que falla no tumba el resto: se avisa de qué falta
   const faltan = [['sesiones', ses], ['registros diarios', reg], ['check-ins', chk], ['presenciales', pres]].filter(([, r]) => r?.error).map(([t]) => t);
-  S.reporte = { alumno, lunes, src: { sesiones: ses.data || [], diario: reg.data || [], checkins: chk.data || [], habitos: S.c.habitos || [], habReg: hreg?.data || [], planes: pls?.data || [] }, pres: pres.data || [], faltan };
+  S.reporte = { alumno, lunes, src: { sesiones: (ses.data || []).filter(x => x.estado !== 'omitida'), diario: reg.data || [], checkins: chk.data || [], habitos: S.c.habitos || [], habReg: hreg?.data || [], planes: pls?.data || [] }, pres: pres.data || [], faltan };
   render();
 }
 function datosReporte(a, R) {
@@ -12472,7 +12474,7 @@ document.addEventListener('change', async ev => {
   const li = (t, l) => l.length ? `<p class="small"><b>${t} (${l.length}):</b> ${l.map(esc).join(', ')}</p>` : '';
   abrirSheet(`<div class="stack"><h2>Datos fiscales importados</h2><p><b>${ok.length - fallos}</b> fichas actualizadas${igual.length ? ` · ${igual.length} ya estaban completas` : ''}${fallos ? ` · <b>${fallos} con error al guardar</b>` : ''}.</p>${li('Sin alumno que coincida', sin)}${li('Varios alumnos coinciden: revísalo a mano', dud)}${li('Con un DNI distinto ya guardado (no se ha tocado)', dif)}${li('DNI/NIE con letra incorrecta (no se guarda)', mal)}<button class="btn full" data-act="cerrarSheet">Listo</button></div>`);
 });
-const APP_VER = 'v731';
+const APP_VER = 'v732';
 function vCuenta() {
   abrirSheet(`<div class="stack"><div class="row" style="gap:12px;align-items:center">${avatarDe(S.perfil, 56)}<div class="grow"><h2 style="margin:0">${esc(S.perfil.nombre)}</h2><p class="small muted" style="margin:0">${esc(S.perfil.email)}</p></div></div>
     ${botonFoto(S.user.id, !!S.perfil.foto_url).replace('btn sm ghost', 'btn ghost full')}
@@ -13179,6 +13181,12 @@ document.addEventListener('click', async e => {
     case 'pesoSi': await Peso.aplicar(+b.dataset.es); break;
     case 'pesoNo': Peso.descartar(+b.dataset.es); break;
     case 'borrarRegistro': await borrarRegistroSesion(); break;
+    case 'noCuenta': { const v = S.verSes; if (!v) break; const vuelve = b.dataset.v === '1';   /* reversible: solo cambia el estado; las series se quedan */
+      if (!vuelve && !confirm(`¿Quitar el entreno del ${fLarga(v.ses.fecha)} de los hechos? Lo apuntado se conserva y puedes volver a contarlo.`)) break;
+      const r = await sb.from('sesiones_hechas').update({ estado: vuelve ? 'completa' : 'omitida' }).eq('id', v.ses.id).select('id'); if (r.error || !(r.data || []).length) { fallo(r.error || new Error('sin permiso'), 'No se ha podido cambiar. Inténtalo de nuevo.'); break; }
+      const est = vuelve ? 'completa' : 'omitida'; [v.ses, ...[S.ficha?.ses, S.d?.sesiones].flatMap(l => (l || []).filter(z => z.id === v.ses.id))].forEach(z => { z.estado = est; }); if (S.propio?.d) (S.propio.d.sesiones || []).filter(z => z.id === v.ses.id).forEach(z => { z.estado = est; });
+      [S.ficha, S.c].forEach((o, i) => { const k = i ? 'sesiones' : 'todas'; if (!o?.[k]) return; const q = o[k].find(z => z.id === v.ses.id); o[k] = o[k].filter(z => z.id !== v.ses.id); if (vuelve) o[k].push({ ...v.ses, ...q, estado: est }); if (i) o[k].sort((x, y) => y.fecha.localeCompare(x.fecha)); });   /* fuera de todos los recuentos del panel */
+      toast(vuelve ? 'Vuelve a contar como hecho' : 'Ya no cuenta como hecho'); render(); break; }
     case 'clipProg': Clip.copiarProg(); break;
     case 'clipPegar': Clip.formPegar(); break;
     case 'clipQuitar': Clip.quitar(); break;
